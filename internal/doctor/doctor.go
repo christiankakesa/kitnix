@@ -53,7 +53,7 @@ func Check(ctx context.Context, tools []exttool.Tool) []Status {
 			s := Status{Name: t.Name, UsedBy: t.UsedBy}
 			p, err := exttool.Find(t)
 			if err != nil {
-				s.Install = t.Install
+				s.Install = installHint(t)
 				if !errors.Is(err, exttool.ErrNotFound) {
 					s.Problem = err.Error()
 				}

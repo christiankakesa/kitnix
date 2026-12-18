@@ -27,7 +27,7 @@ func findTool(t exttool.Tool) (string, error) {
 		return p, nil
 	}
 	if errors.Is(err, exttool.ErrNotFound) {
-		return "", core.Errf(core.ExitToolMissing, "kx doctor --install ffmpeg --yes (ffmpeg and ffprobe into ~/.kx/bin), or your package manager",
+		return "", core.Errf(core.ExitToolMissing, "kx doctor --install ffmpeg (a pinned build of ffmpeg and ffprobe into ~/.kx/bin), or your package manager",
 			"%s not found; kx video needs it", t.Name)
 	}
 	return "", core.Errf(core.ExitToolMissing, "fix "+t.Env+" or unset it", "%v", err)

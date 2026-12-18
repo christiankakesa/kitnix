@@ -1,7 +1,7 @@
 $ kx doctor
 kx $VERSION $OS/$ARCH $GO
 ok       ffmpeg       7.1.1  $HOME/.kx/bin/ffmpeg
-missing  ffprobe      not found; needed by video probe. next: ffprobe ships with ffmpeg
+missing  ffprobe      not found; needed by video probe. next: kx doctor --install ffmpeg (a pinned build of ffmpeg and ffprobe into ~/.kx/bin), or your package manager
 missing  whisper.cpp  not found; needed by audio transcribe. next: build whisper.cpp (github.com/ggml-org/whisper.cpp) and put whisper-cli on PATH, or set KX_WHISPER
 1 of 3 tools found; lookup: $KX_<TOOL>, $HOME/.kx/bin, PATH
 [exit 0]

@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kx/internal/exttool"
 )
 
 func gz(b []byte) []byte {
@@ -96,7 +97,7 @@ func TestInstallGz(t *testing.T) {
 		pin(url+"ffmpeg.gz", ffm, "gz", "ffmpeg"), pin(url+"ffprobe.gz", ffp, "gz", "ffprobe")}}}
 
 	o := runInstall(t)
-	if o.Code != core.ExitPrecondition || !strings.Contains(o.Stdout, "would download") || !strings.Contains(o.Stdout, "--yes") {
+	if o.Code != 0 || !strings.Contains(o.Stdout, "would download") || !strings.Contains(o.Stdout, "--yes") {
 		t.Fatalf("dry run: exit %d\n%s%s", o.Code, o.Stdout, o.Stderr)
 	}
 	if _, err := os.Stat(bin); err == nil {
@@ -209,5 +210,26 @@ func TestPinsDownload(t *testing.T) {
 				t.Logf("%s -> %v", a.URL, names)
 			}
 		})
+	}
+}
+
+// The hint for a missing ffmpeg or ffprobe names kx's own install (as a dry
+// run, never --yes) only where a pinned build exists (issue #2).
+func TestInstallHint(t *testing.T) {
+	old := sources
+	t.Cleanup(func() { sources = old })
+	sources = map[string]source{platform(): {"6.1.1", "test", nil}}
+	for _, tool := range []exttool.Tool{exttool.FFmpeg, exttool.FFprobe} {
+		h := installHint(tool)
+		if !strings.HasPrefix(h, "kx doctor --install ffmpeg ") || strings.Contains(h, "--yes") {
+			t.Errorf("%s with a pinned build: %q", tool.Name, h)
+		}
+	}
+	if h := installHint(exttool.Whisper); h != exttool.Whisper.Install {
+		t.Errorf("whisper.cpp: %q", h)
+	}
+	sources = map[string]source{}
+	if h := installHint(exttool.FFmpeg); h != exttool.FFmpeg.Install {
+		t.Errorf("ffmpeg without a pinned build: %q", h)
 	}
 }

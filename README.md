@@ -350,7 +350,7 @@ The output format is a contract, enforced by golden tests
   ffprobe into `~/.kx/bin` (searched before PATH): from ffmpeg-static b6.1.1,
   7.0.2 on Linux, 6.1.1 on Intel macOS and Windows x64, 6.0 on Apple
   Silicon; on Windows arm64, BtbN's November 2026 build (8.1.3). Without
-  `--yes` it only shows the URLs, sizes and SHA-256 digests (exit 4). Size
+  `--yes` it only shows the URLs, sizes and SHA-256 digests, and exits 0. Size
   and SHA-256 are checked before anything is unpacked; only `ffmpeg` and
   `ffprobe` are extracted. All six were downloaded and checked on
   2026-12-18; only the Linux x64 one was run. All have x264, Opus, Vorbis

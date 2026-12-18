@@ -1,5 +1,5 @@
 $ kx video probe a.mp4
 [stderr]
 error: ffprobe not found; kx video needs it
-next: kx doctor --install ffmpeg --yes (ffmpeg and ffprobe into ~/.kx/bin), or your package manager
+next: kx doctor --install ffmpeg (a pinned build of ffmpeg and ffprobe into ~/.kx/bin), or your package manager
 [exit 5]

@@ -91,6 +91,18 @@ var httpClient = http.DefaultClient
 
 func platform() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
+// installHint is the next step shown for a missing tool: kx's own pinned
+// build of ffmpeg when this platform has one, else the tool's generic hint.
+// It names the dry run, not --yes, so the user sees the download first.
+func installHint(t exttool.Tool) string {
+	if t.Name == exttool.FFmpeg.Name || t.Name == exttool.FFprobe.Name {
+		if _, ok := sources[platform()]; ok {
+			return "kx doctor --install ffmpeg (a pinned build of ffmpeg and ffprobe into ~/.kx/bin), or your package manager"
+		}
+	}
+	return t.Install
+}
+
 func install(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if name := strings.ToLower(in.String("install")); name != "ffmpeg" && name != "ffprobe" {
 		return nil, core.UsageErr("kx doctor --install ffmpeg (installs ffmpeg and ffprobe); whisper.cpp: see kx doctor whisper",
@@ -121,7 +133,7 @@ func install(ctx context.Context, in *core.Input) (*core.Result, error) {
 		}
 	}
 	if !in.Bool("yes") {
-		res := &core.Result{Lines: append([]string{"would download " + fsx.HumanSize(total) + ":"}, plan...), Exit: core.ExitPrecondition,
+		res := &core.Result{Lines: append([]string{"would download " + fsx.HumanSize(total) + ":"}, plan...),
 			Footer: []string{"nothing downloaded. next: kx doctor --install ffmpeg --yes"},
 			Data:   map[string]any{"downloaded": false, "version": src.Version, "platform": platform(), "bin_dir": dir, "assets": src.Assets}}
 		return res, nil
