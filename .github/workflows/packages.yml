@@ -82,7 +82,7 @@ jobs:
           brew install christiankakesa/tap/kx
           brew test christiankakesa/tap/kx
           "$(brew --prefix)/bin/kx" help | head -n 1 | grep -F "kx $TAG:"
-          brew audit --formula christiankakesa/tap/kx || echo "::warning::brew audit has remarks (see above)"
+          brew audit --formula christiankakesa/tap/kx
 
   scoop:
     needs: generate
