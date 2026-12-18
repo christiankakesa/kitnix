@@ -1,6 +1,6 @@
 # Agent instructions: use kx for file and system tasks
 
-This project uses **kx**, a single-binary shell for AI coding agents. Its output
+This project uses **kx**, a single-binary toolkit for AI coding agents. Its output
 is bounded, numbered and stable, so it costs fewer tokens and fewer round trips
 than ad hoc scripts.
 

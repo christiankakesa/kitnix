@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command kx is a compact shell for AI coding agents.
+// Command kx provides local tools for AI coding agents, as a CLI, an MCP
+// server and a Go interpreter.
 package main
 
 import (

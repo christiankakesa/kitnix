@@ -26,7 +26,7 @@ func init() {
 // GeneralHelp is `kx help`. It must stay within 30 lines (tested).
 func GeneralHelp(reg *Registry) string {
 	var b strings.Builder
-	b.WriteString("kx " + Version + ": compact shell for AI coding agents. Bounded output, stable exit codes.\n")
+	b.WriteString("kx " + Version + ": local tools for AI coding agents. Bounded output, stable exit codes.\n")
 	b.WriteString("usage: kx <command> [args] [flags]    details: kx help <command>\n\n")
 	width := 0
 	for _, c := range reg.Commands() {

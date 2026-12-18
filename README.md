@@ -1,8 +1,11 @@
 # kx
 
-A compact shell for AI coding agents (Claude Code, Codex CLI, Gemini CLI). It
-replaces the throwaway Python, Ruby and Node scripts agents write to read,
-search, edit and inspect files.
+Local tools for AI coding agents (Claude Code, Codex CLI, Gemini CLI). One
+static Go binary reads, searches and edits code, queries JSON, YAML and CSV,
+and handles images, audio, video and SVG: the jobs agents otherwise write
+throwaway Python, Ruby and Node scripts for. Every command works three ways,
+from one implementation: on the command line, as an MCP tool, and from Go
+scripts run by `kx eval`.
 
 - **Fewer tokens**: dense text, numbered lines, output capped at 200 lines by
   default, long lines clipped, paths printed once per file.
