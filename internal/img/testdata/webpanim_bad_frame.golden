@@ -1,0 +1,4 @@
+$ kx img convert bad_frame.webp -o out/x.gif
+[stderr]
+error: bad_frame.webp: damaged WebP: frame 3: cannot fetch features: VP8_STATUS_BITSTREAM_ERROR
+[exit 4]

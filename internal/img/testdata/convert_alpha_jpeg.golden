@@ -1,0 +1,5 @@
+$ kx img convert alpha.png -o out/a.jpg
+ok out/a.jpg: JPEG 50x50, quality 85, SIZE
+converted from alpha.png: PNG 50x50, RGBA 8-bit, SIZE
+note: transparency flattened on white
+[exit 0]

@@ -1,0 +1,11 @@
+$ kx csv cities.csv
+cities.csv: CSV, 49 B, 2 rows, 3 columns, sep ";"
+column  type    empty  distinct  values
+zip     string  0      2         "007", "75001"
+city    string  0      2         "Lyon", "Paris"
+pop     int     0      2         520000 .. 2100000
+first 2 rows:
+zip;city;pop
+007;Lyon;520000
+75001;Paris;2100000
+[exit 0]

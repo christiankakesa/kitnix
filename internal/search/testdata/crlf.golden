@@ -1,0 +1,5 @@
+$ kx search second crlf.txt
+crlf.txt
+2: second line
+1 match in 1 file (1 file scanned)
+[exit 0]

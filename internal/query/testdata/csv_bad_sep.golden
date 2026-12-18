@@ -1,0 +1,5 @@
+$ kx csv sales.csv --sep ab
+[stderr]
+error: bad --sep "ab"
+next: use one character, e.g. --sep ';' or --sep tab
+[exit 2]

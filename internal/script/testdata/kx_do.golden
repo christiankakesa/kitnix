@@ -1,0 +1,11 @@
+$ kx eval 'out, err := kx.Do("search", "Reverse", "-g", "*.go"); fmt.Print(out, err)'
+util/strings.go
+5: // Reverse reverses s byte by byte.
+6: func Reverse(s string) string {
+util/strings_test.go
+5: func TestReverse(t *testing.T) {
+6: 	if Reverse("abc") != "cba" {
+7: 		t.Fatal("Reverse") // TODO: table test
+5 matches in 2 files (3 files scanned)
+<nil>
+[exit 0]

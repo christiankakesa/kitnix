@@ -1,0 +1,5 @@
+$ kx audio silence tone.wav --threshold 6
+[stderr]
+error: bad --threshold "6"
+next: e.g. --threshold -45 (dBFS, below 0)
+[exit 2]

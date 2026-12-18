@@ -1,0 +1,5 @@
+$ kx http post $URL/json
+[stderr]
+error: unsupported method "post"
+next: kx http only reads: kx http get <url> or kx http head <url>
+[exit 2]

@@ -1,0 +1,10 @@
+$ kx video probe clip.mp4 tone.wav notes.txt gone.mp4
+clip.mp4: QuickTime / MOV, 4.00 s, SIZE, N kb/s
+  #0 video mpeg4 (Simple Profile) 320x240, 25 fps, yuv420p, N kb/s
+  #1 audio aac (LC), 44100 Hz, mono, N kb/s, lang eng
+tone.wav: WAV / WAVE (Waveform Audio), 2.00 s, SIZE, N kb/s
+  #0 audio pcm_s16le, 44100 Hz, 1 ch, N kb/s
+notes.txt: not a media file ffprobe can read (Invalid data found when processing input)
+gone.mp4: no such file or directory
+2 of 4 files could not be read
+[exit 0]

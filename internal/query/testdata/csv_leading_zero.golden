@@ -1,0 +1,4 @@
+$ kx csv cities.csv '.[].zip'
+"007"
+"75001"
+[exit 0]

@@ -1,0 +1,4 @@
+$ kx eval 'fmt.Println("x"); os.Exit(3)'
+x
+script called os.Exit(3)
+[exit 7]

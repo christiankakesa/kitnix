@@ -1,0 +1,5 @@
+$ kx img convert anim.webp -o out/first.png
+ok out/first.png: PNG 20x20, SIZE
+converted from anim.webp: WebP 20x20, lossless, animated 2 frames, 0.30 s, loops 2 times, SIZE
+note: first frame only (source has 2 frames)
+[exit 0]

@@ -1,0 +1,5 @@
+$ kx http get $URL/json --jq '.tags[]' -r
+200 OK, application/json, 36 B in DUR
+a
+b
+[exit 0]

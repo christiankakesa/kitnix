@@ -1,0 +1,5 @@
+$ kx svg show chart.svg
+[stderr]
+error: unknown action "show"
+next: actions: render
+[exit 2]

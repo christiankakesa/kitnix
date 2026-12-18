@@ -1,0 +1,5 @@
+$ kx video frames clip.mp4 --every 1s --count 3 -o x
+[stderr]
+error: use one of --at, --every, --count
+next: e.g. --every 2s, --count 12 or --at 0:05,1:30
+[exit 2]

@@ -1,0 +1,5 @@
+$ kx edit nope.go --old a --new b
+[stderr]
+error: nope.go: no such file or directory
+next: kx edit changes existing files only; check the path with kx tree
+[exit 3]

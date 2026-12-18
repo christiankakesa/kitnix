@@ -1,0 +1,8 @@
+$ kx search func -g 'util/**'
+util/strings.go
+6: func Reverse(s string) string {
+15: func Upper(s string) string { return strings.ToUpper(s) }
+util/strings_test.go
+5: func TestReverse(t *testing.T) {
+3 matches in 2 files (3 files scanned)
+[exit 0]

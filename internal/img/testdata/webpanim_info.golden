@@ -1,0 +1,4 @@
+$ kx img info lossy_alpha.webp blend_lossless.webp
+lossy_alpha.webp: WebP 64x48, lossy, alpha, animated 6 frames, 0.68 s, loops forever, SIZE
+blend_lossless.webp: WebP 64x48, lossless, animated 6 frames, 0.54 s, loops forever, SIZE
+[exit 0]

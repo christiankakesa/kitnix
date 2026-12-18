@@ -1,0 +1,5 @@
+$ kx json package.json 'import "x" as x; .'
+[stderr]
+error: bad query: cannot load module: "x"
+next: queries see only the input: no env, files, modules or input/inputs
+[exit 2]

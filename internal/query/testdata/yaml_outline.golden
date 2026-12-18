@@ -1,0 +1,26 @@
+$ kx yaml ci.yml
+ci.yml: YAML, 369 B, 2 documents (merged below)
+.: object, 4 keys
+.jobs: object, 2 keys (in 1 of 2)
+.jobs.lint: object, 2 keys
+.jobs.lint."runs-on": string "ubuntu-latest"
+.jobs.lint.steps: array[2] of object
+.jobs.lint.steps[]: object, 2 keys
+.jobs.lint.steps[].run: string "make lint" (in 1 of 2)
+.jobs.lint.steps[].uses: string "actions/checkout@v7" (in 1 of 2)
+.jobs.test: object, 3 keys
+.jobs.test."runs-on": string "ubuntu-latest"
+.jobs.test.steps: array[2] of object
+.jobs.test.steps[]: object, 2 keys
+.jobs.test.steps[].run: string "go test ./..." (in 1 of 2)
+.jobs.test.steps[].uses: string "actions/checkout@v7" (in 1 of 2)
+.jobs.test.strategy: object, 1 key
+.jobs.test.strategy.matrix: object, 1 key
+.jobs.test.strategy.matrix.go: array[2] of string
+.name: string "CI"
+.on: object, 2 keys (in 1 of 2)
+.on.pull_request: null
+.on.push: object, 1 key
+.on.push.branches: array[1] of string
+.released: string "2026-12-01" (in 1 of 2)
+[exit 0]

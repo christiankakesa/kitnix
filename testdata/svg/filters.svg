@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="120" viewBox="0 0 260 120">
+<defs>
+<filter id="blur"><feGaussianBlur stdDeviation="4"/></filter>
+<filter id="shadow" x="-20%" y="-20%" width="150%" height="150%"><feGaussianBlur in="SourceAlpha" stdDeviation="3"/><feOffset dx="4" dy="4" result="s"/><feFlood flood-color="#000" flood-opacity="0.5"/><feComposite in2="s" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="drop"><feDropShadow dx="3" dy="3" stdDeviation="2" flood-color="navy" flood-opacity="0.6"/></filter>
+<filter id="grey"><feColorMatrix type="saturate" values="0"/></filter>
+</defs>
+<circle cx="40" cy="50" r="25" fill="#e63946" filter="url(#blur)"/>
+<rect x="85" y="25" width="50" height="50" rx="6" fill="#2a9d8f" filter="url(#shadow)"/>
+<rect x="155" y="25" width="40" height="50" fill="#f4a261" filter="url(#drop)"/>
+<circle cx="225" cy="50" r="22" fill="#e63946" filter="url(#grey)"/>
+</svg>

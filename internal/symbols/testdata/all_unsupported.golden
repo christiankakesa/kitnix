@@ -1,0 +1,5 @@
+$ kx symbols broken.go.txt nope.py
+[stderr]
+error: nope.py: no such file or directory
+next: check the path; kx tree shows what exists
+[exit 3]

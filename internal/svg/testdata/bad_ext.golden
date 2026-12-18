@@ -1,0 +1,5 @@
+$ kx svg render chart.svg -o chart.bmp
+[stderr]
+error: unknown image extension ".bmp"
+next: use .png, .jpg or .webp
+[exit 2]

@@ -1,0 +1,5 @@
+$ kx read main.go --lines 9:3
+[stderr]
+error: bad --lines "9:3": end is before start
+next: use --lines 3:9
+[exit 2]

@@ -1,0 +1,6 @@
+$ kx search 'g.Greet()' -F
+main.go
+24: 	fmt.Println(g.Greet())
+25: 	fmt.Println(shout(g.Greet()))
+2 matches in 1 file (10 files scanned, 1 binary skipped)
+[exit 0]

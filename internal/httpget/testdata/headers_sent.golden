@@ -1,0 +1,4 @@
+$ kx http get $URL/echo -H 'X-Test: hi' --jq .
+200 OK, application/json, 56 B in DUR
+{"accept":"application/json","ua_kx":true,"x_test":"hi"}
+[exit 0]

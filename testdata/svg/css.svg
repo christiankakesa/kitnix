@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="140" viewBox="0 0 240 140">
+<style>.box{fill:#ffcf56;stroke:#333;stroke-width:2} .lbl{font:14px sans-serif;fill:#333} #c{fill:teal} rect.box:last-of-type{fill:#9bf6ff}</style>
+<rect class="box" x="10" y="10" width="100" height="50" rx="8"/>
+<rect class="box" x="130" y="10" width="100" height="50"/>
+<circle id="c" cx="60" cy="100" r="25"/>
+<text class="lbl" x="130" y="105">classes</text>
+</svg>

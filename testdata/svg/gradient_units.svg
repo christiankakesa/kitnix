@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">
+<defs>
+<linearGradient id="u" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="240" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>
+<linearGradient id="rep" x2="0.25" spreadMethod="repeat"><stop offset="0" stop-color="#e63946"/><stop offset="1" stop-color="#f1faee"/></linearGradient>
+<linearGradient id="ref" x2="0.25" spreadMethod="reflect" gradientTransform="rotate(30)"><stop offset="0" stop-color="#1d3557"/><stop offset="1" style="stop-color:#a8dadc;stop-opacity:.5"/></linearGradient>
+<radialGradient id="foc" cx="0.5" cy="0.5" r="0.5" fx="0.25" fy="0.25"><stop offset="10%" stop-color="#fff"/><stop offset="95%" stop-color="#457b9d"/></radialGradient>
+</defs>
+<rect x="0" y="0" width="240" height="20" fill="url(#u)"/>
+<rect x="10" y="30" width="100" height="40" fill="url(#rep)"/>
+<rect x="130" y="30" width="100" height="40" fill="url(#ref)"/>
+<circle cx="60" cy="95" r="22" fill="url(#foc)"/>
+<rect x="130" y="80" width="100" height="30" fill="url(#missing) #ffb703"/>
+<line x1="100" y1="95" x2="120" y2="95" stroke="url(#rep)" stroke-width="4"/>
+</svg>

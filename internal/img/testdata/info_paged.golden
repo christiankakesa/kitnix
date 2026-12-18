@@ -1,0 +1,5 @@
+$ kx img info . --limit 2 --offset 2
+anim.webp: WebP 20x20, lossless, animated 2 frames, 0.30 s, loops 2 times, 964 B
+damaged.png: damaged PNG: truncated (no IEND chunk)
+… truncated: images 3-4 of 14 shown. next: kx img info . --limit 2 --offset 4
+[exit 0]

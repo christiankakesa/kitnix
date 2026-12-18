@@ -1,0 +1,5 @@
+$ kx img resize photo.jpg --max 30 -o out/p.png
+ok out/p.png: PNG 20x30, SIZE
+resized from photo.jpg: JPEG 60x40, YCbCr, EXIF orientation 6 (shown rotated 90° CW: 40x60), SIZE
+note: auto-rotated (EXIF orientation 6)
+[exit 0]

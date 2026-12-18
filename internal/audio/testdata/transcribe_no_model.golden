@@ -1,0 +1,5 @@
+$ kx audio transcribe tone.wav
+[stderr]
+error: transcribe needs a whisper.cpp model
+next: pass --model path/to/ggml-base.bin or set KX_WHISPER_MODEL; models: huggingface.co/ggerganov/whisper.cpp (kx does not download them)
+[exit 4]

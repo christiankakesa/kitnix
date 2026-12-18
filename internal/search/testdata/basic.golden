@@ -1,0 +1,11 @@
+$ kx search TODO
+README.md
+4: TODO: write more docs
+keep.log
+1: keep me TODO
+main.go
+15: 	return "Hello, " + g.Name // TODO: localize
+util/strings_test.go
+7: 		t.Fatal("Reverse") // TODO: table test
+4 matches in 4 files (10 files scanned, 1 binary skipped)
+[exit 0]

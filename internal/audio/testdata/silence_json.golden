@@ -1,0 +1,3 @@
+$ kx audio silence tone.ogg --min 0.05 --json
+{"ok":true,"data":{"duration_s":1,"min_s":0.05,"peak_dbfs":-5.58,"silences":[{"end_s":0.57,"start_s":0.29},{"end_s":1,"start_s":0.93}],"threshold_dbfs":-50,"total_s":0.35},"page":{"unit":"silences","start":0,"end":2,"total":2}}
+[exit 0]

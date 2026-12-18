@@ -1,0 +1,6 @@
+$ kx symbols broken.go
+broken.go go, 5 lines, parse error: 5:11: expected ')', found '{'
+3 func ok() {}
+5 func bad(
+2 symbols in 1 file
+[exit 0]

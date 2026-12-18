@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package script
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/christiankakesa/kx/internal/core"
+)
+
+// TestYaegiBugsStillPresent runs the patterns probe refuses straight through
+// the interpreter. When a yaegi upgrade fixes one, this fails: drop that
+// check from probe and the README.
+func TestYaegiBugsStillPresent(t *testing.T) {
+	cases := map[string]string{
+		"stale comma-ok in loop": "package main\nimport \"fmt\"\nfunc main() {\n\tn := 0\n\tfor _, v := range []interface{}{\"x\", nil} {\n\t\te, _ := v.(string)\n\t\tif e == \"x\" {\n\t\t\tn++\n\t\t}\n\t}\n\tfmt.Println(n)\n}\n",
+		"multi-expression case":  "package main\nimport \"fmt\"\nfunc main() {\n\tn := 0\n\tfor _, s := range []string{\"a\", \"b\", \"c\"} {\n\t\tswitch {\n\t\tcase s == \"a\", s == \"b\":\n\t\tdefault:\n\t\t\tn++\n\t\t}\n\t}\n\tfmt.Println(n)\n}\n",
+	}
+	correct := map[string]string{"stale comma-ok in loop": "1", "multi-expression case": "1"}
+	for name, src := range cases {
+		if probe(src) == nil {
+			t.Errorf("%s: probe does not catch it", name)
+		}
+		_, out, _, err := evalOnce(context.Background(), core.NewRegistry(), t.TempDir(), src)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := strings.TrimSpace(out.String()); got == correct[name] {
+			t.Errorf("%s: yaegi now gives the right answer (%s): remove the probe check", name, got)
+		}
+	}
+}

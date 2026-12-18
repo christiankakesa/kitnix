@@ -1,0 +1,5 @@
+$ kx eval 'var total int
+for _, n := range []int{1, 2, 3} { total += n }
+fmt.Println(total)'
+6
+[exit 0]

@@ -1,0 +1,6 @@
+$ kx video audio-extract dual.mkv -o dual.mka
+ok dual.mka (audio aac copied, T s)
+  #0 audio aac (LC), 44100 Hz, mono, lang eng
+4.04 s, SIZE (source 4.02 s, SIZE)
+took audio stream #1 (aac, eng), the first of 2
+[exit 0]

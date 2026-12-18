@@ -1,0 +1,5 @@
+$ kx video frames clip.mp4 --every 10ms -o many
+[stderr]
+error: --every 10ms gives 400 frames; the limit is 200
+next: the video lasts 0:04.000: use --every 0.020 or more, or --count
+[exit 8]

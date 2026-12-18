@@ -1,0 +1,6 @@
+$ kx read crlf.txt
+crlf.txt L1-3 of 3
+1	first
+2	second line
+3	third
+[exit 0]

@@ -1,0 +1,4 @@
+$ kx eval '_, err := kx.Do("read", "nope.txt"); fmt.Println(err)'
+kx read: exit 3: error: nope.txt: no such file or directory
+next: check the path; kx tree shows what exists
+[exit 0]

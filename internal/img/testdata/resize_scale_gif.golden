@@ -1,0 +1,4 @@
+$ kx img resize anim.gif --scale 2 -o out/big.gif
+ok out/big.gif: GIF 80x60, 3 frames, SIZE
+resized from anim.gif: GIF 40x30, palette 256 colors, animated 3 frames, 0.60 s, loops forever, SIZE
+[exit 0]

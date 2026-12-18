@@ -1,0 +1,5 @@
+$ kx video audio-extract clip.mp4
+ok clip.m4a (audio aac copied, T s)
+  #0 audio aac (LC), 44100 Hz, mono, N kb/s, lang eng
+4.00 s, SIZE (source 4.00 s, SIZE)
+[exit 0]

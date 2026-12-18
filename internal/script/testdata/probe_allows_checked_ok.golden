@@ -1,0 +1,11 @@
+$ kx eval 'vs := []interface{}{"x", nil}
+n := 0
+for _, v := range vs {
+	e, ok := v.(string)
+	if ok && (e == "x" || e == "y") {
+		n++
+	}
+}
+fmt.Println(n)'
+1
+[exit 0]

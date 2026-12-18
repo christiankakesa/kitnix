@@ -1,0 +1,5 @@
+$ kx eval 'for _, w := range strings.Fields("b a c") { fmt.Println(strings.ToUpper(w)) }'
+B
+A
+C
+[exit 0]

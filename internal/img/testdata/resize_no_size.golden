@@ -1,0 +1,5 @@
+$ kx img resize plain.png -o out/x.png
+[stderr]
+error: resize needs exactly one of --max, --width/--height, --scale
+next: e.g. --max 1024, --width 800, or --scale 0.5
+[exit 2]

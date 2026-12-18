@@ -1,0 +1,7 @@
+$ kx tree util
+util 3 files, 455 B
+deep/ 1 file, 10 B
+  deeper/ 1 file, 10 B
+strings.go 304 B
+strings_test.go 141 B
+[exit 0]

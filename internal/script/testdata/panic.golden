@@ -1,0 +1,5 @@
+$ kx eval 'fmt.Println("before"); var m map[string]int; m["a"] = 1'
+before
+error: script panicked: assignment to entry in nil map
+next: fix the script; add prints to locate the failure
+[exit 7]

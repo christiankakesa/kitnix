@@ -1,0 +1,5 @@
+$ kx video probe rot.mp4
+rot.mp4: QuickTime / MOV, 4.00 s, SIZE, N kb/s
+  #0 video mpeg4 (Simple Profile) 320x240, 25 fps, yuv420p, rotated 90° (players turn it), N kb/s
+  #1 audio aac (LC), 44100 Hz, mono, N kb/s, lang eng
+[exit 0]

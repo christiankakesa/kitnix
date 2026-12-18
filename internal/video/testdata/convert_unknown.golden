@@ -1,0 +1,5 @@
+$ kx video convert clip.mp4 -o x.xyz
+[stderr]
+error: unknown output format ".xyz"
+next: video: .mp4 .mov .mkv .webm .gif; audio: .mp3 .wav .flac .ogg .opus .m4a
+[exit 2]

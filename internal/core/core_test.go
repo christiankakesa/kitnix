@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package core_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/christiankakesa/kx/internal/app"
+	"github.com/christiankakesa/kx/internal/core"
+)
+
+func TestHelpLengths(t *testing.T) {
+	reg := app.Registry()
+	if n := strings.Count(core.GeneralHelp(reg), "\n"); n > 30 {
+		t.Errorf("kx help is %d lines, max 30", n)
+	}
+	for _, c := range reg.Commands() {
+		if n := strings.Count(core.CommandHelp(c), "\n"); n > 15 {
+			t.Errorf("kx help %s is %d lines, max 15", c.Name, n)
+		}
+	}
+}
+
+func testCmd() *core.Command {
+	return &core.Command{
+		Name: "t",
+		Args: []core.Arg{{Name: "a", Required: true}, {Name: "rest", Variadic: true}},
+		Flags: []core.Flag{
+			{Name: "glob", Short: "g", Kind: core.Strings},
+			{Name: "n", Kind: core.Int, Default: "7"},
+			{Name: "x", Short: "x", Kind: core.Bool},
+			{Name: "lines", Kind: core.String},
+			{Name: "timeout", Kind: core.Duration, Default: "2m"},
+		},
+		Run: func(context.Context, *core.Input) (*core.Result, error) { return &core.Result{}, nil },
+	}
+}
+
+func TestParseArgs(t *testing.T) {
+	in, err := core.ParseArgs(testCmd(), []string{"A", "-g", "*.go", "B", "--glob=!x", "-x", "--n", "3", "--lines", "-20:", "--timeout", "90", "C"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(in.Args, ","); got != "A,B,C" {
+		t.Errorf("args = %s", got)
+	}
+	if got := strings.Join(in.Strings("glob"), ","); got != "*.go,!x" {
+		t.Errorf("glob = %s", got)
+	}
+	if in.Int("n") != 3 || !in.Bool("x") || in.String("lines") != "-20:" || in.Duration("timeout") != 90*time.Second {
+		t.Errorf("values: n=%d x=%v lines=%q timeout=%v", in.Int("n"), in.Bool("x"), in.String("lines"), in.Duration("timeout"))
+	}
+	in, _ = core.ParseArgs(testCmd(), []string{"A"})
+	if in.Int("n") != 7 || in.Duration("timeout") != 2*time.Minute || in.Limit != core.DefaultLimit {
+		t.Errorf("defaults: n=%d timeout=%v limit=%d", in.Int("n"), in.Duration("timeout"), in.Limit)
+	}
+	in, _ = core.ParseArgs(testCmd(), []string{"--", "-x", "--n"})
+	if strings.Join(in.Args, ",") != "-x,--n" {
+		t.Errorf("after --: %v", in.Args)
+	}
+}
+
+func TestParseArgsErrors(t *testing.T) {
+	cases := map[string][]string{
+		"missing argument <a>": {},
+		"did you mean --glob":  {"A", "--glbo", "x"},
+		"needs a value":        {"A", "--n"},
+		"is not an integer":    {"A", "--n", "x"},
+		"must be positive":     {"A", "--limit", "0"},
+		"takes no value":       {"A", "-xy"},
+	}
+	for want, argv := range cases {
+		_, err := core.ParseArgs(testCmd(), argv)
+		e := core.AsError(err)
+		if err == nil || e.Code != core.ExitUsage || !strings.Contains(e.Msg+" "+e.Next, want) {
+			t.Errorf("%v: got %v, want usage error containing %q", argv, err, want)
+		}
+	}
+}
+
+func TestRawStopsAtFirstPositional(t *testing.T) {
+	c := testCmd()
+	c.Raw = true
+	in, err := core.ParseArgs(c, []string{"-x", "prog", "-x", "--n", "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !in.Bool("x") || strings.Join(in.Args, " ") != "prog -x --n 1" {
+		t.Errorf("x=%v args=%v", in.Bool("x"), in.Args)
+	}
+}
+
+func TestParamsAndInvocation(t *testing.T) {
+	in, err := core.ParseParams(testCmd(), map[string]any{"a": "A", "rest": []any{"B"}, "glob": []any{"*.go"}, "n": 4.0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(in.Args, ",") != "A,B" || in.Int("n") != 4 {
+		t.Fatalf("args=%v n=%d", in.Args, in.Int("n"))
+	}
+	got := in.Invocation(map[string]string{"offset": "200"})
+	if got != `t {"a":"A","glob":["*.go"],"n":4,"offset":200,"rest":["B"]}` {
+		t.Errorf("MCP invocation = %s", got)
+	}
+	cli, _ := core.ParseArgs(testCmd(), []string{"A b", "-g", "*.go", "-x"})
+	if got := cli.Invocation(map[string]string{"offset": "5"}); got != `kx t 'A b' --glob '*.go' --x --offset 5` {
+		t.Errorf("CLI invocation = %s", got)
+	}
+}
+
+func TestClip(t *testing.T) {
+	if got := core.ClipLine(strings.Repeat("é", 10), 4); got != "éééé…(+6 chars)" {
+		t.Errorf("ClipLine = %q", got)
+	}
+	long := strings.Repeat("a", 100) + "MATCH" + strings.Repeat("b", 100)
+	got := core.ClipAround(long, 100, 105, 30)
+	if !strings.Contains(got, "MATCH") || !strings.HasPrefix(got, "(") {
+		t.Errorf("ClipAround = %q", got)
+	}
+}
+
+func TestRenderByteCap(t *testing.T) {
+	in, _ := core.ParseArgs(testCmd(), []string{"A"})
+	r := &core.Result{}
+	for range 200 {
+		r.Lines = append(r.Lines, strings.Repeat("z", 299))
+	}
+	out := core.Render(in, r)
+	if len(out) > core.MaxBytes+200 || !strings.Contains(out, "output cut at 32 KiB") {
+		t.Errorf("len=%d, tail=%q", len(out), out[len(out)-120:])
+	}
+}
+
+// A cut one-item-per-line page resumes at the first item not shown.
+func TestRenderByteCapPerLine(t *testing.T) {
+	in, _ := core.ParseArgs(testCmd(), []string{"A"})
+	r := &core.Result{Page: core.OffsetPage("items", 10, 210, 500, 0)}
+	for range 200 {
+		r.Lines = append(r.Lines, strings.Repeat("z", 299))
+	}
+	out := core.Render(in, r)
+	shown := strings.Count(out, strings.Repeat("z", 299))
+	want := fmt.Sprintf("items 11-%d of 500 shown. next: ", 10+shown)
+	if shown >= 200 || !strings.Contains(out, want) || !strings.Contains(out, fmt.Sprintf("--offset %d", 10+shown)) {
+		t.Errorf("shown %d, tail=%q", shown, out[len(out)-200:])
+	}
+}
+
+func TestExecUnknownCommand(t *testing.T) {
+	o := core.Exec(context.Background(), app.Registry(), []string{"raed"}, core.Env{})
+	if o.Code != core.ExitUsage || !strings.Contains(o.Stderr, "did you mean kx read") {
+		t.Errorf("%d %q", o.Code, o.Stderr)
+	}
+}
+
+func TestPanicBecomesInternalError(t *testing.T) {
+	c := testCmd()
+	c.Run = func(context.Context, *core.Input) (*core.Result, error) { panic("boom") }
+	o := core.Exec(context.Background(), core.NewRegistry(c), []string{"t", "A"}, core.Env{})
+	if o.Code != core.ExitInternal || !strings.Contains(o.Stderr, "boom") {
+		t.Errorf("%d %q", o.Code, o.Stderr)
+	}
+}
+
+func TestJSONBounded(t *testing.T) {
+	in, _ := core.ParseArgs(testCmd(), []string{"A", "--json"})
+	items := make([]string, 2000)
+	for i := range items {
+		items[i] = strings.Repeat("q", 1000) // clipped to 300 runes each
+	}
+	out := core.Render(in, &core.Result{Data: map[string]any{"items": items, "n": 2000}})
+	if len(out) > core.MaxJSONBytes+1024 {
+		t.Fatalf("JSON output is %d bytes, cap %d", len(out), core.MaxJSONBytes)
+	}
+	if !strings.Contains(out, "output cut at 64 KiB") || !strings.Contains(out, `"n":2000`) {
+		t.Fatalf("missing cut note or scalar field: %s", out[:200])
+	}
+	if strings.Contains(out, strings.Repeat("q", 301)) {
+		t.Fatal("long strings were not clipped")
+	}
+}
+
+// A JSON page shortened by the byte cap ends at the last item kept.
+func TestRenderJSONCutPage(t *testing.T) {
+	in, _ := core.ParseArgs(testCmd(), []string{"A", "--json"})
+	var items []any
+	for range 400 {
+		items = append(items, strings.Repeat("q", 290))
+	}
+	r := &core.Result{Data: map[string]any{"things": items}, Page: core.OffsetPage("things", 0, 400, 1000, 0)}
+	r.Page.Items = "things"
+	var env struct {
+		Data struct{ Things []string } `json:"data"`
+		Page struct {
+			End  int    `json:"end"`
+			Next string `json:"next"`
+		} `json:"page"`
+	}
+	if err := json.Unmarshal([]byte(core.Render(in, r)), &env); err != nil {
+		t.Fatal(err)
+	}
+	n := len(env.Data.Things)
+	if n >= 400 || env.Page.End != n || !strings.HasSuffix(env.Page.Next, fmt.Sprintf("--offset %d", n)) {
+		t.Errorf("kept %d, page end %d, next %q", n, env.Page.End, env.Page.Next)
+	}
+}
+
+// A cut page without a per-line mapping gives no next: (it would skip items).
+func TestRenderCutDropsNext(t *testing.T) {
+	in, _ := core.ParseArgs(testCmd(), []string{"A"})
+	r := &core.Result{Page: &core.Page{Unit: "matches", Start: 0, End: 200, Total: 900, Next: map[string]string{"offset": "200"}}}
+	for range 200 {
+		r.Lines = append(r.Lines, strings.Repeat("z", 299))
+	}
+	out := core.Render(in, r)
+	if strings.Contains(out, "--offset") || !strings.Contains(out, "900 matches in all") {
+		t.Errorf("tail=%q", out[len(out)-200:])
+	}
+}

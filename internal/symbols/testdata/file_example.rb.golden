@@ -1,0 +1,10 @@
+$ kx symbols example.rb
+example.rb ruby, 19 lines
+1-15 module Zoo
+  2-14 class Animal
+    3-5 def initialize(name)
+    7-9 def self.create(name)
+    11-13 def speak
+17-19 def helper(x)
+6 symbols in 1 file
+[exit 0]

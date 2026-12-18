@@ -1,0 +1,7 @@
+$ kx http get $URL/html --html --limit 3
+200 OK, text/html; charset=utf-8, 507 B in DUR
+<!doctype html><html><head><title> Demo  page </title><style>body{}</style>
+<script>alert(1)</script></head><body>
+<nav><a href="/">Home</a> <a href="/docs">Docs</a></nav>
+… truncated: lines 1-3 of 12 shown. next: kx http get $URL/html --html --limit 3 --offset 3
+[exit 0]

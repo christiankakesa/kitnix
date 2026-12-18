@@ -1,0 +1,9 @@
+$ kx search TODO --no-ignore -l
+README.md
+build/out.txt
+debug.log
+keep.log
+main.go
+util/strings_test.go
+6 matches in 6 files (12 files scanned, 1 binary skipped)
+[exit 0]

@@ -1,0 +1,5 @@
+$ kx img crop photo.jpg --rect 0,0,60,40 -o out/x.png
+[stderr]
+error: --rect 0,0,60,40 is outside the image
+next: the image is 40x60 (as displayed)
+[exit 2]

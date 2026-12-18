@@ -1,0 +1,5 @@
+$ kx video frames clip.mp4 --at 9 -o at
+[stderr]
+error: --at 9 is past the end
+next: the video lasts 0:04.000
+[exit 2]

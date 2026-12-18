@@ -1,0 +1,5 @@
+$ kx audio info notes.txt
+[stderr]
+error: notes.txt: not WAV, MP3, FLAC, Ogg Vorbis or Opus, and ffmpeg (needed for other formats) is not installed
+next: convert it to WAV, FLAC or MP3 first, or install ffmpeg: kx doctor --install ffmpeg
+[exit 5]

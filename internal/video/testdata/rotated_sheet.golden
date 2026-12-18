@@ -1,0 +1,4 @@
+$ kx video sheet rot.mp4 --count 2 --max 400 -o r.png
+ok r.png: 400x266, 2 frames (2 evenly spaced) in 2x1, labelled with their time, SIZE
+from rot.mp4: QuickTime / MOV, 4.00 s, SIZE, N kb/s
+[exit 0]

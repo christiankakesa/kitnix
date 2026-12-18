@@ -1,0 +1,7 @@
+$ kx read main.go --lines 13:+4
+main.go L13-16 of 26
+13	// Greet returns a greeting.
+14	func (g Greeter) Greet() string {
+15		return "Hello, " + g.Name // TODO: localize
+16	}
+[exit 0]

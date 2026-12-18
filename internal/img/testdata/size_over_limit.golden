@@ -1,0 +1,4 @@
+$ kx img resize plain.png --width 100000 -o out/x.png
+[stderr]
+error: output 100000x75000 is over 100 megapixels
+[exit 8]

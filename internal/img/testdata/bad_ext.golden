@@ -1,0 +1,5 @@
+$ kx img convert plain.png -o out/x.bmp
+[stderr]
+error: cannot write "out/x.bmp": unknown image extension
+next: use .png, .jpg, .jpeg, .gif or .webp
+[exit 2]

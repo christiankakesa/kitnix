@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+)
+
+// Error is the only error type commands should return to the user. It carries
+// a stable exit code and a hint telling the agent what to do next.
+type Error struct {
+	Code int
+	Msg  string
+	Next string // what to do next; may be empty
+	Err  error  // wrapped cause, not shown
+}
+
+func (e *Error) Error() string { return e.Msg }
+func (e *Error) Unwrap() error { return e.Err }
+
+// Kind is a stable machine name for the exit code ("usage", "not_found", …).
+func (e *Error) Kind() string { return kindOf(e.Code) }
+
+// Errf builds an Error with an exit code, a next-step hint and a message.
+func Errf(code int, next, format string, args ...any) *Error {
+	return &Error{Code: code, Msg: fmt.Sprintf(format, args...), Next: next}
+}
+
+// UsageErr is a usage error (exit 2).
+func UsageErr(next, format string, args ...any) *Error {
+	return Errf(ExitUsage, next, format, args...)
+}
+
+// PathErr turns an I/O error on path into a user-facing Error with the right code.
+func PathErr(path string, err error) *Error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		err = pe.Err
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return &Error{Code: ExitNotFound, Msg: path + ": no such file or directory",
+			Next: "check the path; kx tree shows what exists", Err: err}
+	case errors.Is(err, fs.ErrPermission):
+		return &Error{Code: ExitNotFound, Msg: path + ": permission denied",
+			Next: "check file permissions", Err: err}
+	default:
+		return &Error{Code: ExitNotFound, Msg: path + ": " + err.Error(), Err: err}
+	}
+}
+
+// AsError converts any error into an *Error. Unknown errors are internal (exit 10).
+func AsError(err error) *Error {
+	var e *Error
+	if errors.As(err, &e) {
+		return e
+	}
+	return &Error{Code: ExitInternal, Msg: err.Error(),
+		Next: "this is a kx bug; rerun with the same arguments and report it", Err: err}
+}

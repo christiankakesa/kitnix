@@ -1,0 +1,9 @@
+$ kx http get $URL/text --limit 5 --offset 10
+200 OK, text/plain, 2.5 KB in DUR
+line 11
+line 12
+line 13
+line 14
+line 15
+… truncated: lines 11-15 of 300 shown. next: kx http get $URL/text --limit 5 --offset 15
+[exit 0]

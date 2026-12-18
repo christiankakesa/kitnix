@@ -1,0 +1,5 @@
+$ kx audio wave tone.wav --from 5
+[stderr]
+error: --from is past the end
+next: the file lasts 0:01.000
+[exit 2]

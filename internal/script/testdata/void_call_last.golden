@@ -1,0 +1,4 @@
+$ kx eval 'f := func() { fmt.Println("called") }
+f()'
+called
+[exit 0]

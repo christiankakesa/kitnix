@@ -1,0 +1,5 @@
+$ kx video cut clip.mp4 --from 1 -o part.mp4
+[stderr]
+error: part.mp4 already exists
+next: pass --force to replace it
+[exit 2]

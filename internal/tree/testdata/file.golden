@@ -1,0 +1,5 @@
+$ kx tree main.go
+[stderr]
+error: main.go is a file, not a directory
+next: kx read main.go
+[exit 2]

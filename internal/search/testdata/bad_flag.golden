@@ -1,0 +1,5 @@
+$ kx search x --glbo '*.go'
+[stderr]
+error: unknown flag --glbo for kx search
+next: did you mean --glob? (kx help search)
+[exit 2]

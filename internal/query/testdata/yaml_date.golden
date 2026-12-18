@@ -1,0 +1,3 @@
+$ kx yaml ci.yml 'select(.released) | .released'
+"2026-12-01"
+[exit 0]

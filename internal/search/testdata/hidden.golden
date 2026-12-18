@@ -1,0 +1,5 @@
+$ kx search secret --hidden
+.hidden.txt
+1: secret TODO
+1 match in 1 file (12 files scanned, 1 binary skipped)
+[exit 0]

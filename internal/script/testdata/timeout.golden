@@ -1,0 +1,4 @@
+$ kx eval --timeout 200ms 'for {}'
+error: script timed out
+next: raise --timeout or make the script do less
+[exit 6]

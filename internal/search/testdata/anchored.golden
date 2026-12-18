@@ -1,0 +1,12 @@
+$ kx search '^func' -g '*.go'
+main.go
+14: func (g Greeter) Greet() string {
+18: func shout(s string) string {
+22: func main() {
+util/strings.go
+6: func Reverse(s string) string {
+15: func Upper(s string) string { return strings.ToUpper(s) }
+util/strings_test.go
+5: func TestReverse(t *testing.T) {
+6 matches in 3 files (3 files scanned)
+[exit 0]

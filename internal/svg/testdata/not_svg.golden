@@ -1,0 +1,4 @@
+$ kx svg render page.html
+[stderr]
+error: page.html: the root element is <html>, not <svg>
+[exit 4]

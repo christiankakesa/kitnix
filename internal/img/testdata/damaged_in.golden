@@ -1,0 +1,4 @@
+$ kx img convert damaged.png -o out/x.png
+[stderr]
+error: damaged.png: damaged PNG: truncated (no IEND chunk)
+[exit 4]

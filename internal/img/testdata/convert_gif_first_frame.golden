@@ -1,0 +1,5 @@
+$ kx img convert anim.gif -o out/f.png
+ok out/f.png: PNG 40x30, SIZE
+converted from anim.gif: GIF 40x30, palette 256 colors, animated 3 frames, 0.60 s, loops forever, SIZE
+note: first frame only (source has 3 frames)
+[exit 0]

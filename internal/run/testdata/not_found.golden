@@ -1,0 +1,5 @@
+$ kx run kx-no-such-program
+[stderr]
+error: command not found: kx-no-such-program
+next: check the program name and PATH; for shell built-ins, pipes or globs use --shell
+[exit 3]

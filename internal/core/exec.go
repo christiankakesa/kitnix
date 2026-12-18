@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"runtime/debug"
+)
+
+// Outcome is a rendered command run: what to print and the exit code.
+type Outcome struct {
+	Stdout string
+	Stderr string
+	Code   int
+}
+
+// Env carries what a mode passes to every command.
+type Env struct {
+	Stdin io.Reader
+	Dir   string
+	Mode  Mode
+}
+
+// Exec parses argv ([command, args...]) and runs the command.
+// It never panics: a panic inside a command becomes exit 10.
+func Exec(ctx context.Context, reg *Registry, argv []string, env Env) Outcome {
+	jsonOut := wantsJSON(argv)
+	if len(argv) == 0 {
+		return Outcome{Stdout: GeneralHelp(reg)}
+	}
+	name := argv[0]
+	if name == "help" || name == "--help" || name == "-h" {
+		return helpOutcome(reg, argv[1:])
+	}
+	cmd := reg.Get(name)
+	if cmd == nil {
+		return errOutcome(jsonOut, unknownCommand(reg, name))
+	}
+	in, err := ParseArgs(cmd, argv[1:])
+	if err != nil {
+		return errOutcome(jsonOut, err)
+	}
+	return RunInput(ctx, in, env)
+}
+
+// RunInput runs a parsed input and renders the outcome.
+func RunInput(ctx context.Context, in *Input, env Env) Outcome {
+	if in.Bool("help") {
+		return Outcome{Stdout: CommandHelp(in.Cmd)}
+	}
+	in.Stdin, in.Dir = env.Stdin, env.Dir
+	if in.Mode == ModeCLI {
+		in.Mode = env.Mode
+	}
+	res, err := safeRun(ctx, in)
+	if err != nil {
+		return errOutcome(in.JSON, err)
+	}
+	return Outcome{Stdout: Render(in, res), Code: res.Exit}
+}
+
+func safeRun(ctx context.Context, in *Input) (res *Result, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = &Error{Code: ExitInternal, Msg: fmt.Sprintf("kx %s crashed: %v", in.Cmd.Name, r),
+				Next: "this is a kx bug; please report it with the command line",
+				Err:  fmt.Errorf("%v\n%s", r, debug.Stack())}
+		}
+	}()
+	res, err = in.Cmd.Run(ctx, in)
+	if err == nil && res == nil {
+		res = &Result{}
+	}
+	return res, err
+}
+
+func errOutcome(jsonOut bool, err error) Outcome {
+	e := AsError(err)
+	if jsonOut {
+		return Outcome{Stdout: RenderError(true, e), Code: e.Code}
+	}
+	return Outcome{Stderr: RenderError(false, e), Code: e.Code}
+}
+
+func wantsJSON(argv []string) bool {
+	for _, a := range argv {
+		if a == "--" {
+			return false
+		}
+		if a == "--json" || a == "--json=true" {
+			return true
+		}
+	}
+	return false
+}
+
+func unknownCommand(reg *Registry, name string) error {
+	best, bestD := "", 3
+	for _, n := range reg.Names() {
+		if d := editDistance(name, n); d < bestD {
+			best, bestD = n, d
+		}
+	}
+	next := "kx help lists all commands"
+	if best != "" {
+		next = "did you mean kx " + best + "? (" + next + ")"
+	}
+	return UsageErr(next, "unknown command %q", name)
+}

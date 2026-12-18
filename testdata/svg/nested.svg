@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">
+<rect width="240" height="120" fill="#f1faee"/>
+<svg x="10" y="10" width="100" height="100" viewBox="0 0 50 50"><circle cx="25" cy="25" r="30" fill="#a8dadc"/><text x="25" y="30" font-size="12" text-anchor="middle" font-family="sans-serif">clip</text></svg>
+<svg x="130" y="10" width="100" height="50" viewBox="0 0 100 100" preserveAspectRatio="xMinYMid meet"><rect width="100" height="100" fill="#457b9d"/></svg>
+<svg x="130" y="65" width="100" height="50" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" overflow="visible"><rect width="100" height="100" fill="#e63946" opacity="0.5"/></svg>
+</svg>

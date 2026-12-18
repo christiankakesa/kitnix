@@ -1,0 +1,7 @@
+$ kx http get $URL/big --max-size 1KB --limit 2
+200 OK, text/plain, 1.0 KB in DUR
+abcdefghi
+abcdefghi
+body cut at 1.0 KB (--max-size); use -o file with a larger --max-size for all of it
+… truncated: lines 1-2 of 103 shown. next: kx http get $URL/big --max-size 1KB --limit 2 --offset 2
+[exit 8]

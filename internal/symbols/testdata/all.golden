@@ -1,0 +1,14 @@
+$ kx symbols example.go --all
+example.go go, 44 lines
+6 const Limit = 10
+9 const a = iota
+10 const b
+13 var debug bool
+16-18 type Shape interface
+21-23 type Square struct
+26 type ID string
+29-31 func (s *Square) Area() float64
+34-40 func Map[T, U any](items []T, f func(T) U) []U
+42-44 func describe(s Shape) string
+10 symbols in 1 file
+[exit 0]

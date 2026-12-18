@@ -1,0 +1,6 @@
+$ kx search Upper util
+util/strings.go
+14: // Upper is strings.ToUpper.
+15: func Upper(s string) string { return strings.ToUpper(s) }
+2 matches in 1 file (3 files scanned)
+[exit 0]

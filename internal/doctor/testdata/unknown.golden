@@ -1,0 +1,5 @@
+$ kx doctor gimp
+[stderr]
+error: unknown tool "gimp"
+next: known tools: ffmpeg, ffprobe, whisper
+[exit 2]

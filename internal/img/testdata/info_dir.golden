@@ -1,0 +1,16 @@
+$ kx img info .
+alpha.png: PNG 50x50, RGBA 8-bit, 138 B
+anim.gif: GIF 40x30, palette 256 colors, animated 3 frames, 0.60 s, loops forever, 2.6 KB
+anim.webp: WebP 20x20, lossless, animated 2 frames, 0.30 s, loops 2 times, 964 B
+damaged.png: damaged PNG: truncated (no IEND chunk)
+ghost.gif: GIF 20x10, palette 2 colors, animated 2 frames, 0.40 s, loops once, 108 B
+gray.png: PNG 32x32, gray 8-bit, 88 B
+huge.gif: GIF 65535x65535, palette 2 colors, 35 B
+lossless.webp: WebP 48x32, lossless, 456 B
+lossy.webp: WebP 64x48, lossy, 226 B
+photo.jpg: JPEG 60x40, YCbCr, EXIF orientation 6 (shown rotated 90° CW: 40x60), 1.0 KB
+plain.png: PNG 64x48, RGBA 8-bit, 154 B
+shots/a.png: PNG 32x32, gray 8-bit, 88 B
+shots/bad.png: not a PNG, JPEG, GIF or WebP image
+shots/deep/b.png: PNG 32x32, gray 8-bit, 88 B
+[exit 0]

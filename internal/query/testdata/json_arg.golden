@@ -1,0 +1,3 @@
+$ kx json events.jsonl 'select(.level == $l) | .msg' --arg l=error
+"db down"
+[exit 0]

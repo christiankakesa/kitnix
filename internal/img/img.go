@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package img implements `kx img info|resize|crop|convert` for PNG, JPEG,
+// GIF and WebP. Decoding and encoding are pure Go: still WebP is written by
+// go-webp (lossy or lossless), animated WebP by nativewebp (lossless).
+package img
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"math"
+	"os"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kx/internal/fsx"
+)
+
+// Command returns `kx img`.
+func Command() *core.Command {
+	return &core.Command{
+		Name:    "img",
+		Summary: "image info, resize, crop, convert (PNG, JPEG, GIF, WebP)",
+		Args: []core.Arg{
+			{Name: "action", Usage: "info, resize, crop or convert", Required: true},
+			{Name: "path", Usage: "image file (info: files or directories)", Required: true, Variadic: true},
+		},
+		Flags: []core.Flag{
+			{Name: "out", Short: "o", Kind: core.String, Usage: "output file; its extension picks the format"},
+			{Name: "max", Kind: core.Int, Usage: "resize: fit within NxN, never enlarge"},
+			{Name: "width", Kind: core.Int, Usage: "resize: width (with --height: fit inside the box)"},
+			{Name: "height", Kind: core.Int, Usage: "resize: height"},
+			{Name: "scale", Kind: core.String, Usage: "resize: factor, e.g. 0.5"},
+			{Name: "rect", Kind: core.String, Usage: "crop: x,y,width,height in displayed pixels"},
+			{Name: "quality", Short: "q", Kind: core.Int, Usage: "JPEG and lossy WebP quality 1-100 (default 85, WebP 80)"},
+			{Name: "lossless", Kind: core.Bool, Usage: "WebP: lossless (animated WebP always is)"},
+			{Name: "force", Kind: core.Bool, Usage: "allow --out to be the input file"},
+		},
+		Examples: []string{"kx img info screenshots/", "kx img resize photo.jpg --max 1024 -o small.webp", "kx img crop shot.png --rect 0,0,800,600 -o top.png"},
+		Run:      run,
+	}
+}
+
+func run(ctx context.Context, in *core.Input) (*core.Result, error) {
+	action := in.Arg(0)
+	paths := in.Args[1:]
+	switch action {
+	case "info":
+		return info(in, paths)
+	case "resize", "crop", "convert":
+		if len(paths) != 1 {
+			return nil, core.UsageErr("one input file per call: kx img "+action+" <file> -o <out>", "%s takes one input, got %d", action, len(paths))
+		}
+		return transform(ctx, in, action, paths[0])
+	}
+	return nil, core.UsageErr("actions: info, resize, crop, convert", "unknown action %q", action)
+}
+
+// imageExts are the files `img info` picks up when walking a directory.
+var imageExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true}
+
+func info(in *core.Input, paths []string) (*core.Result, error) {
+	type item struct{ osPath, display, short string }
+	var items []item
+	var problems []string
+	// One directory argument: print its path once and list files under it.
+	root := ""
+	for _, p := range paths {
+		osPath := in.Path(p)
+		st, err := os.Stat(osPath)
+		if err != nil {
+			if len(paths) == 1 {
+				return nil, core.PathErr(p, err)
+			}
+			problems = append(problems, core.AsError(core.PathErr(p, err)).Msg)
+			continue
+		}
+		if !st.IsDir() {
+			d := filepath.ToSlash(p)
+			items = append(items, item{osPath, d, d})
+			continue
+		}
+		if len(paths) == 1 && p != "." {
+			root = strings.TrimSuffix(filepath.ToSlash(p), "/")
+		}
+		err = fsx.Walk(osPath, fsx.WalkOptions{}, func(e fsx.Entry) error {
+			if !e.Dir && imageExts[strings.ToLower(path.Ext(e.Rel))] {
+				disp := e.Rel
+				if p != "." {
+					disp = path.Join(filepath.ToSlash(p), e.Rel)
+				}
+				items = append(items, item{e.Path, disp, e.Rel})
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, core.PathErr(p, err)
+		}
+	}
+	start, end := in.Window(len(items))
+	res := &core.Result{}
+	entries := []any{}
+	for _, it := range items[start:end] {
+		shown := it.display
+		if root != "" {
+			shown = it.short
+		}
+		data, err := os.ReadFile(it.osPath)
+		if err == nil {
+			var inf *Info
+			if inf, err = Probe(data, it.display); err == nil {
+				entries = append(entries, inf)
+				res.Lines = append(res.Lines, shown+": "+inf.Line())
+				continue
+			}
+			if len(items) == 1 {
+				next := ""
+				if Sniff(data) == "" {
+					next = "kx read " + core.Quote(it.display) + " shows what it is"
+				}
+				return nil, core.Errf(core.ExitPrecondition, next, "%s: %v", it.display, err)
+			}
+		} else {
+			err = errors.New(core.AsError(core.PathErr(it.display, err)).Msg)
+		}
+		entries = append(entries, map[string]string{"path": it.display, "error": err.Error()})
+		res.Lines = append(res.Lines, shown+": "+err.Error())
+	}
+	if root != "" && len(items) > 0 {
+		res.Footer = append(res.Footer, "paths are under "+root+"/")
+	}
+	for _, p := range problems {
+		res.Footer = append(res.Footer, "skipped: "+p)
+	}
+	if len(items) == 0 {
+		res.Lines = append(res.Lines, "no images (PNG, JPEG, GIF, WebP) found")
+		res.Exit = core.ExitNoMatch
+	}
+	res.Data = map[string]any{"images": entries, "skipped": nonNil(problems)}
+	res.Page = core.OffsetPage("images", start, end, len(items), 0)
+	res.Page.Items = "images"
+	return res, nil
+}
+
+func transform(ctx context.Context, in *core.Input, action, src string) (*core.Result, error) {
+	out := in.String("out")
+	if out == "" {
+		return nil, core.UsageErr("add -o <file>; its extension (.png .jpg .gif .webp) picks the format", "%s needs --out", action)
+	}
+	format, ok := outFormats[strings.ToLower(filepath.Ext(out))]
+	if !ok {
+		return nil, core.UsageErr("use .png, .jpg, .jpeg, .gif or .webp", "cannot write %q: unknown image extension", out)
+	}
+	if same(in.Path(src), in.Path(out)) && !in.Bool("force") {
+		return nil, core.UsageErr("write to another file, or pass --force to replace the input", "--out is the input file %s", src)
+	}
+	data, err := os.ReadFile(in.Path(src))
+	if err != nil {
+		return nil, core.PathErr(src, err)
+	}
+	srcInfo, err := Probe(data, src)
+	if err != nil {
+		return nil, core.Errf(core.ExitPrecondition, "", "%s: %v", src, err)
+	}
+	quality := 85
+	if format == "WebP" {
+		quality = 80
+	}
+	if in.IsSet("quality") {
+		quality = in.Int("quality")
+		if quality < 1 || quality > 100 {
+			return nil, core.UsageErr("use 1 to 100", "bad --quality %d", quality)
+		}
+	}
+
+	// Validate the request before the (possibly slow) decode.
+	w, h := srcInfo.Width, srcInfo.Height
+	if swapsAxes(srcInfo.Orientation) {
+		w, h = h, w
+	}
+	var op func(image.Image) image.Image
+	var opW, opH int
+	var what, sizeNote string
+	switch action {
+	case "resize":
+		nw, nh, err := targetSize(in, w, h)
+		if err != nil {
+			return nil, err
+		}
+		what = "resized"
+		if nw != w || nh != h {
+			op, opW, opH = resizeTo(nw, nh), nw, nh
+		} else {
+			what = "kept size"
+			sizeNote = fmt.Sprintf("already %dx%d; --max never enlarges", w, h)
+			if !in.IsSet("max") {
+				sizeNote = fmt.Sprintf("already %dx%d", w, h)
+			}
+		}
+	case "crop":
+		r, err := parseRect(in.String("rect"), w, h)
+		if err != nil {
+			return nil, err
+		}
+		op, opW, opH = cropTo(r), r.Dx(), r.Dy()
+		what = "cropped"
+	case "convert":
+		what = "converted"
+	}
+
+	pic, err := load(data, srcInfo)
+	if err != nil {
+		return nil, err
+	}
+	if op != nil {
+		pic.setOp(op, opW, opH)
+	}
+	encoded, detail, notes, err := encode(ctx, pic, format, encodeOptions{quality: quality, lossless: in.Bool("lossless")})
+	if err != nil {
+		var ke *core.Error
+		if errors.As(err, &ke) {
+			return nil, err
+		}
+		return nil, core.Errf(core.ExitInternal, "", "encoding %s: %v", format, err)
+	}
+	if err := fsx.WriteFileAtomic(in.Path(out), encoded, 0o644); err != nil {
+		return nil, core.PathErr(out, err)
+	}
+	ow, oh := pic.size()
+	desc := fmt.Sprintf("%s %dx%d", format, ow, oh)
+	frames := 1
+	if format != "PNG" && format != "JPEG" {
+		frames = pic.count()
+		if pic.written > 0 {
+			frames = pic.written
+		}
+	}
+	if frames > 1 {
+		desc += fmt.Sprintf(", %d frames", frames)
+	}
+	if detail != "" {
+		desc += ", " + detail
+	}
+	desc += ", " + fsx.HumanSize(int64(len(encoded)))
+	lines := []string{fmt.Sprintf("ok %s: %s", filepath.ToSlash(out), desc),
+		fmt.Sprintf("%s from %s: %s", what, filepath.ToSlash(src), srcInfo.Line())}
+	allNotes := append(append([]string{}, pic.notes...), notes...)
+	if sizeNote != "" {
+		allNotes = append(allNotes, sizeNote)
+	}
+	if len(allNotes) > 0 {
+		lines = append(lines, "note: "+strings.Join(allNotes, "; "))
+	}
+	return &core.Result{Lines: lines, Data: map[string]any{
+		"out": map[string]any{"path": filepath.ToSlash(out), "format": format, "width": ow, "height": oh,
+			"frames": frames, "bytes": len(encoded), "detail": detail},
+		"in": srcInfo, "notes": nonNil(allNotes),
+	}}, nil
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func same(a, b string) bool {
+	aa, err1 := filepath.Abs(a)
+	bb, err2 := filepath.Abs(b)
+	if err1 != nil || err2 != nil {
+		return a == b
+	}
+	if ea, err := filepath.EvalSymlinks(aa); err == nil {
+		aa = ea
+	}
+	if eb, err := filepath.EvalSymlinks(bb); err == nil {
+		bb = eb
+	}
+	return aa == bb
+}
+
+// targetSize computes the output size from --max, --width/--height or --scale.
+func targetSize(in *core.Input, w, h int) (int, int, error) {
+	modes := 0
+	for _, f := range []string{"max", "scale"} {
+		if in.IsSet(f) {
+			modes++
+		}
+	}
+	if in.IsSet("width") || in.IsSet("height") {
+		modes++
+	}
+	if modes != 1 {
+		return 0, 0, core.UsageErr("e.g. --max 1024, --width 800, or --scale 0.5", "resize needs exactly one of --max, --width/--height, --scale")
+	}
+	fw, fh := float64(w), float64(h)
+	var nw, nh float64
+	switch {
+	case in.IsSet("max"):
+		m := float64(in.Int("max"))
+		if m < 1 {
+			return 0, 0, core.UsageErr("", "--max must be at least 1")
+		}
+		s := math.Min(1, math.Min(m/fw, m/fh))
+		nw, nh = fw*s, fh*s
+	case in.IsSet("scale"):
+		s, err := strconv.ParseFloat(in.String("scale"), 64)
+		if err != nil || s <= 0 || s > 16 {
+			return 0, 0, core.UsageErr("use a factor such as 0.5 or 2", "bad --scale %q", in.String("scale"))
+		}
+		nw, nh = fw*s, fh*s
+	default:
+		bw, bh := float64(in.Int("width")), float64(in.Int("height"))
+		if (in.IsSet("width") && bw < 1) || (in.IsSet("height") && bh < 1) {
+			return 0, 0, core.UsageErr("", "--width and --height must be at least 1")
+		}
+		switch {
+		case bw > 0 && bh > 0:
+			s := math.Min(bw/fw, bh/fh)
+			nw, nh = fw*s, fh*s
+		case bw > 0:
+			nw, nh = bw, fh*bw/fw
+		default:
+			nw, nh = fw*bh/fh, bh
+		}
+	}
+	iw, ih := max(1, int(math.Round(nw))), max(1, int(math.Round(nh)))
+	if int64(iw)*int64(ih) > MaxPixels {
+		return 0, 0, core.Errf(core.ExitLimit, "", "output %dx%d is over 100 megapixels", iw, ih)
+	}
+	return iw, ih, nil
+}
+
+func parseRect(s string, w, h int) (image.Rectangle, error) {
+	if s == "" {
+		return image.Rectangle{}, core.UsageErr(fmt.Sprintf("e.g. --rect 0,0,%d,%d (x,y,width,height; image is %dx%d)", w/2, h/2, w, h), "crop needs --rect")
+	}
+	parts := strings.Split(s, ",")
+	var v [4]int
+	if len(parts) != 4 {
+		return image.Rectangle{}, core.UsageErr("x,y,width,height, e.g. 10,20,300,200", "bad --rect %q", s)
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(strings.TrimSpace(p))
+		if err != nil || n < 0 {
+			return image.Rectangle{}, core.UsageErr("x,y,width,height as whole non-negative numbers", "bad --rect %q", s)
+		}
+		v[i] = n
+	}
+	r := image.Rect(v[0], v[1], v[0]+v[2], v[1]+v[3])
+	if r.Empty() || !r.In(image.Rect(0, 0, w, h)) {
+		return image.Rectangle{}, core.UsageErr(fmt.Sprintf("the image is %dx%d (as displayed)", w, h), "--rect %s is outside the image", s)
+	}
+	return r, nil
+}

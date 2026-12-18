@@ -1,0 +1,6 @@
+$ kx run $HELPER
+exit 0 in $DUR, 3 lines
+red text
+progress 100%
+no newline at end
+[exit 0]

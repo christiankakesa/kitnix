@@ -1,0 +1,4 @@
+$ kx img resize plain.png --width 10 --height 10 -o out/box.png
+ok out/box.png: PNG 10x8, SIZE
+resized from plain.png: PNG 64x48, RGBA 8-bit, SIZE
+[exit 0]

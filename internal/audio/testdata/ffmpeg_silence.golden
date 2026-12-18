@@ -1,0 +1,5 @@
+$ kx audio silence tone.m4a --min 0.2
+M:SS.mmm - M:SS.mmm  N.NN s
+1 silence of 0.2 s or more under -50.0 dBFS, N.NN s in all, in M:SS.mmm of tone.m4a
+note: decoded by ffmpeg (kx decodes WAV, MP3, FLAC, Ogg Vorbis and Opus itself)
+[exit 0]

@@ -1,0 +1,5 @@
+$ kx img resize blend_lossy.webp --max 32 -o out/r.webp
+ok out/r.webp: WebP 32x24, 6 frames, lossless, SIZE
+resized from blend_lossy.webp: WebP 64x48, lossy, animated 6 frames, 0.54 s, loops 2 times, SIZE
+note: animated WebP is written lossless
+[exit 0]

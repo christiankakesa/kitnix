@@ -1,0 +1,5 @@
+$ kx edit main.go --edits '[{'
+[stderr]
+error: bad edits JSON: unexpected end of JSON input
+next: give a JSON array like [{"old":"a","new":"b"}]
+[exit 2]

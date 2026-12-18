@@ -1,0 +1,5 @@
+$ kx video sheet nope.mp4 -o s.jpg
+[stderr]
+error: nope.mp4: no such file or directory
+next: check the path; kx tree shows what exists
+[exit 3]

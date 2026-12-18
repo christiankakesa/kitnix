@@ -1,0 +1,5 @@
+$ kx video convert clip.mp4 --to 1 --max 160 -o clip.gif
+ok clip.gif (GIF, 10 fps, one palette, T s)
+  #0 video gif 160x120, 10 fps, bgra
+1.00 s, SIZE (source 4.00 s, SIZE)
+[exit 0]

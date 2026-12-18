@@ -1,0 +1,7 @@
+$ kx search line big.txt --limit 3
+big.txt
+1: line 1
+2: line 2
+250 matches in 1 file (1 file scanned)
+… truncated: matches 1-2 of 250 shown. next: kx search line big.txt --limit 3 --offset 2
+[exit 0]

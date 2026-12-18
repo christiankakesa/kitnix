@@ -1,0 +1,5 @@
+$ kx video convert -o dash:copy.flac -- -dash.wav
+ok dash:copy.flac (audio flac, T s)
+  #0 audio flac, 44100 Hz, mono
+2.00 s, SIZE (source 2.00 s, SIZE)
+[exit 0]

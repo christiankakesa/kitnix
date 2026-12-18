@@ -1,0 +1,6 @@
+$ kx eval 'fmt.Fprintln(os.Stdout, "direct"); fmt.Println("captured"); fmt.Fprintln(os.Stderr, "to stderr"); b := make([]byte, 4); n, err := os.Stdin.Read(b); fmt.Println(n, err)'
+direct
+captured
+to stderr
+0 EOF
+[exit 0]

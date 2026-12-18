@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package testutil holds helpers shared by kx tests: a hermetic copy of the
+// sample tree, a command runner and golden-file comparison.
+//
+// Golden files are the output contract. Regenerate them deliberately with
+//
+//	go test ./... -update
+//
+// and review the diff.
+package testutil
+
+import (
+	"context"
+	"flag"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/christiankakesa/kx/internal/core"
+)
+
+var update = flag.Bool("update", false, "rewrite golden files")
+
+// pkgDir is the package directory of the running test, captured before any
+// test changes the working directory.
+var pkgDir, _ = os.Getwd()
+
+// RepoRoot returns the repository root.
+func RepoRoot() string {
+	_, file, _, _ := runtime.Caller(0)
+	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+}
+
+// Sample copies testdata/sample into a fresh temporary directory and returns
+// its path. "gitignore" is renamed to ".gitignore" (a real one would hide
+// sample files from git), and an empty directory "emptydir" is added.
+func Sample(t testing.TB) string {
+	t.Helper()
+	dst := Copy(t, "sample")
+	if err := os.MkdirAll(filepath.Join(dst, "emptydir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+// Copy copies testdata/<name> into a fresh temporary directory (renaming
+// "gitignore" files to ".gitignore") and returns its path.
+func Copy(t testing.TB, name string) string {
+	t.Helper()
+	src := filepath.Join(RepoRoot(), "testdata", name)
+	dst := filepath.Join(t.TempDir(), name)
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if d.Name() == "gitignore" {
+			target = filepath.Join(filepath.Dir(target), ".gitignore")
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, b, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+// Exec runs a kx command line in dir, as the CLI would.
+func Exec(t testing.TB, reg *core.Registry, dir string, args ...string) core.Outcome {
+	t.Helper()
+	return core.Exec(context.Background(), reg, args, core.Env{Dir: dir, Mode: core.ModeCLI, Stdin: strings.NewReader("")})
+}
+
+// Transcript formats an outcome for a golden file: the command, stdout,
+// stderr and the exit code.
+func Transcript(args []string, o core.Outcome) string {
+	var b strings.Builder
+	b.WriteString("$ kx")
+	for _, a := range args {
+		b.WriteString(" " + core.Quote(a))
+	}
+	b.WriteString("\n")
+	b.WriteString(o.Stdout)
+	if o.Stderr != "" {
+		b.WriteString("[stderr]\n" + o.Stderr)
+	}
+	b.WriteString("[exit " + strconv.Itoa(o.Code) + "]\n")
+	return b.String()
+}
+
+// Golden compares got with testdata/<name>.golden in the package under test.
+func Golden(t testing.TB, name, got string) {
+	t.Helper()
+	path := filepath.Join(pkgDir, "testdata", name+".golden")
+	if *update {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("missing golden file %s (run go test -update): %v", path, err)
+	}
+	if string(want) != got {
+		t.Errorf("output differs from %s (run go test -update after checking):\n--- want\n%s--- got\n%s", path, want, got)
+	}
+}
+
+// Mask replaces every match of each pattern with the given placeholder, for
+// volatile values like durations and temp paths.
+func Mask(s string, pairs ...string) string {
+	for i := 0; i+1 < len(pairs); i += 2 {
+		s = regexp.MustCompile(pairs[i]).ReplaceAllString(s, pairs[i+1])
+	}
+	return s
+}
+
+// Case is one golden command line.
+type Case struct {
+	Name  string
+	Args  []string
+	Stdin string // fed to the command
+}
+
+// RunGolden runs each case in dir and compares its transcript with a golden file.
+// mask, if non-nil, normalises volatile output first.
+func RunGolden(t *testing.T, reg *core.Registry, dir string, cases []Case, mask func(string) string) {
+	t.Helper()
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			o := core.Exec(context.Background(), reg, c.Args, core.Env{Dir: dir, Mode: core.ModeCLI, Stdin: strings.NewReader(c.Stdin)})
+			out := Transcript(c.Args, o)
+			out = strings.ReplaceAll(out, dir, "$SAMPLE")
+			if mask != nil {
+				out = mask(out)
+			}
+			Golden(t, c.Name, out)
+		})
+	}
+}

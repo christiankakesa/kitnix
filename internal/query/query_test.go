@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package query_test
+
+import (
+	"testing"
+
+	"github.com/christiankakesa/kx/internal/app"
+	"github.com/christiankakesa/kx/internal/testutil"
+)
+
+func TestGolden(t *testing.T) {
+	dir := testutil.Copy(t, "data")
+	cases := []testutil.Case{
+		// json
+		{Name: "json_outline", Args: []string{"json", "package.json"}},
+		{Name: "json_lines_outline", Args: []string{"json", "events.jsonl"}},
+		{Name: "json_query", Args: []string{"json", "package.json", ".contributors[] | {name, commits}"}},
+		{Name: "json_raw", Args: []string{"json", "package.json", ".contributors[].name", "-r"}},
+		{Name: "json_csv", Args: []string{"json", "package.json", ".contributors", "--csv"}},
+		{Name: "json_arg", Args: []string{"json", "events.jsonl", "select(.level == $l) | .msg", "--arg", "l=error"}},
+		{Name: "json_slurp", Args: []string{"json", "events.jsonl", "-s", "map(.ms) | add"}},
+		{Name: "json_stdin", Args: []string{"json", "-", ".a"}, Stdin: `{"a": [1, 2]}`},
+		{Name: "json_paged", Args: []string{"json", "package.json", "--limit", "3", "--offset", "2"}},
+		{Name: "json_no_results", Args: []string{"json", "package.json", ".contributors[] | select(.commits > 1000)"}},
+		{Name: "json_query_error", Args: []string{"json", "package.json", ".name[]"}},
+		{Name: "json_partial_error", Args: []string{"json", "events.jsonl", ".ms | if . > 100 then error(\"too slow\") else . end"}},
+		{Name: "json_bad_query", Args: []string{"json", "package.json", ".name |"}},
+		{Name: "json_bad_arg", Args: []string{"json", "package.json", ".", "--arg", "x"}},
+		{Name: "json_no_env", Args: []string{"json", "package.json", "[env.HOME, $ENV.HOME]"}},
+		{Name: "json_no_input", Args: []string{"json", "package.json", "input"}},
+		{Name: "json_no_import", Args: []string{"json", "package.json", "import \"x\" as x; ."}},
+		{Name: "json_unbound_var", Args: []string{"json", "package.json", "$x"}},
+		{Name: "json_invalid", Args: []string{"json", "bad.json"}},
+		{Name: "json_missing", Args: []string{"json", "nope.json"}},
+		{Name: "json_timeout", Args: []string{"json", "package.json", "last(repeat(1))", "-t", "50ms"}},
+		{Name: "json_long", Args: []string{"json", "-", "."}, Stdin: `{"text": "` + longText() + `"}`},
+		{Name: "json_json", Args: []string{"json", "package.json", ".keywords", "--json"}},
+		// yaml
+		{Name: "yaml_outline", Args: []string{"yaml", "ci.yml"}},
+		{Name: "yaml_query", Args: []string{"yaml", "ci.yml", "select(.jobs) | .jobs | keys[]", "-r"}},
+		{Name: "yaml_date", Args: []string{"yaml", "ci.yml", "select(.released) | .released"}},
+		{Name: "yaml_invalid", Args: []string{"yaml", "-"}, Stdin: "a: [1, 2\nb: c\n"},
+		// csv
+		{Name: "csv_summary", Args: []string{"csv", "sales.csv"}},
+		{Name: "csv_semicolon", Args: []string{"csv", "cities.csv"}},
+		{Name: "csv_query", Args: []string{"csv", "sales.csv", "map(select(.paid and .amount > 50)) | map(.product)"}},
+		{Name: "csv_group", Args: []string{"csv", "sales.csv", "group_by(.region) | map({region: .[0].region, n: length, total: (map(.amount // 0) | add)})", "--csv"}},
+		{Name: "csv_leading_zero", Args: []string{"csv", "cities.csv", ".[].zip"}},
+		{Name: "csv_no_header", Args: []string{"csv", "-", "--no-header", ".[0]"}, Stdin: "1,a\n2,b\n"},
+		{Name: "csv_tab", Args: []string{"csv", "-", "--sep", "tab"}, Stdin: "a\tb\n1\tx\n2\ty,z\n"},
+		{Name: "csv_ragged", Args: []string{"csv", "-"}, Stdin: "a,b\n1\n2,3,4\n"},
+		{Name: "csv_bad_sep", Args: []string{"csv", "sales.csv", "--sep", "ab"}},
+		{Name: "csv_dir", Args: []string{"csv", "."}},
+	}
+	testutil.RunGolden(t, app.Registry(), dir, cases, func(s string) string {
+		return testutil.Mask(s, `timed out after 50ms \(\d+ results? so far\)`, "timed out after 50ms (N so far)")
+	})
+}
+
+func longText() string {
+	b := make([]byte, 400)
+	for i := range b {
+		b[i] = 'x'
+	}
+	return string(b)
+}

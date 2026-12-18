@@ -1,0 +1,4 @@
+$ kx img resize plain.png --width 32 -o out/w.jpg -q 70
+ok out/w.jpg: JPEG 32x24, quality 70, SIZE
+resized from plain.png: PNG 64x48, RGBA 8-bit, SIZE
+[exit 0]

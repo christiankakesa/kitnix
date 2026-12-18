@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">
+<defs>
+<clipPath id="bb" clipPathUnits="objectBoundingBox"><circle cx="0.5" cy="0.5" r="0.5"/></clipPath>
+<clipPath id="txt"><text x="130" y="60" font-size="48" font-weight="bold" font-family="sans-serif">clip</text></clipPath>
+<mask id="fade" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#g)"/></mask>
+<linearGradient id="g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
+<mask id="alpha" mask-type="alpha" style="mask-type:alpha"><circle cx="200" cy="95" r="15" fill="#000" fill-opacity="0.5"/></mask>
+</defs>
+<rect x="10" y="10" width="100" height="60" fill="#06d6a0" clip-path="url(#bb)"/>
+<rect x="120" y="10" width="120" height="60" fill="#ef476f" clip-path="url(#txt)"/>
+<rect x="10" y="80" width="150" height="30" fill="#118ab2" mask="url(#fade)"/>
+<rect x="170" y="75" width="60" height="40" fill="#073b4c" mask="url(#alpha)"/>
+</svg>

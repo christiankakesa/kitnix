@@ -1,0 +1,5 @@
+$ kx img info gray.png nope.png notes.txt
+gray.png: PNG 32x32, gray 8-bit, 88 B
+notes.txt: not a PNG, JPEG, GIF or WebP image
+skipped: nope.png: no such file or directory
+[exit 0]

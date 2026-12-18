@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package mcpserver is the MCP mode: a stdio server exposing every kx command
+// as a tool. Tool output is the same text the CLI prints.
+package mcpserver
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/christiankakesa/kx/internal/core"
+)
+
+// Command returns `kx mcp`.
+func Command(reg *core.Registry) *core.Command {
+	return &core.Command{
+		Name:     "mcp",
+		Summary:  "serve every command as an MCP tool over stdio",
+		Examples: []string{"claude mcp add kx -- kx mcp"},
+		NoPaging: true,
+		Run: func(ctx context.Context, _ *core.Input) (*core.Result, error) {
+			if err := Server(reg).Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
+				return nil, core.Errf(core.ExitInternal, "check that the client speaks MCP over stdio", "mcp server stopped: %v", err)
+			}
+			return &core.Result{}, nil
+		},
+	}
+}
+
+// Server builds the MCP server with one tool per command (except mcp itself).
+func Server(reg *core.Registry) *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: "kx", Version: core.Version}, &mcp.ServerOptions{
+		Instructions: "kx tools replace ad hoc scripts for reading, searching, editing files and running programs. " +
+			"Output is bounded (200 lines by default); a final '… truncated' line gives the call for the next page.",
+	})
+	for _, c := range reg.Commands() {
+		if c.Name == "mcp" {
+			continue
+		}
+		s.AddTool(&mcp.Tool{Name: c.Name, Description: description(c), InputSchema: Schema(c)}, handler(c))
+	}
+	return s
+}
+
+func description(c *core.Command) string {
+	return strings.TrimSpace(core.CommandHelp(c))
+}
+
+// Schema builds the JSON Schema of a command's parameters.
+func Schema(c *core.Command) map[string]any {
+	props := map[string]any{}
+	var required []string
+	for _, a := range c.Args {
+		if a.Variadic {
+			props[a.Name] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": a.Usage}
+		} else {
+			props[a.Name] = map[string]any{"type": "string", "description": a.Usage}
+		}
+		if a.Required {
+			required = append(required, a.Name)
+		}
+	}
+	for _, f := range c.Flags {
+		if f.NoOp {
+			continue
+		}
+		props[strings.ReplaceAll(f.Name, "-", "_")] = flagSchema(f)
+	}
+	props["json"] = map[string]any{"type": "boolean", "description": "JSON output"}
+	props["limit"] = map[string]any{"type": "integer", "description": "max lines or items shown (default 200)"}
+	if !c.NoPaging {
+		props["offset"] = map[string]any{"type": "integer", "description": "skip the first N lines or items"}
+	}
+	s := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s
+}
+
+func flagSchema(f core.Flag) map[string]any {
+	d := f.Usage
+	if f.Default != "" && f.Kind != core.Bool {
+		d += " (default " + f.Default + ")"
+	}
+	m := map[string]any{"description": d}
+	switch f.Kind {
+	case core.Bool:
+		m["type"] = "boolean"
+	case core.Int:
+		m["type"] = "integer"
+	case core.Strings:
+		m["type"] = "array"
+		m["items"] = map[string]any{"type": "string"}
+	default:
+		m["type"] = "string"
+	}
+	return m
+}
+
+func handler(c *core.Command) mcp.ToolHandler {
+	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		params := map[string]any{}
+		if len(req.Params.Arguments) > 0 {
+			dec := json.NewDecoder(bytes.NewReader(req.Params.Arguments))
+			dec.UseNumber()
+			if err := dec.Decode(&params); err != nil {
+				return errResult(core.UsageErr("pass the arguments as a JSON object", "bad arguments: %v", err)), nil
+			}
+		}
+		in, err := core.ParseParams(c, params)
+		if err != nil {
+			return errResult(err), nil
+		}
+		out := core.RunInput(ctx, in, core.Env{Mode: core.ModeMCP})
+		text := out.Stdout + out.Stderr
+		res := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
+		res.IsError = out.Code > core.ExitNoMatch
+		return res, nil
+	}
+}
+
+func errResult(err error) *mcp.CallToolResult {
+	return &mcp.CallToolResult{IsError: true,
+		Content: []mcp.Content{&mcp.TextContent{Text: core.RenderError(false, err)}}}
+}

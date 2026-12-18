@@ -1,0 +1,6 @@
+$ kx run $HELPER
+exit 0 in $DUR, 3 lines
+hello
+warning: on stderr
+bye
+[exit 0]

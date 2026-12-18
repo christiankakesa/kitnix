@@ -1,0 +1,16 @@
+$ kx symbols example.rs
+example.rs rust, 44 lines
+5-8 pub struct Point
+10-13 pub enum Shape
+15-17 pub trait Area
+  16 fn area(&self) -> f64;
+19-26 impl Area for Shape
+  20-25 fn area(&self) -> f64
+28-32 impl fmt::Display for Point
+  29-31 fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result
+34-38 mod inner
+  35-37 pub fn helper() -> u8
+40 type Pair = (i32, i32);
+42-44 fn main()
+12 symbols in 1 file
+[exit 0]

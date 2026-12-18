@@ -1,0 +1,5 @@
+$ kx audio wave tone.mp3 -o w.png
+[stderr]
+error: w.png already exists
+next: pass --force to replace it, or choose another --out
+[exit 2]

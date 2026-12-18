@@ -1,0 +1,5 @@
+$ kx audio spectro tone.flac -o s.png --size 300x200
+ok s.png: 300x200, 8.3 KB
+from tone.flac: FLAC, 24-bit, 16000 Hz, stereo, 1.00 s, 20.8 KB
+frequency 31 to 8000 Hz (log scale), 90 dB range, FFT 1024
+[exit 0]

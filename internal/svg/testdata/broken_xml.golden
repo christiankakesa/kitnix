@@ -1,0 +1,4 @@
+$ kx svg render broken.svg
+[stderr]
+error: broken.svg: not valid XML (line 1): element <g> closed by </svg>
+[exit 4]

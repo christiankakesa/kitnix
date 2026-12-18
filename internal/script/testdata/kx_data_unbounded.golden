@@ -1,0 +1,5 @@
+$ kx eval '_ = os.WriteFile("huge.txt", []byte(strings.Repeat("0123456789012345678901234567890123456789\n", 4000)), 0o644)
+d, err := kx.Data("search", "0123", "huge.txt", "--limit", "5000", "--max-per-file", "5000")
+fmt.Println(len(d.(map[string]interface{})["matches"].([]interface{})), err)'
+4000 <nil>
+[exit 0]

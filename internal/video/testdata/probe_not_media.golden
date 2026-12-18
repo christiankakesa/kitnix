@@ -1,0 +1,4 @@
+$ kx video probe notes.txt
+[stderr]
+error: notes.txt: not a media file ffprobe can read (Invalid data found when processing input)
+[exit 4]

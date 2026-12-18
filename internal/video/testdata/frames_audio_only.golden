@@ -1,0 +1,5 @@
+$ kx video frames tone.wav -o x
+[stderr]
+error: tone.wav has no video stream
+next: for its audio: kx video convert <file> -o out.mp3 (or .wav, .flac)
+[exit 4]

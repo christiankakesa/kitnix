@@ -1,0 +1,65 @@
+$ kx symbols -k method -k func
+Example.cs csharp, 33 lines
+    7 double Area();
+    14-17 public Square(double side)
+    19-22 public double Area()
+    24 public static Square Unit() => new Square(1);
+Example.java java, 28 lines
+  8-10 public Example(int count)
+  12-14 public int getCount()
+  16-21 static <T> List<T> wrap(T item)
+    24 void onEvent(String name);
+broken.go go, 5 lines, parse error: 5:11: expected ')', found '{'
+3 func ok() {}
+5 func bad(
+broken.py python, 9 lines, unparsed code from line 4, outline may be incomplete
+1-2 def ok()
+  5-6 def m(self)
+8-9 def after()
+example.go go, 44 lines
+29-31 func (s *Square) Area() float64
+34-40 func Map[T, U any](items []T, f func(T) U) []U
+42-44 func describe(s Shape) string
+example.js javascript, 29 lines
+  2-4 constructor()
+  6-8 increment()
+11-13 function makeCounter()
+15 const add = (a, b) => a + b;
+17-19 function* ids()
+23 const inc = (n) => n + 1, dec = (n) => n - 1;  [inc]
+23 const inc = (n) => n + 1, dec = (n) => n - 1;  [dec]
+  26-28 onChange = () =>
+example.php php, 30 lines
+  7 public function greet(string $name): string;
+  12-15 public function greet(string $name): string
+  17-19 private static function helper(): void
+22-25 function standalone($x)
+  29 public function shout() {}
+example.py python, 31 lines
+7-8 def top_level(a, b=2)
+12-13 def decorated(x) -> int
+  19-20 def __init__(self, name)
+  22-23 def speak(self)
+    26-27 def deep(self)
+30-31 async def fetch(url)
+example.rb ruby, 19 lines
+    3-5 def initialize(name)
+    7-9 def self.create(name)
+    11-13 def speak
+17-19 def helper(x)
+example.rs rust, 44 lines
+  16 fn area(&self) -> f64;
+  20-25 fn area(&self) -> f64
+  29-31 fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result
+  35-37 pub fn helper() -> u8
+42-44 fn main()
+example.ts typescript, 32 lines
+  2 area(): number;
+  13 constructor(private r: number) {}
+  15-17 area(): number
+  19-21 static unit(): Circle
+24-26 export function total(shapes: Shape[]): number
+28 export const double = (n: number): number => n * 2;
+30-32 const helper = function (x: number)
+51 symbols in 11 files
+[exit 0]

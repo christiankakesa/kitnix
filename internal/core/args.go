@@ -1,0 +1,402 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ParseArgs parses argv (everything after the command name) for cmd.
+// Flags may appear before, between or after positional arguments.
+// "--" ends flag parsing. For Raw commands, the first positional ends it too.
+func ParseArgs(cmd *Command, argv []string) (*Input, error) {
+	in := newInput(cmd)
+	var pos []string
+	for i := 0; i < len(argv); i++ {
+		a := argv[i]
+		if a == "--" {
+			pos = append(pos, argv[i+1:]...)
+			break
+		}
+		if len(a) < 2 || a[0] != '-' || isNumber(a) {
+			pos = append(pos, a)
+			if cmd.Raw {
+				pos = append(pos, argv[i+1:]...)
+				break
+			}
+			continue
+		}
+		var f *Flag
+		var name, val string
+		hasVal := false
+		if strings.HasPrefix(a, "--") {
+			name = a[2:]
+			if k := strings.IndexByte(name, '='); k >= 0 {
+				name, val, hasVal = name[:k], name[k+1:], true
+			}
+			f = cmd.Flag(name)
+		} else {
+			name = a[1:2]
+			if len(a) > 2 {
+				val, hasVal = a[2:], true
+				if k := strings.IndexByte(val, '='); k == 0 {
+					val = val[1:]
+				}
+			}
+			f = cmd.flagByShort(name)
+			if f != nil && f.Kind == Bool && hasVal {
+				return nil, UsageErr(helpHint(cmd), "flag -%s takes no value (got %q)", name, a)
+			}
+		}
+		if f == nil {
+			return nil, unknownFlag(cmd, a)
+		}
+		if f.Kind == Bool {
+			if !hasVal {
+				val = "true"
+			}
+		} else if !hasVal {
+			if i+1 >= len(argv) {
+				return nil, UsageErr(helpHint(cmd), "flag --%s needs a value", f.Name)
+			}
+			i++
+			val = argv[i]
+		}
+		if err := in.set(f, val); err != nil {
+			return nil, err
+		}
+	}
+	if err := in.setPositional(pos); err != nil {
+		return nil, err
+	}
+	return in, in.finish()
+}
+
+// ParseParams builds an Input from named JSON parameters (MCP mode).
+// Positional arguments are addressed by their Arg.Name.
+func ParseParams(cmd *Command, params map[string]any) (*Input, error) {
+	in := newInput(cmd)
+	in.Mode = ModeMCP
+	var pos []string
+	keys := make([]string, 0, len(params))
+	for k := range params {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, a := range cmd.Args {
+		v, ok := params[a.Name]
+		if !ok || v == nil {
+			continue
+		}
+		vals, err := toStrings(v)
+		if err != nil {
+			return nil, UsageErr(helpHint(cmd), "parameter %q: %v", a.Name, err)
+		}
+		if !a.Variadic && len(vals) != 1 {
+			return nil, UsageErr(helpHint(cmd), "parameter %q takes one value", a.Name)
+		}
+		pos = append(pos, vals...)
+	}
+	for _, k := range keys {
+		if isArgName(cmd, k) {
+			continue
+		}
+		f := cmd.Flag(strings.ReplaceAll(k, "_", "-"))
+		if f == nil {
+			return nil, UsageErr(helpHint(cmd), "unknown parameter %q", k)
+		}
+		vals, err := toStrings(params[k])
+		if err != nil {
+			return nil, UsageErr(helpHint(cmd), "parameter %q: %v", k, err)
+		}
+		for _, s := range vals {
+			if err := in.set(f, s); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := in.setPositional(pos); err != nil {
+		return nil, err
+	}
+	return in, in.finish()
+}
+
+func isArgName(cmd *Command, k string) bool {
+	for _, a := range cmd.Args {
+		if a.Name == k {
+			return true
+		}
+	}
+	return false
+}
+
+func toStrings(v any) ([]string, error) {
+	switch t := v.(type) {
+	case string:
+		return []string{t}, nil
+	case bool:
+		return []string{strconv.FormatBool(t)}, nil
+	case float64:
+		return []string{strconv.FormatFloat(t, 'f', -1, 64)}, nil
+	case json.Number:
+		return []string{t.String()}, nil
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, e := range t {
+			s, err := toStrings(e)
+			if err != nil || len(s) != 1 {
+				return nil, fmt.Errorf("array items must be strings")
+			}
+			out = append(out, s[0])
+		}
+		return out, nil
+	case map[string]any:
+		b, _ := json.Marshal(t)
+		return []string{string(b)}, nil
+	default:
+		return nil, fmt.Errorf("unsupported value type %T", v)
+	}
+}
+
+func (in *Input) set(f *Flag, raw string) error {
+	v, err := parseValue(f, raw)
+	if err != nil {
+		want := map[Kind]string{Bool: "true or false", Int: "an integer", Duration: "a duration like 30s or 2m"}[f.Kind]
+		return UsageErr(helpHint(in.Cmd), "flag --%s: %q is not %s", f.Name, raw, want)
+	}
+	if f.Kind == Strings {
+		if prev, ok := in.vals[f.Name].([]string); ok {
+			prev = append(prev, raw)
+			v = prev
+		}
+	}
+	if _, seen := in.vals[f.Name]; !seen {
+		in.order = append(in.order, f.Name)
+	}
+	in.vals[f.Name] = v
+	return nil
+}
+
+func (in *Input) setPositional(pos []string) error {
+	cmd := in.Cmd
+	req, max := 0, 0
+	for _, a := range cmd.Args {
+		if a.Required {
+			req++
+		}
+		if a.Variadic {
+			max = -1
+		} else if max >= 0 {
+			max++
+		}
+	}
+	if in.Bool("help") {
+		in.Args = pos
+		return nil
+	}
+	if len(pos) < req {
+		missing := cmd.Args[len(pos)].Name
+		return UsageErr(helpHint(cmd), "missing argument <%s>", missing)
+	}
+	if max >= 0 && len(pos) > max {
+		return UsageErr(helpHint(cmd), "too many arguments: %q (kx %s takes %d)", strings.Join(pos[max:], " "), cmd.Name, max)
+	}
+	in.Args = pos
+	for i, a := range cmd.Args {
+		if i >= len(pos) {
+			break
+		}
+		if a.Variadic {
+			in.named[a.Name] = pos[i:]
+			break
+		}
+		in.named[a.Name] = pos[i]
+	}
+	return nil
+}
+
+func (in *Input) finish() error {
+	in.JSON = in.Bool("json")
+	if in.IsSet("limit") {
+		in.Limit = in.Int("limit")
+		if in.Limit <= 0 {
+			return UsageErr("use --limit with a value of 1 or more", "--limit must be positive")
+		}
+	}
+	in.Offset = in.Int("offset")
+	if in.Offset < 0 {
+		return UsageErr("use --offset 0 or more", "--offset must not be negative")
+	}
+	return nil
+}
+
+func isNumber(s string) bool {
+	_, err := strconv.ParseFloat(s, 64)
+	return err == nil
+}
+
+func helpHint(cmd *Command) string { return "kx help " + cmd.Name }
+
+func unknownFlag(cmd *Command, a string) error {
+	name := strings.TrimLeft(a, "-")
+	if k := strings.IndexByte(name, '='); k >= 0 {
+		name = name[:k]
+	}
+	best, bestD := "", 3
+	all := append(append([]Flag{}, cmd.Flags...), globalFlags...)
+	for _, f := range all {
+		if d := editDistance(name, f.Name); d < bestD {
+			best, bestD = f.Name, d
+		}
+	}
+	next := helpHint(cmd)
+	if best != "" {
+		next = "did you mean --" + best + "? (" + next + ")"
+	} else if !strings.HasPrefix(a, "--") {
+		next = "to pass a value starting with '-', put it after --; see " + next
+	}
+	return UsageErr(next, "unknown flag %s for kx %s", a, cmd.Name)
+}
+
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	cur := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			c := 1
+			if a[i-1] == b[j-1] {
+				c = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+c)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(b)]
+}
+
+// Invocation renders how to call this command again with some flags changed,
+// in the syntax of the current mode. It is used for "next:" hints.
+// A value of "" in overrides removes that flag.
+func (in *Input) Invocation(overrides map[string]string) string {
+	type kv struct {
+		k string
+		v any
+	}
+	var flags []kv
+	seen := map[string]bool{}
+	for _, name := range in.order {
+		if name == "help" {
+			continue
+		}
+		v := in.vals[name]
+		if o, ok := overrides[name]; ok {
+			seen[name] = true
+			if o == "" {
+				continue
+			}
+			v = o
+		}
+		flags = append(flags, kv{name, v})
+	}
+	extra := make([]string, 0, len(overrides))
+	for name := range overrides {
+		if !seen[name] && overrides[name] != "" {
+			extra = append(extra, name)
+		}
+	}
+	sort.Strings(extra)
+	for _, name := range extra {
+		flags = append(flags, kv{name, overrides[name]})
+	}
+
+	if in.Mode == ModeMCP {
+		m := map[string]any{}
+		for k, v := range in.named {
+			m[k] = v
+		}
+		for _, f := range flags {
+			m[strings.ReplaceAll(f.k, "-", "_")] = jsonValue(in.Cmd.Flag(f.k), f.v)
+		}
+		b, _ := json.Marshal(m)
+		return in.Cmd.Name + " " + string(b)
+	}
+	parts := []string{"kx", in.Cmd.Name}
+	for _, a := range in.Args {
+		if in.Cmd.Raw {
+			break
+		}
+		parts = append(parts, Quote(a))
+	}
+	for _, f := range flags {
+		fl := in.Cmd.Flag(f.k)
+		switch v := f.v.(type) {
+		case bool:
+			if v {
+				parts = append(parts, "--"+f.k)
+			}
+		case []string:
+			for _, s := range v {
+				parts = append(parts, "--"+f.k, Quote(s))
+			}
+		case time.Duration:
+			parts = append(parts, "--"+f.k, v.String())
+		default:
+			s := fmt.Sprint(v)
+			if fl != nil && fl.Kind == Bool {
+				if s == "true" {
+					parts = append(parts, "--"+f.k)
+				}
+				continue
+			}
+			parts = append(parts, "--"+f.k, Quote(s))
+		}
+	}
+	if in.Cmd.Raw && len(in.Args) > 0 {
+		parts = append(parts, "--")
+		for _, a := range in.Args {
+			parts = append(parts, Quote(a))
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+func jsonValue(f *Flag, v any) any {
+	if s, ok := v.(string); ok && f != nil {
+		if pv, err := parseValue(f, s); err == nil {
+			v = pv
+		}
+	}
+	if d, ok := v.(time.Duration); ok {
+		return d.String()
+	}
+	return v
+}
+
+func unsafeRune(r rune) bool {
+	switch {
+	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		return false
+	default:
+		return !strings.ContainsRune("-_./:,=+@%", r)
+	}
+}
+
+// Quote quotes s for a POSIX shell when needed.
+func Quote(s string) string {
+	if s == "" {
+		return "''"
+	}
+	if strings.IndexFunc(s, unsafeRune) < 0 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}

@@ -1,0 +1,5 @@
+$ kx audio transcribe tone.wav --model model.bin -t 300ms
+[stderr]
+error: whisper did not finish in 300ms
+next: raise --timeout, or transcribe a part with --from/--to
+[exit 6]

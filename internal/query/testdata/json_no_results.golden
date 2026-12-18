@@ -1,0 +1,3 @@
+$ kx json package.json '.contributors[] | select(.commits > 1000)'
+no results
+[exit 1]

@@ -1,0 +1,3 @@
+$ kx read empty.txt
+empty.txt: empty file
+[exit 0]

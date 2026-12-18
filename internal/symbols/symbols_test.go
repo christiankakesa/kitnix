@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package symbols_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/christiankakesa/kx/internal/app"
+	"github.com/christiankakesa/kx/internal/testutil"
+)
+
+func TestGolden(t *testing.T) {
+	dir := testutil.Copy(t, "code")
+	// A Go file with a syntax error: symbols before the error still show.
+	b, err := os.ReadFile(filepath.Join(dir, "broken.go.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "broken.go"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cases := []testutil.Case{
+		{Name: "dir", Args: []string{"symbols"}},
+		{Name: "all", Args: []string{"symbols", "example.go", "--all"}},
+		{Name: "kind", Args: []string{"symbols", "-k", "method", "-k", "func"}},
+		{Name: "name", Args: []string{"symbols", "--name", "^(area|Area)$"}},
+		{Name: "paged", Args: []string{"symbols", "--limit", "5", "--offset", "3"}},
+		{Name: "broken", Args: []string{"symbols", "broken.go"}},
+		{Name: "unsupported", Args: []string{"symbols", "broken.go.txt"}},
+		{Name: "mixed", Args: []string{"symbols", "example.py", "broken.go.txt"}},
+		{Name: "one_missing", Args: []string{"symbols", "example.py", "nope.py"}},
+		{Name: "all_missing", Args: []string{"symbols", "nope.py", "nada.py"}},
+		{Name: "all_unsupported", Args: []string{"symbols", "broken.go.txt", "nope.py"}},
+		{Name: "kind_type", Args: []string{"symbols", "example.go", "example.rs", "-k", "type"}},
+		{Name: "no_match", Args: []string{"symbols", "--name", "zzz"}},
+		{Name: "bad_name", Args: []string{"symbols", "--name", "("}},
+		{Name: "json", Args: []string{"symbols", "example.rb", "--json"}},
+	}
+	for _, f := range []string{"example.go", "example.py", "example.rb", "example.rs", "example.ts", "example.js", "Example.java", "Example.cs", "example.php"} {
+		cases = append(cases, testutil.Case{Name: "file_" + f, Args: []string{"symbols", f}})
+	}
+	testutil.RunGolden(t, app.Registry(), dir, cases, nil)
+}

@@ -1,0 +1,3 @@
+$ kx img info photo.jpg
+photo.jpg: JPEG 60x40, YCbCr, EXIF orientation 6 (shown rotated 90° CW: 40x60), 1.0 KB
+[exit 0]

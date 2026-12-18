@@ -1,0 +1,5 @@
+$ kx http head $URL/head
+200 OK, text/plain, 0 B in DUR
+Content-Type: text/plain
+X-Custom: yes
+[exit 0]

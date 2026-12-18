@@ -1,0 +1,337 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package httpget implements `kx http get|head`: fetch a URL with a size
+// limit and show the body as bounded text (HTML as readable text, JSON
+// indented or queried with jq).
+package httpget
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kx/internal/fsx"
+	"github.com/christiankakesa/kx/internal/query"
+)
+
+// MaxRedirects is the number of redirects followed.
+const MaxRedirects = 5
+
+// Command returns `kx http`.
+func Command() *core.Command {
+	return &core.Command{
+		Name:    "http",
+		Summary: "fetch a URL (get or head) with a size limit; HTML as text, JSON via jq",
+		Args: []core.Arg{
+			{Name: "method", Usage: "get or head", Required: true},
+			{Name: "url", Usage: "http or https URL", Required: true},
+		},
+		Flags: []core.Flag{
+			{Name: "header", Short: "H", Kind: core.Strings, Usage: "'Name: value' request header; repeatable"},
+			{Name: "jq", Kind: core.String, Usage: "jq query on a JSON body"},
+			{Name: "raw", Short: "r", Kind: core.Bool, Usage: "with --jq: strings without quotes"},
+			{Name: "html", Kind: core.Bool, Usage: "show HTML source instead of text"},
+			{Name: "headers", Kind: core.Bool, Usage: "show all response headers"},
+			{Name: "out", Short: "o", Kind: core.String, Usage: "save the body to this file (needed for binary bodies)"},
+			{Name: "max-size", Kind: core.String, Default: "10MB", Usage: "largest body accepted (e.g. 500KB, 50MB)"},
+			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "30s", Usage: "whole request time limit"},
+		},
+		Examples: []string{"kx http get https://go.dev/dl/?mode=json --jq '.[0].version' -r", "kx http get https://example.com", "kx http get https://example.com/logo.png -o logo.png"},
+		Run:      run,
+	}
+}
+
+// ParseSize reads sizes such as 512, 500KB, 10MB, 1GB (1024-based).
+func ParseSize(s string) (int64, error) {
+	t := strings.ToUpper(strings.TrimSpace(s))
+	mult := int64(1)
+	for _, u := range []struct {
+		suffix string
+		m      int64
+	}{{"GB", 1 << 30}, {"MB", 1 << 20}, {"KB", 1 << 10}, {"G", 1 << 30}, {"M", 1 << 20}, {"K", 1 << 10}, {"B", 1}} {
+		if strings.HasSuffix(t, u.suffix) {
+			t, mult = strings.TrimSpace(strings.TrimSuffix(t, u.suffix)), u.m
+			break
+		}
+	}
+	n, err := strconv.ParseFloat(t, 64)
+	if err != nil || n <= 0 {
+		return 0, core.UsageErr("use a size like 500KB or 20MB", "bad size %q", s)
+	}
+	return int64(n * float64(mult)), nil
+}
+
+type response struct {
+	status    int
+	statusTxt string
+	final     string
+	header    http.Header
+	body      []byte
+	cut       bool // body exceeded --max-size
+	took      time.Duration
+}
+
+func run(ctx context.Context, in *core.Input) (*core.Result, error) {
+	method := strings.ToUpper(in.Arg(0))
+	if method != "GET" && method != "HEAD" {
+		return nil, core.UsageErr("kx http only reads: kx http get <url> or kx http head <url>", "unsupported method %q", in.Arg(0))
+	}
+	raw := in.Arg(1)
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, core.UsageErr("give a full URL, e.g. https://example.com/path", "bad URL %q", raw)
+	}
+	maxSize, err := ParseSize(in.String("max-size"))
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
+	if err != nil {
+		return nil, core.UsageErr("", "bad request: %v", err)
+	}
+	req.Header.Set("User-Agent", "kx/"+core.Version)
+	for _, h := range in.Strings("header") {
+		k, v, ok := strings.Cut(h, ":")
+		if !ok || strings.TrimSpace(k) == "" {
+			return nil, core.UsageErr("use -H 'Name: value'", "bad header %q", h)
+		}
+		req.Header.Set(strings.TrimSpace(k), strings.TrimSpace(v))
+	}
+	if in.IsSet("jq") && req.Header.Get("Accept") == "" {
+		req.Header.Set("Accept", "application/json")
+	}
+	resp, err := fetch(req, in.Duration("timeout"), maxSize)
+	if err != nil {
+		return nil, err
+	}
+	return present(ctx, in, resp, maxSize)
+}
+
+func fetch(req *http.Request, timeout time.Duration, maxSize int64) (*response, error) {
+	client := &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
+			if len(via) > MaxRedirects {
+				return fmt.Errorf("more than %d redirects", MaxRedirects)
+			}
+			return nil
+		},
+	}
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, netErr(req.URL.String(), timeout, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
+	if err != nil {
+		return nil, netErr(req.URL.String(), timeout, err)
+	}
+	r := &response{status: resp.StatusCode, statusTxt: http.StatusText(resp.StatusCode), final: resp.Request.URL.String(),
+		header: resp.Header, body: body, took: time.Since(start)}
+	if int64(len(body)) > maxSize {
+		r.body, r.cut = body[:maxSize], true
+	}
+	return r, nil
+}
+
+func netErr(u string, timeout time.Duration, err error) error {
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return core.Errf(core.ExitTimeout, "raise --timeout if the server is just slow", "%s: no complete response after %s", u, timeout)
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return core.Errf(core.ExitNotFound, "check the host name and your network", "%s: cannot resolve host %s", u, dns.Name)
+	}
+	msg := err.Error()
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		msg = ue.Err.Error()
+	}
+	return core.Errf(core.ExitFailed, "check the URL, the network or a proxy (HTTPS_PROXY)", "%s: %s", u, msg)
+}
+
+func present(ctx context.Context, in *core.Input, r *response, maxSize int64) (*core.Result, error) {
+	ctype := r.header.Get("Content-Type")
+	mediaType, params, _ := mime.ParseMediaType(ctype)
+	status := fmt.Sprintf("%d %s", r.status, r.statusTxt)
+	head := []string{fmt.Sprintf("%s, %s, %s in %s", status, orDash(ctype), fsx.HumanSize(int64(len(r.body))), r.took.Round(time.Millisecond))}
+	if r.final != in.Arg(1) {
+		head = append(head, "final URL: "+r.final)
+	}
+	if in.Bool("headers") || strings.EqualFold(in.Arg(0), "head") {
+		head = append(head, headerLines(r.header)...)
+	}
+	data := map[string]any{"status": r.status, "url": r.final, "content_type": ctype, "bytes": len(r.body),
+		"truncated": r.cut, "ms": r.took.Milliseconds()}
+	exit := core.ExitOK
+	if r.status >= 400 {
+		exit = core.ExitFailed
+	}
+	if strings.EqualFold(in.Arg(0), "head") {
+		data["headers"] = r.header
+		return &core.Result{Lines: head, Data: data, Exit: exit}, nil
+	}
+
+	if out := in.String("out"); out != "" {
+		if r.cut {
+			return nil, core.Errf(core.ExitLimit, "raise --max-size to download it all",
+				"body is larger than %s; nothing saved", fsx.HumanSize(maxSize))
+		}
+		if exit != core.ExitOK {
+			return nil, core.Errf(core.ExitFailed, "", "%s; body not saved", status)
+		}
+		if err := fsx.WriteFileAtomic(in.Path(out), r.body, 0o644); err != nil {
+			return nil, core.PathErr(out, err)
+		}
+		data["saved"] = out
+		return &core.Result{Lines: append(head, "saved to "+out), Data: data}, nil
+	}
+
+	var footer []string
+	if r.cut {
+		footer = append(footer, fmt.Sprintf("body cut at %s (--max-size); use -o file with a larger --max-size for all of it", fsx.HumanSize(maxSize)))
+		exit = max(exit, core.ExitLimit)
+	}
+	isJSON := mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")
+
+	if q := in.String("jq"); q != "" {
+		if r.cut {
+			return nil, core.Errf(core.ExitLimit, "raise --max-size", "JSON body is larger than %s", fsx.HumanSize(maxSize))
+		}
+		var vals []any
+		dec := json.NewDecoder(bytes.NewReader(r.body))
+		dec.UseNumber()
+		for {
+			var v any
+			err := dec.Decode(&v)
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				return nil, core.Errf(core.ExitPrecondition, "drop --jq to see the body", "%s: body is not JSON (%s): %v", status, orDash(ctype), err)
+			}
+			vals = append(vals, v)
+		}
+		out, err := query.Run(ctx, vals, query.Options{Query: q, Raw: in.Bool("raw"), Timeout: in.Duration("timeout")})
+		if err != nil {
+			return nil, err
+		}
+		res, err := out.Result(in, "kx http get "+core.Quote(in.Arg(1)))
+		if err != nil {
+			return nil, err
+		}
+		res.Lines = append(head, res.Lines...)
+		res.Footer = append(res.Footer, footer...)
+		res.Exit = max(res.Exit, exit)
+		data["results"] = res.Data
+		res.Data = data
+		return res, nil
+	}
+
+	if fsx.IsBinary(r.body) || isBinaryType(mediaType) {
+		data["binary"] = true
+		return &core.Result{Lines: append(head, "binary body; save it with -o <file>"), Data: data,
+			Exit: max(exit, core.ExitPrecondition)}, nil
+	}
+	text := decodeText(r.body, params["charset"])
+	var body []string
+	switch {
+	case isJSON:
+		var buf bytes.Buffer
+		if json.Indent(&buf, []byte(text), "", " ") == nil {
+			text = buf.String()
+		}
+		body = splitLines(text)
+	case (mediaType == "text/html" || mediaType == "application/xhtml+xml") && !in.Bool("html"):
+		body = HTMLText(text)
+	default:
+		body = splitLines(text)
+	}
+	start, end := in.Window(len(body))
+	res := &core.Result{Lines: append(head, body[start:end]...), Footer: footer, Exit: exit}
+	data["lines"] = body[start:end]
+	res.Data = data
+	res.Page = core.OffsetPage("lines", start, end, len(body), len(head))
+	res.Page.Items = "lines"
+	return res, nil
+}
+
+// headerLines lists response headers sorted by name.
+func headerLines(h http.Header) []string {
+	var out []string
+	for _, k := range sortedKeys(h) {
+		for _, v := range h[k] {
+			out = append(out, k+": "+v)
+		}
+	}
+	return out
+}
+
+func sortedKeys(h http.Header) []string {
+	keys := make([]string, 0, len(h))
+	for k := range h {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func isBinaryType(mt string) bool {
+	switch {
+	case strings.HasPrefix(mt, "image/") && mt != "image/svg+xml",
+		strings.HasPrefix(mt, "audio/"), strings.HasPrefix(mt, "video/"), strings.HasPrefix(mt, "font/"):
+		return true
+	}
+	switch mt {
+	case "application/octet-stream", "application/zip", "application/gzip", "application/pdf", "application/wasm":
+		return true
+	}
+	return false
+}
+
+// decodeText returns body as UTF-8. Latin-1 and Windows-1252 bodies are
+// converted; other invalid bytes become U+FFFD.
+func decodeText(b []byte, charset string) string {
+	switch strings.ToLower(charset) {
+	case "iso-8859-1", "latin1", "latin-1", "windows-1252", "cp1252", "us-ascii":
+		if !utf8.Valid(b) {
+			rs := make([]rune, len(b))
+			for i, c := range b {
+				rs[i] = rune(c)
+			}
+			return string(rs)
+		}
+	}
+	return strings.ToValidUTF8(string(b), "�")
+}
+
+func splitLines(s string) []string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.TrimSuffix(s, "\n")
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "no content type"
+	}
+	return s
+}

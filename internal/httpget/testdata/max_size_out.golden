@@ -1,0 +1,5 @@
+$ kx http get $URL/big --max-size 1KB -o big.txt
+[stderr]
+error: body is larger than 1.0 KB; nothing saved
+next: raise --max-size to download it all
+[exit 8]

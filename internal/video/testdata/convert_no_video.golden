@@ -1,0 +1,5 @@
+$ kx video convert tone.wav -o x.mp4
+[stderr]
+error: the input has no video stream
+next: for audio use -o x.mp3, .wav, .flac, .ogg, .opus or .m4a
+[exit 4]

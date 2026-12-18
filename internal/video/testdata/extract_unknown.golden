@@ -1,0 +1,5 @@
+$ kx video audio-extract clip.mp4 -o x.mp4
+[stderr]
+error: audio-extract writes audio; unknown output format ".mp4"
+next: omit -o to keep the track as it is, or use .m4a .mp3 .opus .ogg .flac .wav .mka
+[exit 2]

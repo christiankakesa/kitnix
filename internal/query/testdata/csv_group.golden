@@ -1,0 +1,6 @@
+$ kx csv sales.csv 'group_by(.region) | map({region: .[0].region, n: length, total: (map(.amount // 0) | add)})' --csv
+region,n,total
+east,3,177.75
+north,1,0
+west,2,380
+[exit 0]

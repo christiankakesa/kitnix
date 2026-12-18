@@ -1,0 +1,5 @@
+$ kx img crop photo.jpg -o out/x.png
+[stderr]
+error: crop needs --rect
+next: e.g. --rect 0,0,20,30 (x,y,width,height; image is 40x60)
+[exit 2]

@@ -1,0 +1,5 @@
+$ kx svg render chart.svg
+[stderr]
+error: chart.png already exists
+next: pass --force to replace it, or choose another -o
+[exit 2]

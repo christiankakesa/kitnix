@@ -1,0 +1,5 @@
+$ kx img crop photo.jpg --rect 5,10,20,30 -o out/c.png
+ok out/c.png: PNG 20x30, SIZE
+cropped from photo.jpg: JPEG 60x40, YCbCr, EXIF orientation 6 (shown rotated 90° CW: 40x60), SIZE
+note: auto-rotated (EXIF orientation 6)
+[exit 0]

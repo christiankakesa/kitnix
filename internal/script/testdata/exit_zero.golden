@@ -1,0 +1,3 @@
+$ kx eval 'fmt.Println("x"); os.Exit(0)'
+x
+[exit 0]

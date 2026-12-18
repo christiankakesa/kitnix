@@ -1,0 +1,7 @@
+$ kx read big.txt --lines -400: --limit 3
+big.txt L248-250 of 250
+248	line 248
+249	line 249
+250	line 250
+… lines 1-247 of the requested range not shown (--limit 3). next: kx read big.txt --lines 245:247
+[exit 0]

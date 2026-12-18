@@ -1,0 +1,5 @@
+$ kx read image.png
+[stderr]
+error: image.png is binary (image/png, 29 B); kx read shows text only
+next: kx img info image.png
+[exit 4]

@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: Apache-2.0
+name: ci
+
+# The same checks, plus -race and darwin/windows test compilation, run
+# locally with `make dev-ci-run` (Docker); this workflow also runs the tests
+# on real macOS and Windows.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch or pull request cancels the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CGO_ENABLED: "0"
+  # Same grammar subset as the Makefile (GRAMMAR_TAGS).
+  GOFLAGS: -tags=grammar_subset,grammar_subset_python,grammar_subset_ruby,grammar_subset_rust,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_javascript,grammar_subset_java,grammar_subset_c_sharp,grammar_subset_php
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      # -count=1: golden tests read files; never trust the test cache in CI.
+      - run: go test -count=1 ./...
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
+      - name: go.mod is tidy
+        run: go mod tidy && git diff --exit-code go.mod go.sum
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: no cgo outside the standard library
+        run: make cgo-check
+      - name: THIRD_PARTY_NOTICES up to date
+        run: make notices-check
+      - name: SPDX tags
+        run: make spdx-check
+      - name: build all 6 targets
+        run: make dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kx-binaries
+          path: dist/

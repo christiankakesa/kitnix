@@ -1,0 +1,12 @@
+$ kx http get $URL/redirect
+200 OK, application/json, 36 B in DUR
+final URL: $URL/json
+{
+ "name": "kx",
+ "tags": [
+  "a",
+  "b"
+ ],
+ "n": 3
+}
+[exit 0]

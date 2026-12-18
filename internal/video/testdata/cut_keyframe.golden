@@ -1,0 +1,7 @@
+$ kx video cut clip.mp4 --from 1.5 --to 3 -o part.mp4
+ok part.mp4 (streams copied, T s)
+  #0 video mpeg4 (Simple Profile) 320x240, 25 fps, yuv420p, N kb/s
+  #1 audio aac (LC), 44100 Hz, mono, N kb/s, lang eng
+2.02 s, SIZE (source 4.00 s, SIZE)
+starts about 0.52 s before --from, at a keyframe; for an exact start: kx video convert --from --to
+[exit 0]

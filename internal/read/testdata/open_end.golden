@@ -1,0 +1,6 @@
+$ kx read big.txt --lines 248:
+big.txt L248-250 of 250
+248	line 248
+249	line 249
+250	line 250
+[exit 0]

@@ -1,0 +1,4 @@
+$ kx audio silence tone.wav
+no silence found
+0 silences of 0.5 s or more under -50.0 dBFS, 0.00 s in all, in 0:01.000 of tone.wav
+[exit 1]

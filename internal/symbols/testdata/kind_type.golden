@@ -1,0 +1,12 @@
+$ kx symbols example.go example.rs -k type
+example.go go, 44 lines
+16-18 type Shape interface
+21-23 type Square struct
+26 type ID string
+example.rs rust, 44 lines
+5-8 pub struct Point
+10-13 pub enum Shape
+15-17 pub trait Area
+40 type Pair = (i32, i32);
+7 symbols in 2 files
+[exit 0]

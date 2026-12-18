@@ -1,0 +1,5 @@
+$ kx svg render chart.svg -o x.png --background nope
+[stderr]
+error: --background: unknown color "nope"
+next: a CSS color: white, #fff, rgb(255 255 255)
+[exit 2]

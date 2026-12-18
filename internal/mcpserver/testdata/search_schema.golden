@@ -1,0 +1,83 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "lines of context after matches",
+      "type": "integer"
+    },
+    "before": {
+      "description": "lines of context before matches",
+      "type": "integer"
+    },
+    "context": {
+      "description": "lines of context around matches (-A N after, -B N before)",
+      "type": "integer"
+    },
+    "count": {
+      "description": "match count per file",
+      "type": "boolean"
+    },
+    "files": {
+      "description": "list matching files only",
+      "type": "boolean"
+    },
+    "fixed": {
+      "description": "pattern is literal text, not a regex",
+      "type": "boolean"
+    },
+    "glob": {
+      "description": "only paths matching; !glob excludes; repeatable",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "hidden": {
+      "description": "include dot files",
+      "type": "boolean"
+    },
+    "ignore_case": {
+      "description": "case-insensitive",
+      "type": "boolean"
+    },
+    "json": {
+      "description": "JSON output",
+      "type": "boolean"
+    },
+    "limit": {
+      "description": "max lines or items shown (default 200)",
+      "type": "integer"
+    },
+    "max_per_file": {
+      "description": "matches shown per file (default 50)",
+      "type": "integer"
+    },
+    "no_ignore": {
+      "description": "do not read .gitignore/.ignore",
+      "type": "boolean"
+    },
+    "offset": {
+      "description": "skip the first N lines or items",
+      "type": "integer"
+    },
+    "path": {
+      "description": "files or directories (default .)",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "pattern": {
+      "description": "RE2 regular expression",
+      "type": "string"
+    },
+    "word": {
+      "description": "match whole words only",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "pattern"
+  ],
+  "type": "object"
+}

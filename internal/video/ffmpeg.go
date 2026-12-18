@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package video
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kx/internal/exttool"
+)
+
+// findTool returns a tool's path, or exit 5 with how to get it.
+func findTool(t exttool.Tool) (string, error) {
+	p, err := exttool.Find(t)
+	if err == nil {
+		return p, nil
+	}
+	if errors.Is(err, exttool.ErrNotFound) {
+		return "", core.Errf(core.ExitToolMissing, "kx doctor --install ffmpeg --yes (ffmpeg and ffprobe into ~/.kx/bin), or your package manager",
+			"%s not found; kx video needs it", t.Name)
+	}
+	return "", core.Errf(core.ExitToolMissing, "fix "+t.Env+" or unset it", "%v", err)
+}
+
+// fileArg turns a path into an input or output argument ffmpeg reads as a
+// plain file: the file: protocol stops a name starting with '-' or
+// containing ':' from being taken as an option or a protocol. ffmpeg does not
+// expand '%' patterns for single-file inputs and outputs written this way.
+func fileArg(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		abs = p
+	}
+	return "file:" + abs
+}
+
+// runTool runs a tool with a timeout. Failures carry the tool's own message.
+func runTool(ctx context.Context, path string, timeout time.Duration, args ...string) ([]byte, error) {
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	var stdout, stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if err == nil {
+		return stdout.Bytes(), nil
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, core.Errf(core.ExitTimeout, "raise --timeout", "%s did not finish in %s", filepath.Base(path), timeout)
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	msg := strings.TrimSpace(stderr.String())
+	if i := strings.LastIndex(msg, "\n"); i >= 0 && len(msg) > 300 {
+		msg = msg[i+1:] // the last line says what failed
+	}
+	return nil, core.Errf(core.ExitFailed, "", "%s failed: %s", filepath.Base(path), core.ClipLine(msg, 300))
+}
+
+// encoders caches `ffmpeg -encoders` per executable: a long-lived kx mcp
+// sees a newly installed ffmpeg, which has a new path.
+var encoders sync.Map // path -> string
+
+// hasEncoder reports whether ffmpeg was built with an encoder.
+func hasEncoder(name string) bool {
+	p, err := exttool.Find(exttool.FFmpeg)
+	if err != nil {
+		return false
+	}
+	list, ok := encoders.Load(p)
+	if !ok {
+		out, err := runTool(context.Background(), p, 10*time.Second, "-hide_banner", "-encoders")
+		if err != nil {
+			return false
+		}
+		list, _ = encoders.LoadOrStore(p, string(out))
+	}
+	return strings.Contains(list.(string), " "+name+" ")
+}
+
+var clockRe = regexp.MustCompile(`^(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$`)
+
+// ParseTime reads 90, 90.5, 1:30, 1:02:03.5, or a Go duration (2s, 1m30s,
+// 500ms) as seconds.
+func ParseTime(s string) (float64, error) {
+	s = strings.TrimSpace(s)
+	if f, err := strconv.ParseFloat(s, 64); err == nil && f >= 0 && !math.IsInf(f, 0) {
+		return f, nil
+	}
+	if m := clockRe.FindStringSubmatch(s); m != nil {
+		h, _ := strconv.Atoi("0" + m[1])
+		mi, _ := strconv.Atoi(m[2])
+		sec, _ := strconv.ParseFloat(m[3], 64)
+		return float64(h*3600+mi*60) + sec, nil
+	}
+	if d, err := time.ParseDuration(s); err == nil && d >= 0 {
+		return d.Seconds(), nil
+	}
+	return 0, fmt.Errorf("bad time %q: use 90, 1:30, 1:02:03.5 or 2s, 1m30s", s)
+}
+
+// clock formats seconds as m:ss.mmm, or h:mm:ss.mmm from an hour.
+func clock(sec float64) string {
+	ms := int64(math.Round(sec * 1000))
+	h, m := ms/3600000, ms/60000%60
+	s := float64(ms%60000) / 1000
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%06.3f", h, m, s)
+	}
+	return fmt.Sprintf("%d:%06.3f", m, s)
+}
+
+// secArg formats seconds for ffmpeg's -ss/-to.
+func secArg(sec float64) string { return strconv.FormatFloat(sec, 'f', 3, 64) }

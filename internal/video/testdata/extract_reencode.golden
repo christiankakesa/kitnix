@@ -1,0 +1,6 @@
+$ kx video audio-extract clip.mp4 --from 1 --to 2.5 -o mid.wav
+ok mid.wav (audio aac re-encoded to pcm_s16le, T s)
+  #0 audio pcm_s16le, 44100 Hz, 1 ch, N kb/s
+1.50 s, SIZE (source 4.00 s, SIZE)
+.wav cannot hold aac as it is; without -o the track is copied losslessly (.m4a)
+[exit 0]

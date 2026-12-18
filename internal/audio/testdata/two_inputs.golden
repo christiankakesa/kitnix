@@ -1,0 +1,5 @@
+$ kx audio wave tone.wav tone.mp3
+[stderr]
+error: wave takes one input, got 2
+next: one file per call: kx audio wave <file>
+[exit 2]

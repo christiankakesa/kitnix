@@ -1,0 +1,13 @@
+$ kx symbols example.php
+example.php php, 30 lines
+3 namespace App;
+5-8 interface Greeter
+  7 public function greet(string $name): string;
+10-20 class Hello implements Greeter
+  12-15 public function greet(string $name): string
+  17-19 private static function helper(): void
+22-25 function standalone($x)
+27-30 trait Loud
+  29 public function shout() {}
+9 symbols in 1 file
+[exit 0]

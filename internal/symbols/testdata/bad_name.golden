@@ -1,0 +1,5 @@
+$ kx symbols --name '('
+[stderr]
+error: bad --name: error parsing regexp: missing closing ): `(`
+next: use an RE2 regex, e.g. --name '^Test'
+[exit 2]

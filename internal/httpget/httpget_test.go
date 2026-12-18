@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package httpget_test
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/christiankakesa/kx/internal/app"
+	"github.com/christiankakesa/kx/internal/httpget"
+	"github.com/christiankakesa/kx/internal/testutil"
+)
+
+const page = `<!doctype html><html><head><title> Demo  page </title><style>body{}</style>
+<script>alert(1)</script></head><body>
+<nav><a href="/">Home</a> <a href="/docs">Docs</a></nav>
+<h1>Welcome</h1>
+<p>Some <b>bold</b> text and a <a href="/x">link</a>.</p>
+<div hidden>secret</div><div style="display: none">gone</div>
+<ul><li>one</li><li>two <em>items</em></li></ul>
+<pre>line 1
+  indented 2</pre>
+<table><tr><th>k</th><th>v</th></tr><tr><td>a</td><td>1</td></tr></table>
+<img src="x.png" alt="a cat">
+</body></html>`
+
+func server(t *testing.T) *httptest.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/json", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"name":"kx","tags":["a","b"],"n":3}`)
+	})
+	mux.HandleFunc("/html", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, page)
+	})
+	mux.HandleFunc("/text", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		for i := 1; i <= 300; i++ {
+			fmt.Fprintf(w, "line %d\n", i)
+		}
+	})
+	mux.HandleFunc("/big", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, strings.Repeat("abcdefghi\n", 300))
+	})
+	mux.HandleFunc("/png", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"))
+	})
+	mux.HandleFunc("/missing", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprint(w, "no such thing\n")
+	})
+	mux.HandleFunc("/redirect", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/json", http.StatusFound)
+	})
+	mux.HandleFunc("/loop", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/loop", http.StatusFound)
+	})
+	mux.HandleFunc("/latin1", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=iso-8859-1")
+		_, _ = w.Write([]byte("caf\xe9\n"))
+	})
+	mux.HandleFunc("/slow", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(3 * time.Second):
+		case <-r.Context().Done():
+		}
+	})
+	mux.HandleFunc("/echo", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"x_test":%q,"accept":%q,"ua_kx":%t}`, r.Header.Get("X-Test"), r.Header.Get("Accept"),
+			strings.HasPrefix(r.Header.Get("User-Agent"), "kx/"))
+	})
+	mux.HandleFunc("/head", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("X-Custom", "yes")
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestGolden(t *testing.T) {
+	srv := server(t)
+	u := srv.URL
+	dir := t.TempDir()
+	cases := []testutil.Case{
+		{Name: "json", Args: []string{"http", "get", u + "/json"}},
+		{Name: "jq", Args: []string{"http", "get", u + "/json", "--jq", ".tags[]", "-r"}},
+		{Name: "jq_not_json", Args: []string{"http", "get", u + "/html", "--jq", "."}},
+		{Name: "html", Args: []string{"http", "get", u + "/html"}},
+		{Name: "html_source", Args: []string{"http", "get", u + "/html", "--html", "--limit", "3"}},
+		{Name: "text_paged", Args: []string{"http", "get", u + "/text", "--limit", "5", "--offset", "10"}},
+		{Name: "max_size", Args: []string{"http", "get", u + "/big", "--max-size", "1KB", "--limit", "2"}},
+		{Name: "max_size_out", Args: []string{"http", "get", u + "/big", "--max-size", "1KB", "-o", "big.txt"}},
+		{Name: "binary", Args: []string{"http", "get", u + "/png"}},
+		{Name: "binary_out", Args: []string{"http", "get", u + "/png", "-o", "img.png"}},
+		{Name: "not_found", Args: []string{"http", "get", u + "/missing"}},
+		{Name: "redirect", Args: []string{"http", "get", u + "/redirect"}},
+		{Name: "redirect_loop", Args: []string{"http", "get", u + "/loop"}},
+		{Name: "latin1", Args: []string{"http", "get", u + "/latin1"}},
+		{Name: "timeout", Args: []string{"http", "get", u + "/slow", "-t", "100ms"}},
+		{Name: "headers_sent", Args: []string{"http", "get", u + "/echo", "-H", "X-Test: hi", "--jq", "."}},
+		{Name: "head", Args: []string{"http", "head", u + "/head"}},
+		{Name: "bad_method", Args: []string{"http", "post", u + "/json"}},
+		{Name: "bad_url", Args: []string{"http", "get", "ftp://example.com/x"}},
+		{Name: "bad_size", Args: []string{"http", "get", u + "/json", "--max-size", "lots"}},
+	}
+	testutil.RunGolden(t, app.Registry(), dir, cases, func(s string) string {
+		s = strings.ReplaceAll(s, u, "$URL")
+		return testutil.Mask(s,
+			` in \d+(\.\d+)?(ms|s|µs)\b`, " in DUR",
+			`(?m)^(Date|Content-Length): .*\n`, "",
+		)
+	})
+	b, err := os.ReadFile(filepath.Join(dir, "img.png"))
+	if err != nil || !strings.HasPrefix(string(b), "\x89PNG") {
+		t.Errorf("img.png not saved: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "big.txt")); err == nil {
+		t.Error("big.txt saved although over --max-size")
+	}
+}
+
+// The OS error text differs per platform, so only the exit code is checked.
+func TestRefused(t *testing.T) {
+	o := testutil.Exec(t, app.Registry(), t.TempDir(), "http", "get", "http://127.0.0.1:1/x")
+	if o.Code != 7 || !strings.Contains(o.Stderr, "127.0.0.1:1") {
+		t.Errorf("code %d, stderr %q", o.Code, o.Stderr)
+	}
+}
+
+func TestParseSize(t *testing.T) {
+	for in, want := range map[string]int64{"512": 512, "1KB": 1024, "1.5k": 1536, "10MB": 10 << 20, "2 GB": 2 << 30, "7b": 7} {
+		got, err := httpget.ParseSize(in)
+		if err != nil || got != want {
+			t.Errorf("ParseSize(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "x", "-1", "0"} {
+		if _, err := httpget.ParseSize(bad); err == nil {
+			t.Errorf("ParseSize(%q) accepted", bad)
+		}
+	}
+}

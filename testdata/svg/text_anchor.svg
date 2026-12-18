@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="160" viewBox="0 0 300 160">
+<rect width="300" height="160" fill="#fff"/>
+<line x1="150" y1="0" x2="150" y2="160" stroke="#ccc"/>
+<g font-family="sans-serif" font-size="18">
+<text x="150" y="30" text-anchor="start">start</text>
+<text x="150" y="60" text-anchor="middle">middle</text>
+<text x="150" y="90" text-anchor="end">end</text>
+<text x="150" y="120" text-anchor="middle" font-weight="bold" fill="#c00">Bold red</text>
+<text x="20" y="150" font-size="12">a <tspan font-weight="bold">tspan</tspan> <tspan dy="-4" fill="blue">raised</tspan></text>
+</g></svg>

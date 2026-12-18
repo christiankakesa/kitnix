@@ -1,0 +1,3 @@
+$ kx csv - --no-header '.[0]'
+{"c1":1,"c2":"a"}
+[exit 0]

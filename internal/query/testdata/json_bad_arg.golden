@@ -1,0 +1,5 @@
+$ kx json package.json . --arg x
+[stderr]
+error: bad --arg "x"
+next: use --arg name=value, then $name in the query
+[exit 2]

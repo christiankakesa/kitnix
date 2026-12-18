@@ -1,0 +1,5 @@
+$ kx img info notes.txt
+[stderr]
+error: notes.txt: not a PNG, JPEG, GIF or WebP image
+next: kx read notes.txt shows what it is
+[exit 4]

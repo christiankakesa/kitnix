@@ -1,0 +1,7 @@
+$ kx video frames clip.mp4 --count 4 --max 160 -o shots
+shots/f0001-00000.500s.jpg  0:00.500
+shots/f0002-00001.500s.jpg  0:01.500
+shots/f0003-00002.500s.jpg  0:02.500
+shots/f0004-00003.500s.jpg  0:03.500
+4 frames (4 evenly spaced), 160x120 JPEG, SIZE in all, from clip.mp4 (0:04.000)
+[exit 0]

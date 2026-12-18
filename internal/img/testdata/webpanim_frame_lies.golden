@@ -1,0 +1,4 @@
+$ kx img convert frame_lies.webp -o out/z.gif
+[stderr]
+error: frame_lies.webp: damaged WebP: frame 1: bitstream is 16384x16384, header says 64x48
+[exit 4]

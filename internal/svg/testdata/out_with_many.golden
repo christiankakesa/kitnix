@@ -1,0 +1,5 @@
+$ kx svg render chart.svg css.svg -o x.png
+[stderr]
+error: -o takes one input, got 2
+next: drop -o to write <name>.png next to each input
+[exit 2]

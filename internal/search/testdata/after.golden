@@ -1,0 +1,18 @@
+$ kx search Greet -A 2 main.go
+main.go
+8: // Greeter says hello.
+9: type Greeter struct {
+10- 	Name string
+11- }
+--
+13: // Greet returns a greeting.
+14: func (g Greeter) Greet() string {
+15- 	return "Hello, " + g.Name // TODO: localize
+16- }
+--
+23: 	g := Greeter{Name: "kx"}
+24: 	fmt.Println(g.Greet())
+25: 	fmt.Println(shout(g.Greet()))
+26- }
+7 matches in 1 file (1 file scanned)
+[exit 0]

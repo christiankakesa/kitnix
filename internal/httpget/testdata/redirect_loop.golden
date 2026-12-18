@@ -1,0 +1,5 @@
+$ kx http get $URL/loop
+[stderr]
+error: $URL/loop: more than 5 redirects
+next: check the URL, the network or a proxy (HTTPS_PROXY)
+[exit 7]

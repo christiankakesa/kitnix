@@ -1,0 +1,7 @@
+$ kx tree --max-entries 3 -d 1
+. 11 files, 4.0 KB
+emptydir/ empty
+util/ 3 files, 455 B
+README.md 65 B
+… 7 more: 7 files, 3.5 KB (raise --max-entries)
+[exit 0]

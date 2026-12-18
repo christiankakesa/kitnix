@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="100" viewBox="0 0 260 100">
+<style>#m .node rect{fill:#ECECFF;stroke:#9370DB;stroke-width:1px}#m .edge{stroke:#333;fill:none}</style>
+<g id="m"><path class="edge" d="M100,50 L160,50"/>
+<g class="node" transform="translate(50,50)"><rect x="-45" y="-20" width="90" height="40"/><foreignObject x="-40" y="-10" width="80" height="20"><div xmlns="http://www.w3.org/1999/xhtml" style="text-align:center">Start</div></foreignObject></g>
+<g class="node" transform="translate(210,50)"><rect x="-45" y="-20" width="90" height="40"/><foreignObject x="-40" y="-10" width="80" height="20"><div xmlns="http://www.w3.org/1999/xhtml" style="text-align:center">End</div></foreignObject></g>
+</g></svg>

@@ -1,0 +1,7 @@
+$ kx tree --limit 4
+. 11 files, 4.0 KB
+emptydir/ empty
+util/ 3 files, 455 B
+  deep/ 1 file, 10 B
+… truncated: entries 1-4 of 14 shown. next: kx tree --limit 4 --offset 4
+[exit 0]

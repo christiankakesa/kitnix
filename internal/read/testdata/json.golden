@@ -1,0 +1,3 @@
+$ kx read main.go --lines 1:2 --json
+{"ok":true,"data":{"end":2,"lines":["package main",""],"path":"main.go","start":1,"total":26}}
+[exit 0]

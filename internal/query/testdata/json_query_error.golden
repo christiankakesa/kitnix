@@ -1,0 +1,5 @@
+$ kx json package.json '.name[]'
+[stderr]
+error: query error: cannot iterate over: string ("demo-app")
+next: check the shape with: kx json package.json
+[exit 7]

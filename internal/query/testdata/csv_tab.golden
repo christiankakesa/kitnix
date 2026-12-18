@@ -1,0 +1,10 @@
+$ kx csv - --sep tab
+-: CSV, 14 B, 2 rows, 2 columns, sep tab
+column  type    empty  distinct  values
+a       int     0      2         1 .. 2
+b       string  0      2         "x", "y,z"
+first 2 rows:
+a	b
+1	x
+2	y,z
+[exit 0]

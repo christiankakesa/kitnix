@@ -1,0 +1,7 @@
+$ kx tree --dirs -d 5
+. 11 files, 4.0 KB
+emptydir/ empty
+util/ 3 files, 455 B
+  deep/ 1 file, 10 B
+    deeper/ 1 file, 10 B
+[exit 0]

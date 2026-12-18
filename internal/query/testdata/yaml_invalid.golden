@@ -1,0 +1,4 @@
+$ kx yaml -
+[stderr]
+error: - is not valid YAML: line 2: did not find expected ',' or ']'
+[exit 4]

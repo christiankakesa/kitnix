@@ -1,0 +1,5 @@
+$ kx video probe clip.mp4
+clip.mp4: QuickTime / MOV, 4.00 s, SIZE, N kb/s
+  #0 video mpeg4 (Simple Profile) 320x240, 25 fps, yuv420p, N kb/s
+  #1 audio aac (LC), 44100 Hz, mono, N kb/s, lang eng
+[exit 0]

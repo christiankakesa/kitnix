@@ -1,0 +1,5 @@
+$ kx video convert in.m4a -o out.wav -t 300ms
+[stderr]
+error: ffmpeg did not finish in 300ms
+next: raise --timeout
+[exit 6]

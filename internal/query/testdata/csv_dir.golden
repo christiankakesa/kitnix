@@ -1,0 +1,5 @@
+$ kx csv .
+[stderr]
+error: . is a directory
+next: kx tree . lists its files
+[exit 2]

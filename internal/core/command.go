@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package core is the contract shared by the three kx modes (CLI, MCP, script).
+//
+// A command is a plain Go function from *Input to *Result. It knows nothing
+// about argv, JSON-RPC or the interpreter: the modes only build an Input and
+// render the Result.
+package core
+
+import (
+	"context"
+	"io"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"time"
+)
+
+// Kind is the type of a flag value.
+type Kind int
+
+const (
+	Bool     Kind = iota
+	String        // free text
+	Int           // integer
+	Duration      // Go duration: 500ms, 30s, 2m
+	Strings       // repeatable string flag
+)
+
+// Flag describes one option of a command.
+type Flag struct {
+	Name    string // long name, without dashes
+	Short   string // optional one-letter alias
+	Kind    Kind
+	Default string // textual default, parsed like user input
+	Usage   string // one short line
+	Hidden  bool   // accepted but not listed in help (aliases agents type from habit)
+	NoOp    bool   // accepted and ignored; also left out of MCP schemas
+}
+
+// Arg describes one positional argument.
+type Arg struct {
+	Name     string
+	Usage    string
+	Required bool
+	Variadic bool // last argument only: takes all remaining values
+}
+
+// Command is one kx command.
+type Command struct {
+	Name     string
+	Summary  string // one line, shown by `kx help`
+	Args     []Arg
+	Flags    []Flag
+	Examples []string // shown by `kx help <cmd>`
+	// Raw stops flag parsing at the first positional argument; everything
+	// after it is passed through verbatim (used by `kx run`).
+	Raw bool
+	// NoPaging hides the global --offset flag (the command has its own window).
+	NoPaging bool
+	Run      func(ctx context.Context, in *Input) (*Result, error)
+}
+
+// Flag returns the flag named name, or nil.
+func (c *Command) Flag(name string) *Flag {
+	for i := range c.Flags {
+		if c.Flags[i].Name == name {
+			return &c.Flags[i]
+		}
+	}
+	for i := range globalFlags {
+		if globalFlags[i].Name == name {
+			return &globalFlags[i]
+		}
+	}
+	return nil
+}
+
+func (c *Command) flagByShort(s string) *Flag {
+	for i := range c.Flags {
+		if c.Flags[i].Short == s {
+			return &c.Flags[i]
+		}
+	}
+	for i := range globalFlags {
+		if globalFlags[i].Short == s {
+			return &globalFlags[i]
+		}
+	}
+	return nil
+}
+
+// Defaults shared by all commands.
+const (
+	DefaultLimit = 200       // output lines (or items) shown by default
+	MaxLineRunes = 300       // longer lines are clipped
+	MaxBytes     = 32 * 1024 // hard cap on one rendered output
+)
+
+// Global flags accepted by every command.
+var globalFlags = []Flag{
+	{Name: "json", Kind: Bool, Usage: "JSON output"},
+	{Name: "limit", Kind: Int, Usage: "max lines or items shown (default 200)"},
+	{Name: "offset", Kind: Int, Usage: "skip the first N lines or items"},
+	{Name: "help", Short: "h", Kind: Bool, Usage: "show help for this command"},
+}
+
+// Mode tells a command (and the renderer) which transport is in use.
+type Mode int
+
+const (
+	ModeCLI Mode = iota
+	ModeMCP
+	ModeScript
+)
+
+// Input is everything a command receives.
+type Input struct {
+	Cmd    *Command
+	Args   []string // positional arguments, in order
+	Stdin  io.Reader
+	Dir    string // working directory; "" means the process cwd
+	Mode   Mode
+	Limit  int // always > 0 after parsing
+	Offset int
+	JSON   bool
+
+	vals  map[string]any // parsed flag values (explicitly set only)
+	order []string       // flag names in the order the user set them
+	named map[string]any // positional values by argument name (for Next)
+}
+
+func newInput(cmd *Command) *Input {
+	return &Input{Cmd: cmd, vals: map[string]any{}, named: map[string]any{}, Limit: DefaultLimit}
+}
+
+func (in *Input) get(name string) any {
+	if v, ok := in.vals[name]; ok {
+		return v
+	}
+	f := in.Cmd.Flag(name)
+	if f == nil {
+		panic("kx: undeclared flag " + name + " in command " + in.Cmd.Name)
+	}
+	if f.Default == "" {
+		return zeroOf(f.Kind)
+	}
+	v, err := parseValue(f, f.Default)
+	if err != nil {
+		panic("kx: bad default for flag " + name + ": " + err.Error())
+	}
+	return v
+}
+
+// IsSet reports whether the user gave the flag explicitly.
+func (in *Input) IsSet(name string) bool { _, ok := in.vals[name]; return ok }
+
+func (in *Input) Bool(name string) bool              { return in.get(name).(bool) }
+func (in *Input) String(name string) string          { return in.get(name).(string) }
+func (in *Input) Int(name string) int                { return in.get(name).(int) }
+func (in *Input) Duration(name string) time.Duration { return in.get(name).(time.Duration) }
+func (in *Input) Strings(name string) []string       { return in.get(name).([]string) }
+
+// Arg returns positional argument i, or "".
+func (in *Input) Arg(i int) string {
+	if i < len(in.Args) {
+		return in.Args[i]
+	}
+	return ""
+}
+
+// Path resolves p against the input's working directory.
+func (in *Input) Path(p string) string {
+	if p == "" {
+		p = "."
+	}
+	if filepath.IsAbs(p) || in.Dir == "" {
+		return p
+	}
+	return filepath.Join(in.Dir, p)
+}
+
+// Window returns the [start,end) slice of total items selected by --offset and --limit.
+func (in *Input) Window(total int) (start, end int) {
+	start = min(max(in.Offset, 0), total)
+	end = min(start+in.Limit, total)
+	return start, end
+}
+
+func zeroOf(k Kind) any {
+	switch k {
+	case Bool:
+		return false
+	case Int:
+		return 0
+	case Duration:
+		return time.Duration(0)
+	case Strings:
+		return []string(nil)
+	default:
+		return ""
+	}
+}
+
+func parseValue(f *Flag, s string) (any, error) {
+	switch f.Kind {
+	case Bool:
+		return strconv.ParseBool(s)
+	case Int:
+		return strconv.Atoi(s)
+	case Duration:
+		if n, err := strconv.Atoi(s); err == nil { // bare number = seconds
+			return time.Duration(n) * time.Second, nil
+		}
+		return time.ParseDuration(s)
+	case Strings:
+		return []string{s}, nil
+	default:
+		return s, nil
+	}
+}
+
+// Registry holds the commands of the program, in help order.
+type Registry struct {
+	list  []*Command
+	byKey map[string]*Command
+}
+
+// NewRegistry builds a registry from commands, keeping their order.
+func NewRegistry(cmds ...*Command) *Registry {
+	r := &Registry{byKey: map[string]*Command{}}
+	for _, c := range cmds {
+		r.Add(c)
+	}
+	return r
+}
+
+// Add registers c. It panics on duplicates: that is a programming error.
+func (r *Registry) Add(c *Command) {
+	if _, dup := r.byKey[c.Name]; dup {
+		panic("kx: duplicate command " + c.Name)
+	}
+	r.list = append(r.list, c)
+	r.byKey[c.Name] = c
+}
+
+// Get returns the command named name, or nil.
+func (r *Registry) Get(name string) *Command { return r.byKey[name] }
+
+// Commands returns all commands in registration order.
+func (r *Registry) Commands() []*Command { return r.list }
+
+// Names returns the sorted command names.
+func (r *Registry) Names() []string {
+	out := make([]string, 0, len(r.list))
+	for _, c := range r.list {
+		out = append(out, c.Name)
+	}
+	sort.Strings(out)
+	return out
+}

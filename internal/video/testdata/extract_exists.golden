@@ -1,0 +1,5 @@
+$ kx video audio-extract clip.mp4
+[stderr]
+error: clip.m4a already exists
+next: pass --force to replace it
+[exit 2]

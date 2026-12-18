@@ -1,0 +1,12 @@
+{
+  "streams": [
+    {"index": 0, "codec_name": "hevc", "codec_type": "video", "profile": "Main", "width": 1920, "height": 1080,
+     "pix_fmt": "yuv420p", "avg_frame_rate": "30000/1001", "r_frame_rate": "30/1", "bit_rate": "15000000",
+     "duration": "61.5", "tags": {"language": "und"}, "side_data_list": [{"side_data_type": "Display Matrix", "rotation": -90}]},
+    {"index": 1, "codec_name": "aac", "codec_type": "audio", "profile": "LC", "sample_rate": "48000", "channels": 2,
+     "channel_layout": "stereo", "bit_rate": "192000", "duration": "61.5", "tags": {"language": "fra"}},
+    {"index": 2, "codec_name": "mjpeg", "codec_type": "video", "width": 300, "height": 300, "avg_frame_rate": "0/0",
+     "r_frame_rate": "90000/1", "disposition": {"attached_pic": 1}}
+  ],
+  "format": {"format_long_name": "QuickTime / MOV", "duration": "61.500000", "size": "117000000", "bit_rate": "15219512"}
+}

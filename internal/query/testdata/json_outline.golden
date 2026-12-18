@@ -1,0 +1,25 @@
+$ kx json package.json
+package.json: JSON, 524 B
+.: object, 9 keys
+.contributors: array[3] of object
+.contributors[]: object, 4 keys
+.contributors[].admin: bool true (in 1 of 3)
+.contributors[].commits: number 7..120
+.contributors[].email: string "ada@example.com" (in 2 of 3)
+.contributors[].name: string "Ada"
+.dependencies: object, 2 keys
+.dependencies.express: string "^4.19.2"
+.dependencies.zod: string "^3.23.8"
+.devDependencies: object, 2 keys
+.devDependencies.typescript: string "^5.6.3"
+.devDependencies.vitest: string "^2.1.4"
+.keywords: array[2] of string
+."my-key": null
+.name: string "demo-app"
+.private: bool true
+.scripts: object, 3 keys
+.scripts.build: string "tsc"
+.scripts.lint: string "eslint ."
+.scripts.test: string "vitest run"
+.version: string "1.4.2"
+[exit 0]

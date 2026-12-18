@@ -1,0 +1,4 @@
+$ kx img convert off_canvas.webp -o out/y.gif
+[stderr]
+error: off_canvas.webp: damaged WebP: frame 1 (64x48 at 100,0) is outside the 64x48 canvas
+[exit 4]

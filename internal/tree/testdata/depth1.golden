@@ -1,0 +1,13 @@
+$ kx tree --depth 1
+. 11 files, 4.0 KB
+emptydir/ empty
+util/ 3 files, 455 B
+README.md 65 B
+big.txt 2.1 KB
+crlf.txt 27 B
+empty.txt 0 B
+image.png 29 B
+keep.log 13 B
+long.txt 1007 B
+main.go 373 B
+[exit 0]

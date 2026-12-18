@@ -1,0 +1,5 @@
+$ kx video frames clip.mp4 --count 4 --max 160 -o shots
+[stderr]
+error: shots/f0001-00000.500s.jpg already exists
+next: pass --force to replace, or choose another --out
+[exit 2]

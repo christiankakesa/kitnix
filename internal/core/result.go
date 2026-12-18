@@ -1,0 +1,360 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// Result is what a command returns. Commands bound their own output using
+// Input.Window and describe the window in Page; the renderer adds the
+// truncation notice and enforces the line-length and byte caps.
+type Result struct {
+	Lines  []string // body
+	Footer []string // summary lines, always shown after the body
+	Data   any      // payload for --json; if nil, Lines are used
+	Exit   int      // ExitOK, ExitNoMatch, or a failure code when there is still output to show
+	Page   *Page    // nil when the output is complete by nature
+}
+
+// Page describes which part of a larger output is shown.
+type Page struct {
+	Unit  string            // "lines", "matches", "entries", …
+	Start int               // 0-based, inclusive
+	End   int               // 0-based, exclusive
+	Total int               // total items available
+	Next  map[string]string // flag overrides that fetch the next part
+	// PerLine marks a body of Header lines followed by exactly one line per
+	// item, paged by --offset. When the byte cap cuts such a body, the page
+	// ends at the last line shown, so following next: skips nothing.
+	PerLine bool
+	Header  int
+	// Items names the array in Data holding one element per item. When the
+	// JSON byte cap shortens it, the page ends at the last element kept.
+	Items string
+}
+
+// OffsetPage is a one-line-per-item page continued with --offset.
+func OffsetPage(unit string, start, end, total, header int) *Page {
+	return &Page{Unit: unit, Start: start, End: end, Total: total, PerLine: true, Header: header,
+		Next: map[string]string{"offset": strconv.Itoa(end)}}
+}
+
+// More reports whether items remain after this page.
+func (p *Page) More() bool { return p != nil && p.End < p.Total }
+
+// Render formats a successful result for the given input.
+func Render(in *Input, r *Result) string {
+	if in.JSON {
+		return renderJSON(in, r)
+	}
+	var b strings.Builder
+	cut := 0
+	for i, l := range r.Lines {
+		l = ClipLine(l, MaxLineRunes)
+		if b.Len()+len(l)+1 > MaxBytes {
+			cut = len(r.Lines) - i
+			break
+		}
+		b.WriteString(l)
+		b.WriteByte('\n')
+	}
+	page := r.Page
+	if cut > 0 && page != nil && page.PerLine && page.Next["offset"] != "" {
+		shown := *page
+		shown.End = page.Start + max(0, len(r.Lines)-cut-page.Header)
+		shown.Next = map[string]string{}
+		for k, v := range page.Next {
+			shown.Next[k] = v
+		}
+		shown.Next["offset"] = strconv.Itoa(shown.End)
+		page, cut = &shown, 0
+		fmt.Fprintf(&b, "… output cut at %d KiB\n", MaxBytes/1024)
+	}
+	if cut > 0 {
+		total := ""
+		if page != nil {
+			// Where the cut falls in items is unknown, and a next: computed
+			// from the uncut page would skip some: give the total instead.
+			total = fmt.Sprintf("; %d %s in all", page.Total, page.Unit)
+			page = nil
+		}
+		fmt.Fprintf(&b, "… output cut at %d KiB, %d more lines%s. next: lower --limit or narrow the request\n", MaxBytes/1024, cut, total)
+	}
+	for _, l := range r.Footer {
+		b.WriteString(ClipLine(l, MaxLineRunes))
+		b.WriteByte('\n')
+	}
+	if page.More() {
+		b.WriteString(truncationLine(in, page))
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func truncationLine(in *Input, p *Page) string {
+	s := fmt.Sprintf("… truncated: %s %d-%d of %d shown.", p.Unit, p.Start+1, p.End, p.Total)
+	if p.Next != nil {
+		s += " next: " + in.Invocation(p.Next)
+	}
+	return s
+}
+
+type jsonPage struct {
+	Unit  string `json:"unit"`
+	Start int    `json:"start"`
+	End   int    `json:"end"`
+	Total int    `json:"total"`
+	Next  string `json:"next,omitempty"`
+}
+
+type jsonOK struct {
+	OK    bool      `json:"ok"`
+	Exit  int       `json:"exit,omitempty"` // non-zero: no result (1) or a result with a failure (HTTP >= 400, partial query)
+	Data  any       `json:"data"`
+	Page  *jsonPage `json:"page,omitempty"`
+	Notes []string  `json:"notes,omitempty"`
+}
+
+func renderJSON(in *Input, r *Result) string {
+	// The 64 KiB bound protects an agent's context. A script (kx.Data in
+	// kx eval) gets the whole payload: what it prints is capped anyway.
+	data, cut := r.Data, false
+	if in.Mode != ModeScript {
+		data, cut = boundJSON(r.Data)
+	}
+	out := jsonOK{OK: true, Exit: r.Exit, Data: data}
+	if cut {
+		out.Notes = append(out.Notes, fmt.Sprintf("output cut at %d KiB: arrays shortened. next: lower --limit or narrow the request", MaxJSONBytes/1024))
+	}
+	if out.Data == nil {
+		out.Data = map[string]any{"lines": nonNil(r.Lines)}
+		out.Notes = append(out.Notes, r.Footer...)
+	} else if r.Exit > ExitNoMatch {
+		// The footer explains the failure (e.g. a query error after N results).
+		out.Notes = append(out.Notes, r.Footer...)
+	}
+	if r.Page != nil {
+		page := r.Page
+		if cut {
+			shown := *page
+			shown.Next = nil
+			if n, ok := itemsKept(data, page.Items); ok && page.Next["offset"] != "" {
+				shown.End = page.Start + n
+				shown.Next = map[string]string{}
+				for k, v := range page.Next {
+					shown.Next[k] = v
+				}
+				shown.Next["offset"] = strconv.Itoa(shown.End)
+			}
+			page = &shown
+		}
+		jp := &jsonPage{Unit: page.Unit, Start: page.Start, End: page.End, Total: page.Total}
+		if page.More() && page.Next != nil {
+			jp.Next = in.Invocation(page.Next)
+		}
+		out.Page = jp
+	}
+	return marshal(out)
+}
+
+// itemsKept returns the length of the array key in the (bounded) data.
+func itemsKept(data any, key string) (int, bool) {
+	m, ok := data.(map[string]any)
+	if key == "" || !ok {
+		return 0, false
+	}
+	l, ok := m[key].([]any)
+	return len(l), ok
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func marshal(v any) string {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return `{"ok":false,"error":{"code":10,"kind":"internal","message":"cannot encode JSON output"}}` + "\n"
+	}
+	return buf.String()
+}
+
+// RenderError formats an error. In JSON mode it is a JSON object (meant for
+// stdout); otherwise two lines "error: …" and "next: …" (meant for stderr).
+func RenderError(jsonOut bool, err error) string {
+	e := AsError(err)
+	if jsonOut {
+		type jerr struct {
+			Code    int    `json:"code"`
+			Kind    string `json:"kind"`
+			Message string `json:"message"`
+			Next    string `json:"next,omitempty"`
+		}
+		return marshal(struct {
+			OK    bool `json:"ok"`
+			Error jerr `json:"error"`
+		}{false, jerr{e.Code, e.Kind(), e.Msg, e.Next}})
+	}
+	s := "error: " + e.Msg + "\n"
+	if e.Next != "" {
+		s += "next: " + e.Next + "\n"
+	}
+	return s
+}
+
+// ClipLine shortens a line longer than max runes, saying how much was cut.
+func ClipLine(s string, width int) string {
+	if len(s) <= width || utf8.RuneCountInString(s) <= width {
+		return s
+	}
+	n := 0
+	for i := range s {
+		if n == width {
+			return s[:i] + fmt.Sprintf("…(+%d chars)", utf8.RuneCountInString(s[i:]))
+		}
+		n++
+	}
+	return s
+}
+
+// ClipAround shortens a long line to about max runes, keeping the byte range
+// [from,to) visible (used to keep a search match in view).
+func ClipAround(s string, from, to, width int) string {
+	if utf8.RuneCountInString(s) <= width {
+		return s
+	}
+	runes := []rune(s)
+	rf := utf8.RuneCountInString(s[:min(from, len(s))])
+	rt := utf8.RuneCountInString(s[:min(to, len(s))])
+	span := rt - rf
+	start := rf - (width-span)/3
+	if start < 0 {
+		start = 0
+	}
+	end := start + width
+	if end > len(runes) {
+		end = len(runes)
+		start = max(0, end-width)
+	}
+	var b strings.Builder
+	if start > 0 {
+		fmt.Fprintf(&b, "(%d chars)…", start)
+	}
+	b.WriteString(string(runes[start:end]))
+	if end < len(runes) {
+		fmt.Fprintf(&b, "…(+%d chars)", len(runes)-end)
+	}
+	return b.String()
+}
+
+// MaxJSONBytes caps one --json output. It is larger than MaxBytes because JSON
+// spends bytes on quotes, keys and escapes.
+const MaxJSONBytes = 64 * 1024
+
+// boundJSON applies the output rules to a JSON payload: strings longer than
+// MaxLineRunes are clipped, and if the encoding still exceeds MaxJSONBytes the
+// largest arrays are shortened. It reports whether arrays were shortened.
+// Object keys come out sorted.
+func boundJSON(v any) (any, bool) {
+	if v == nil {
+		return nil, false
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return v, false
+	}
+	var g any
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	if err := dec.Decode(&g); err != nil {
+		return v, false
+	}
+	g = clipStrings(g)
+	cut := false
+	for range 20 {
+		size := len(marshal(g))
+		if size <= MaxJSONBytes {
+			break
+		}
+		n := maxArrayLen(g)
+		if n <= 1 {
+			break
+		}
+		keep := min(max(1, n*MaxJSONBytes*9/(size*10)), n-1)
+		done := false
+		g = truncateFirst(g, n, keep, &done)
+		cut = true
+	}
+	return g, cut
+}
+
+func clipStrings(v any) any {
+	switch t := v.(type) {
+	case string:
+		return ClipLine(t, MaxLineRunes)
+	case []any:
+		for i := range t {
+			t[i] = clipStrings(t[i])
+		}
+	case map[string]any:
+		for k := range t {
+			t[k] = clipStrings(t[k])
+		}
+	}
+	return v
+}
+
+// maxArrayLen is the length of the longest array in v.
+func maxArrayLen(v any) int {
+	n := 0
+	switch t := v.(type) {
+	case []any:
+		n = len(t)
+		for _, e := range t {
+			n = max(n, maxArrayLen(e))
+		}
+	case map[string]any:
+		for _, e := range t {
+			n = max(n, maxArrayLen(e))
+		}
+	}
+	return n
+}
+
+// truncateFirst shortens to keep elements the first array (in key order) of length n.
+func truncateFirst(v any, n, keep int, done *bool) any {
+	switch t := v.(type) {
+	case []any:
+		if !*done && len(t) == n {
+			*done = true
+			t = t[:keep]
+		}
+		for i := range t {
+			t[i] = truncateFirst(t[i], n, keep, done)
+		}
+		return t
+	case map[string]any:
+		keys := make([]string, 0, len(t))
+		for k := range t {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			t[k] = truncateFirst(t[k], n, keep, done)
+		}
+		return t
+	}
+	return v
+}

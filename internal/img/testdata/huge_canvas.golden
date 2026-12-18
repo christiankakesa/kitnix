@@ -1,0 +1,5 @@
+$ kx img convert huge.gif -o out/x.png
+[stderr]
+error: huge.gif is 65535x65535: too large to decode
+next: kx img handles up to 100 megapixels
+[exit 8]

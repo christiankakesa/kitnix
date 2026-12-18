@@ -1,0 +1,4 @@
+$ kx video sheet clip.mp4 --count 6 --max 640 -o sheet.png
+ok sheet.png: 640x324, 6 frames (6 evenly spaced) in 3x2, labelled with their time, SIZE
+from clip.mp4: QuickTime / MOV, 4.00 s, SIZE, N kb/s
+[exit 0]

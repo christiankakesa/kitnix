@@ -1,0 +1,5 @@
+$ kx img convert lossy_alpha.webp -o out/a.gif
+ok out/a.gif: GIF 64x48, 6 frames, SIZE
+converted from lossy_alpha.webp: WebP 64x48, lossy, alpha, animated 6 frames, 0.68 s, loops forever, SIZE
+note: fixed 256-color palette with dithering
+[exit 0]

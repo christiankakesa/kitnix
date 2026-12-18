@@ -1,0 +1,34 @@
+$ kx edit main.go --old 'func shout(s string) string {
+	return s
+}' --new x
+[stderr]
+error: --old not found in main.go; its first line matches L18 but later lines differ
+next: kx read main.go --lines 18:22 and copy the text exactly
+[exit 4]
+[main.go after]
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Greeter says hello.
+type Greeter struct {
+	Name string
+}
+
+// Greet returns a greeting.
+func (g Greeter) Greet() string {
+	return "Hello, " + g.Name // TODO: localize
+}
+
+func shout(s string) string {
+	return strings.ToUpper(s)
+}
+
+func main() {
+	g := Greeter{Name: "kx"}
+	fmt.Println(g.Greet())
+	fmt.Println(shout(g.Greet()))
+}

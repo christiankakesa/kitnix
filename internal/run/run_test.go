@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package run_test
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/christiankakesa/kx/internal/app"
+	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kx/internal/testutil"
+)
+
+// The test binary doubles as the child program: KX_TEST_HELPER selects a behaviour.
+func TestMain(m *testing.M) {
+	if mode := os.Getenv("KX_TEST_HELPER"); mode != "" {
+		os.Exit(helper(mode))
+	}
+	os.Exit(m.Run())
+}
+
+func helper(mode string) int {
+	name, arg, _ := strings.Cut(mode, ":")
+	n, _ := strconv.Atoi(arg)
+	switch name {
+	case "lines":
+		for i := 1; i <= n; i++ {
+			fmt.Printf("line %d\n", i)
+		}
+		return 3
+	case "small":
+		fmt.Println("hello")
+		fmt.Fprintln(os.Stderr, "warning: on stderr")
+		fmt.Println("bye")
+		return 0
+	case "ansi":
+		fmt.Print("\x1b[31mred\x1b[0m text\n")
+		fmt.Print("progress 10%\rprogress 50%\rprogress 100%\n")
+		fmt.Print("no newline at end")
+		return 0
+	case "sleep":
+		time.Sleep(time.Duration(n) * time.Second)
+		return 0
+	case "silent":
+		return 0
+	}
+	return 99
+}
+
+func mask(s string) string {
+	// On Windows the helper path has backslashes and is shown quoted.
+	s = strings.ReplaceAll(s, core.Quote(os.Args[0]), "$HELPER")
+	s = strings.ReplaceAll(s, os.Args[0], "$HELPER")
+	s = regexp.MustCompile(`in \d+(\.\d+)?(ms|s)`).ReplaceAllString(s, "in $$DUR")
+	s = regexp.MustCompile(`'?[^\s']*kx-runs[^\s']*\.log'?`).ReplaceAllString(s, "$$LOG")
+	return s
+}
+
+func TestGolden(t *testing.T) {
+	self := os.Args[0]
+	dir := t.TempDir()
+	cases := []struct {
+		name, mode string
+		args       []string
+	}{
+		{"small", "small", []string{"run", self}},
+		{"truncated", "lines:500", []string{"run", "--limit", "8", "--", self}},
+		{"head_tail", "lines:30", []string{"run", "--head", "2", "--tail", "3", self}},
+		{"no_tail", "lines:30", []string{"run", "--head", "4", "--tail", "0", self}},
+		{"ansi_progress", "ansi", []string{"run", self}},
+		{"silent", "silent", []string{"run", self}},
+		{"timeout", "sleep:20", []string{"run", "--timeout", "300ms", self}},
+		{"not_found", "", []string{"run", "kx-no-such-program"}},
+		{"json", "lines:3", []string{"run", "--json", self}},
+	}
+	reg := app.Registry()
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("KX_TEST_HELPER", c.mode)
+			out := testutil.Transcript(c.args, testutil.Exec(t, reg, dir, c.args...))
+			out = regexp.MustCompile(`"duration_ms":\d+`).ReplaceAllString(out, `"duration_ms":0`)
+			testutil.Golden(t, c.name, mask(out))
+		})
+	}
+}
+
+func TestSave(t *testing.T) {
+	t.Setenv("KX_TEST_HELPER", "lines:5")
+	dir := t.TempDir()
+	o := testutil.Exec(t, app.Registry(), dir, "run", "--save", "out.log", os.Args[0])
+	if o.Code != 7 {
+		t.Fatalf("exit %d, want 7 (child exits 3): %s%s", o.Code, o.Stdout, o.Stderr)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "out.log"))
+	if err != nil || strings.Count(string(b), "\n") != 5 {
+		t.Fatalf("saved log = %q, %v", b, err)
+	}
+	if !strings.Contains(o.Stdout, "full output: ") {
+		t.Fatalf("output should name the saved log:\n%s", o.Stdout)
+	}
+}
+
+func TestTempLogKeptWhenTruncated(t *testing.T) {
+	t.Setenv("KX_TEST_HELPER", "lines:50")
+	o := testutil.Exec(t, app.Registry(), t.TempDir(), "run", "--limit", "10", os.Args[0])
+	m := regexp.MustCompile(`kx read (\S+) --lines 3:12`).FindStringSubmatch(o.Stdout)
+	if m == nil {
+		t.Fatalf("no next hint:\n%s", o.Stdout)
+	}
+	p := strings.Trim(m[1], "'")
+	defer os.Remove(p)
+	b, err := os.ReadFile(p)
+	if err != nil || !strings.HasPrefix(string(b), "line 1\n") || strings.Count(string(b), "\n") != 50 {
+		t.Fatalf("log = %q, %v", b, err)
+	}
+}
+
+func TestShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh")
+	}
+	o := testutil.Exec(t, app.Registry(), t.TempDir(), "run", "--shell", "--", "echo abc | tr a-c x-z")
+	if o.Code != 0 || !strings.Contains(o.Stdout, "\nxyz\n") {
+		t.Fatalf("exit %d:\n%s%s", o.Code, o.Stdout, o.Stderr)
+	}
+}
+
+func TestTimeoutKillsGrandchildren(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("process groups are POSIX")
+	}
+	start := time.Now()
+	o := testutil.Exec(t, app.Registry(), t.TempDir(), "run", "--timeout", "300ms", "--shell", "--", "sleep 30 & sleep 30; wait")
+	if o.Code != 6 {
+		t.Fatalf("exit %d, want 6:\n%s%s", o.Code, o.Stdout, o.Stderr)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("took %v: grandchildren were not killed", d)
+	}
+}

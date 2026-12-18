@@ -1,0 +1,5 @@
+$ kx audio play tone.wav
+[stderr]
+error: unknown action "play"
+next: actions: info, silence, wave, spectro, transcribe
+[exit 2]

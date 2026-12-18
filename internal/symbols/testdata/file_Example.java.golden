@@ -1,0 +1,11 @@
+$ kx symbols Example.java
+Example.java java, 28 lines
+5-28 public class Example
+  8-10 public Example(int count)
+  12-14 public int getCount()
+  16-21 static <T> List<T> wrap(T item)
+  23-25 interface Listener
+    24 void onEvent(String name);
+  27 enum Mode { ON, OFF }
+7 symbols in 1 file
+[exit 0]

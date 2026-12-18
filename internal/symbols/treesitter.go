@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package symbols
+
+import (
+	"fmt"
+	"sync"
+
+	ts "github.com/odvcencio/gotreesitter"
+	"github.com/odvcencio/gotreesitter/grammars/c_sharp"
+	"github.com/odvcencio/gotreesitter/grammars/java"
+	"github.com/odvcencio/gotreesitter/grammars/javascript"
+	"github.com/odvcencio/gotreesitter/grammars/php"
+	"github.com/odvcencio/gotreesitter/grammars/python"
+	"github.com/odvcencio/gotreesitter/grammars/ruby"
+	"github.com/odvcencio/gotreesitter/grammars/rust"
+	"github.com/odvcencio/gotreesitter/grammars/tsx"
+	"github.com/odvcencio/gotreesitter/grammars/typescript"
+)
+
+// The tags queries below are kx's own: definitions only, in the tree-sitter
+// tags convention (@definition.<kind> around the node, @name on its name).
+// Kinds outside gotreesitter's fixed table (struct, enum, trait, impl, macro)
+// pass through unchanged.
+
+const pythonTags = `
+(class_definition name: (identifier) @name) @definition.class
+(function_definition name: (identifier) @name) @definition.function
+`
+
+const rubyTags = `
+(module name: (_) @name) @definition.module
+(class name: (_) @name) @definition.class
+(singleton_class value: (_) @name) @definition.class
+(method name: (_) @name) @definition.method
+(singleton_method name: (_) @name) @definition.method
+`
+
+const rustTags = `
+(function_item name: (identifier) @name) @definition.function
+(function_signature_item name: (identifier) @name) @definition.method
+(struct_item name: (type_identifier) @name) @definition.struct
+(enum_item name: (type_identifier) @name) @definition.enum
+(union_item name: (type_identifier) @name) @definition.struct
+(trait_item name: (type_identifier) @name) @definition.trait
+(impl_item type: (_) @name) @definition.impl
+(mod_item name: (identifier) @name) @definition.module
+(type_item name: (type_identifier) @name) @definition.type
+(const_item name: (identifier) @name) @definition.constant
+(static_item name: (identifier) @name) @definition.variable
+(macro_definition name: (identifier) @name) @definition.macro
+`
+
+const jsTags = `
+(function_declaration name: (identifier) @name) @definition.function
+(generator_function_declaration name: (identifier) @name) @definition.function
+(class_declaration name: (_) @name) @definition.class
+(method_definition name: (_) @name) @definition.method
+(variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)]) @definition.function
+`
+
+const jsOnlyTags = `
+(field_definition property: (_) @name value: [(arrow_function) (function_expression)]) @definition.method
+`
+
+const tsExtraTags = `
+(public_field_definition name: (_) @name value: [(arrow_function) (function_expression)]) @definition.method
+(interface_declaration name: (_) @name) @definition.interface
+(type_alias_declaration name: (_) @name) @definition.type
+(enum_declaration name: (_) @name) @definition.enum
+(abstract_class_declaration name: (_) @name) @definition.class
+(method_signature name: (_) @name) @definition.method
+(abstract_method_signature name: (_) @name) @definition.method
+(function_signature name: (_) @name) @definition.function
+`
+
+const javaTags = `
+(class_declaration name: (identifier) @name) @definition.class
+(interface_declaration name: (identifier) @name) @definition.interface
+(enum_declaration name: (identifier) @name) @definition.enum
+(record_declaration name: (identifier) @name) @definition.class
+(annotation_type_declaration name: (identifier) @name) @definition.interface
+(method_declaration name: (identifier) @name) @definition.method
+(constructor_declaration name: (identifier) @name) @definition.constructor
+`
+
+const csharpTags = `
+(namespace_declaration name: (_) @name) @definition.module
+(file_scoped_namespace_declaration name: (_) @name) @definition.module
+(class_declaration name: (identifier) @name) @definition.class
+(struct_declaration name: (identifier) @name) @definition.struct
+(interface_declaration name: (identifier) @name) @definition.interface
+(enum_declaration name: (identifier) @name) @definition.enum
+(record_declaration name: (identifier) @name) @definition.class
+(delegate_declaration name: (identifier) @name) @definition.type
+(method_declaration name: (identifier) @name) @definition.method
+(constructor_declaration name: (identifier) @name) @definition.constructor
+`
+
+const phpTags = `
+(namespace_definition name: (namespace_name) @name) @definition.module
+(class_declaration name: (name) @name) @definition.class
+(interface_declaration name: (name) @name) @definition.interface
+(trait_declaration name: (name) @name) @definition.trait
+(enum_declaration name: (name) @name) @definition.enum
+(method_declaration name: (name) @name) @definition.method
+(function_definition name: (name) @name) @definition.function
+`
+
+type tsLang struct {
+	lang  func() *ts.Language
+	query string
+
+	once     sync.Once
+	outliner *ts.Outliner
+	err      error
+}
+
+var tsLangs = map[string]*tsLang{
+	"python":     {lang: python.Language, query: pythonTags},
+	"ruby":       {lang: ruby.Language, query: rubyTags},
+	"rust":       {lang: rust.Language, query: rustTags},
+	"javascript": {lang: javascript.Language, query: jsTags + jsOnlyTags},
+	"typescript": {lang: typescript.Language, query: jsTags + tsExtraTags},
+	"tsx":        {lang: tsx.Language, query: jsTags + tsExtraTags},
+	"java":       {lang: java.Language, query: javaTags},
+	"csharp":     {lang: c_sharp.Language, query: csharpTags},
+	"php":        {lang: php.Language, query: phpTags},
+}
+
+func (l *tsLang) get() (*ts.Outliner, error) {
+	l.once.Do(func() {
+		l.outliner, l.err = ts.NewOutliner(l.lang(), l.query)
+	})
+	return l.outliner, l.err
+}
+
+func tsFor(name string) func([]byte) ([]Symbol, error) {
+	return func(src []byte) (out []Symbol, err error) {
+		// One odd file must not take down a directory run.
+		defer func() {
+			if r := recover(); r != nil {
+				out, err = nil, fmt.Errorf("tree-sitter failed on this file: %v", r)
+			}
+		}()
+		l := tsLangs[name]
+		o, err := l.get()
+		if err != nil {
+			return nil, fmt.Errorf("kx bug: %s tags query does not compile: %w", name, err)
+		}
+		tree, err := ts.NewParser(o.Language()).Parse(src)
+		if err != nil {
+			return nil, err
+		}
+		defer tree.Release()
+		outline, report := o.OutlineTree(tree)
+		if report.Declined() {
+			return nil, fmt.Errorf("outline declined: %s", report.DeclineReason)
+		}
+		lines := splitLines(src)
+		var walk func(syms []ts.OutlineSymbol, depth int, parentKind string)
+		walk = func(syms []ts.OutlineSymbol, depth int, parentKind string) {
+			for _, s := range syms {
+				kind := s.Kind
+				if kind == "function" && (parentKind == "class" || parentKind == "impl" || parentKind == "trait") {
+					kind = "method"
+				}
+				start := int(s.Range.StartPoint.Row) + 1
+				end := int(s.Range.EndPoint.Row) + 1
+				if s.Range.EndPoint.Column == 0 && end > start {
+					end--
+				}
+				out = append(out, Symbol{Kind: kind, Name: s.Name, Start: start, End: end,
+					Signature: signature(lines, int(s.NameRange.StartPoint.Row)+1), Depth: depth})
+				walk(s.Children, depth+1, kind)
+			}
+		}
+		walk(outline, 0, "")
+		// tree-sitter recovers from syntax errors (and from valid code its
+		// grammar does not cover, e.g. unusual macro tokens), so the outline
+		// may still be mostly right; say where the first gap is.
+		if root := tree.RootNode(); root.HasErrorOrMissing() {
+			return out, fmt.Errorf("unparsed code from line %d, outline may be incomplete", firstErrorLine(root))
+		}
+		// Exact repeats are harmless; any other omission is a definition the
+		// output would silently lack, so it is reported.
+		if n := report.Omitted() - report.OmittedDuplicate; n > 0 {
+			return out, &omitted{n}
+		}
+		return out, nil
+	}
+}
+
+// firstErrorLine returns the 1-based line of the first ERROR or MISSING node.
+func firstErrorLine(n *ts.Node) int {
+	for {
+		if n.IsError() || n.IsMissing() {
+			return int(n.StartPoint().Row) + 1
+		}
+		var next *ts.Node
+		for i := range n.ChildCount() {
+			if c := n.Child(i); c != nil && c.HasErrorOrMissing() {
+				next = c
+				break
+			}
+		}
+		if next == nil {
+			return int(n.StartPoint().Row) + 1
+		}
+		n = next
+	}
+}
+
+// omitted reports definitions the outliner dropped as ambiguous.
+type omitted struct{ n int }
+
+func (e *omitted) Error() string { return fmt.Sprintf("%d definitions omitted (ambiguous)", e.n) }

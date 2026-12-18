@@ -1,0 +1,4 @@
+$ kx run --timeout 300ms $HELPER
+timeout after 300ms (killed), no output
+next: raise --timeout, or run a narrower command
+[exit 6]

@@ -1,0 +1,5 @@
+$ kx img crop blend_lossless.webp --rect 0,10,40,20 -o out/c.webp
+ok out/c.webp: WebP 40x20, 6 frames, lossless, SIZE
+cropped from blend_lossless.webp: WebP 64x48, lossless, animated 6 frames, 0.54 s, loops forever, SIZE
+note: animated WebP is written lossless
+[exit 0]

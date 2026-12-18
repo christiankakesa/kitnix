@@ -1,0 +1,17 @@
+$ kx csv sales.csv
+sales.csv: CSV, 250 B, 6 rows, 6 columns, sep ","
+column   type    empty  distinct  values
+id       int     0      6         1 .. 6
+region   string  0      3         "east", "west", "north"
+product  string  0      3         "widget", "gadget", "gizmo, large"
+amount   float   1      5         15.25 .. 300
+paid     bool    0      2         true, false
+date     string  0      6         "2026-01-03", "2026-01-04", "2026-01-09"
+first 5 rows:
+id,region,product,amount,paid,date
+1,east,widget,120.50,true,2026-01-03
+2,west,gadget,80,false,2026-01-04
+3,east,gadget,15.25,true,2026-01-09
+4,north,widget,,true,2026-02-11
+5,west,widget,300,true,2026-02-14
+[exit 0]

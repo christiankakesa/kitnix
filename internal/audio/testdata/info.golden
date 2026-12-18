@@ -1,0 +1,12 @@
+$ kx audio info tone.wav tone_u8.wav tone_s24.wav tone_f32.wav tone_ext.wav tone.mp3 tone.flac tone.ogg tone.opus tone51.opus
+tone.wav: WAV, PCM 16-bit, 16000 Hz, mono, 1.00 s, 31.3 KB
+tone_u8.wav: WAV, PCM 8-bit, 8000 Hz, mono, 1.00 s, 7.9 KB
+tone_s24.wav: WAV, PCM 24-bit, 8000 Hz, stereo, 1.00 s, 46.9 KB
+tone_f32.wav: WAV, float 32-bit, 8000 Hz, mono, 1.00 s, 31.3 KB
+tone_ext.wav: WAV, PCM 16-bit, 8000 Hz, 5.1, 1.00 s, 93.8 KB
+tone.mp3: MP3, 34 kb/s, 22050 Hz, mono, 1.00 s, 4.4 KB
+tone.flac: FLAC, 24-bit, 16000 Hz, stereo, 1.00 s, 20.8 KB
+tone.ogg: Ogg Vorbis, 24 kb/s nominal, 16000 Hz, mono, 1.00 s, 4.4 KB
+tone.opus: Ogg Opus, 48000 Hz, mono, 1.00 s, 3.0 KB
+tone51.opus: Ogg Opus, 48000 Hz, 5.1, 1.00 s, 15.2 KB
+[exit 0]

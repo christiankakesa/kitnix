@@ -1,0 +1,15 @@
+$ kx symbols --name '^(area|Area)$'
+Example.cs csharp, 33 lines
+    7 double Area();
+    19-22 public double Area()
+example.go go, 44 lines
+29-31 func (s *Square) Area() float64
+example.rs rust, 44 lines
+15-17 pub trait Area
+  16 fn area(&self) -> f64;
+  20-25 fn area(&self) -> f64
+example.ts typescript, 32 lines
+  2 area(): number;
+  15-17 area(): number
+8 symbols in 4 files
+[exit 0]

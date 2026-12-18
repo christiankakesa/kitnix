@@ -1,0 +1,13 @@
+$ kx symbols Example.cs
+Example.cs csharp, 33 lines
+3-33 namespace Demo
+  5-8 public interface IShape
+    7 double Area();
+  10-25 public class Square : IShape
+    14-17 public Square(double side)
+    19-22 public double Area()
+    24 public static Square Unit() => new Square(1);
+  27 public enum Kind { A, B }
+  29-32 public struct Point
+9 symbols in 1 file
+[exit 0]

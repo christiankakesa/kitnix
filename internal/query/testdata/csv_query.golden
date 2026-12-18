@@ -1,0 +1,3 @@
+$ kx csv sales.csv 'map(select(.paid and .amount > 50)) | map(.product)'
+["widget","widget"]
+[exit 0]

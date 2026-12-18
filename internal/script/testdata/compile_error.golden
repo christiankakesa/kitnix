@@ -1,0 +1,5 @@
+$ kx eval 'undefinedThing()'
+[stderr]
+error: script does not compile: 1:1: undefined: undefinedThing
+next: fix the code; scripts may use: strings strconv fmt os path/filepath regexp sort encoding/json encoding/csv bufio bytes time math … kx
+[exit 2]

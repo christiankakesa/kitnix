@@ -1,0 +1,4 @@
+$ kx video cut clip.mp4 --from 3 --to 2 -o y.mp4
+[stderr]
+error: --to must be after --from
+[exit 2]

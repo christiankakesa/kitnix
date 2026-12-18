@@ -1,0 +1,7 @@
+$ kx json package.json --limit 3 --offset 2
+package.json: JSON, 524 B
+.contributors[]: object, 4 keys
+.contributors[].admin: bool true (in 1 of 3)
+.contributors[].commits: number 7..120
+… truncated: lines 3-5 of 22 shown. next: kx json package.json --limit 3 --offset 5
+[exit 0]

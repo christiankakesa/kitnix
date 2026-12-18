@@ -1,0 +1,3 @@
+$ kx eval '_ = os.WriteFile("data.json", []byte(`[{"results":[{"name":"a","n":2}]}]`), 0o644); d, _ := kx.Data("json", "data.json", ".[0].results[0]"); fmt.Println(kx.Str(d, "results", 0, "name"), kx.Num(d, "results", 0, "n"), len(kx.List(d, "results")), kx.Get(d, "results", 5, "x") == nil, kx.Str(d, "results", 0, "n"))'
+a 2 1 true 
+[exit 0]

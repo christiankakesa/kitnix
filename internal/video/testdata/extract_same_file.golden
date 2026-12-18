@@ -1,0 +1,5 @@
+$ kx video audio-extract tone.wav
+[stderr]
+error: tone.wav is already pcm_s16le audio with nothing else to extract
+next: to change its format: kx video convert tone.wav -o out.mp3 (or .m4a .opus .flac)
+[exit 4]

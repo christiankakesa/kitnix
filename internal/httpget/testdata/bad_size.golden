@@ -1,0 +1,5 @@
+$ kx http get $URL/json --max-size lots
+[stderr]
+error: bad size "lots"
+next: use a size like 500KB or 20MB
+[exit 2]

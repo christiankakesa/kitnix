@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package run implements `kx run`: run a program with a timeout and show a
+// bounded head and tail of its combined output.
+package run
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/christiankakesa/kx/internal/core"
+)
+
+// Command returns the `kx run` command.
+func Command() *core.Command {
+	return &core.Command{
+		Name:    "run",
+		Summary: "run a program with a timeout; output cut to head + tail",
+		Args:    []core.Arg{{Name: "cmd", Usage: "program and its arguments", Required: true, Variadic: true}},
+		Flags: []core.Flag{
+			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "2m", Usage: "kill after this long; 0 = never"},
+			{Name: "head", Kind: core.Int, Usage: "first lines shown (default about limit/4)"},
+			{Name: "tail", Kind: core.Int, Usage: "last lines shown (default the rest of limit)"},
+			{Name: "shell", Kind: core.Bool, Usage: "run through sh -c (cmd /C on Windows) for pipes"},
+			{Name: "cwd", Kind: core.String, Usage: "working directory"},
+			{Name: "save", Kind: core.String, Usage: "also write the full output to this file"},
+		},
+		Examples: []string{"kx run --timeout 5m -- go test ./...", "kx run --shell -- 'make 2>&1 | grep -v warn'"},
+		Raw:      true,
+		NoPaging: true,
+		Run:      runCmd,
+	}
+}
+
+// Options for Run.
+type Options struct {
+	Args    []string
+	Shell   bool
+	Dir     string
+	Timeout time.Duration
+	Head    int
+	Tail    int
+	Save    string // keep the full output here; "" = temp file, kept only if output was cut
+}
+
+// Outcome of a run.
+type Outcome struct {
+	Exit     int           `json:"exit"` // child's exit code; -1 if killed
+	Duration time.Duration `json:"-"`
+	Millis   int64         `json:"duration_ms"`
+	TimedOut bool          `json:"timed_out"`
+	Lines    int           `json:"lines"`
+	Head     []string      `json:"head"`
+	Tail     []string      `json:"tail"`
+	Omitted  int           `json:"omitted"`
+	Log      string        `json:"log,omitempty"` // full output file, when kept
+}
+
+// Run runs the program and collects its combined stdout and stderr.
+func Run(ctx context.Context, o Options) (*Outcome, error) {
+	name, args := o.Args[0], o.Args[1:]
+	if o.Shell {
+		script := strings.Join(o.Args, " ")
+		if runtime.GOOS == "windows" {
+			name, args = "cmd", []string{"/C", script}
+		} else {
+			name, args = "sh", []string{"-c", script}
+		}
+	}
+	if _, err := exec.LookPath(name); err != nil && !strings.ContainsAny(name, `/\`) {
+		return nil, core.Errf(core.ExitNotFound,
+			"check the program name and PATH; for shell built-ins, pipes or globs use --shell",
+			"command not found: %s", name)
+	}
+	if o.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, o.Timeout)
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = o.Dir
+	setProcessGroup(cmd)
+	cmd.Cancel = func() error { return killTree(cmd) }
+
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return nil, core.AsError(err)
+	}
+	cmd.Stdout, cmd.Stderr = pw, pw
+
+	logPath := o.Save
+	var logFile *os.File
+	if logPath == "" {
+		dir := filepath.Join(os.TempDir(), "kx-runs")
+		_ = os.MkdirAll(dir, 0o700)
+		logFile, err = os.CreateTemp(dir, "run-"+time.Now().Format("20060102-150405")+"-*.log")
+	} else {
+		logFile, err = os.Create(logPath)
+	}
+	if err != nil {
+		pr.Close()
+		pw.Close()
+		return nil, core.PathErr(logPath, err)
+	}
+	logPath = logFile.Name()
+
+	start := time.Now()
+	if err := cmd.Start(); err != nil {
+		pr.Close()
+		pw.Close()
+		logFile.Close()
+		os.Remove(logPath)
+		return nil, core.Errf(core.ExitNotFound, "check the program path and permissions", "cannot start %s: %v", name, err)
+	}
+	pw.Close() // the child holds its own copy
+
+	col := &collector{head: o.Head, tail: o.Tail, log: bufio.NewWriter(logFile)}
+	done := make(chan struct{})
+	go func() {
+		col.consume(pr)
+		close(done)
+	}()
+	waitErr := cmd.Wait()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		// A grandchild still holds the pipe open; stop reading.
+		pr.Close()
+		<-done
+	}
+	pr.Close()
+	col.log.Flush()
+	logFile.Close()
+
+	out := &Outcome{Duration: time.Since(start), Lines: col.n, Head: nonNil(col.headLines), Tail: nonNil(col.tailLines())}
+	out.Millis = out.Duration.Milliseconds()
+	out.Omitted = out.Lines - len(out.Head) - len(out.Tail)
+	if out.Omitted > 0 || o.Save != "" {
+		out.Log = logPath
+	} else {
+		os.Remove(logPath)
+	}
+	out.TimedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
+	var exitErr *exec.ExitError
+	switch {
+	case waitErr == nil:
+		out.Exit = 0
+	case errors.As(waitErr, &exitErr):
+		out.Exit = exitErr.ExitCode()
+	default:
+		out.Exit = -1
+	}
+	return out, nil
+}
+
+// collector keeps the first head lines, a ring of the last tail lines, and
+// writes every cleaned line to the log.
+type collector struct {
+	head, tail int
+	headLines  []string
+	ring       []string
+	pos        int
+	n          int
+	log        *bufio.Writer
+}
+
+func (c *collector) consume(r io.Reader) {
+	br := bufio.NewReaderSize(r, 64*1024)
+	for {
+		line, err := br.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			// Very long line: keep its first 64 KiB, drop the rest.
+			c.add(line)
+			for errors.Is(err, bufio.ErrBufferFull) {
+				_, err = br.ReadSlice('\n')
+			}
+			if err != nil {
+				return
+			}
+			continue
+		}
+		if len(line) > 0 {
+			c.add(line)
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+var ansi = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[@-Z\\-_]`)
+
+func (c *collector) add(raw []byte) {
+	raw = bytes.TrimRight(raw, "\r\n")
+	// Progress bars redraw with \r: keep only the final state of the line.
+	if i := bytes.LastIndexByte(raw, '\r'); i >= 0 {
+		raw = raw[i+1:]
+	}
+	line := ansi.ReplaceAllString(string(raw), "")
+	c.n++
+	c.log.WriteString(line)
+	c.log.WriteByte('\n')
+	if len(c.headLines) < c.head {
+		c.headLines = append(c.headLines, line)
+		return
+	}
+	if c.tail == 0 {
+		return
+	}
+	if len(c.ring) < c.tail {
+		c.ring = append(c.ring, line)
+		return
+	}
+	c.ring[c.pos] = line
+	c.pos = (c.pos + 1) % c.tail
+}
+
+func (c *collector) tailLines() []string {
+	if len(c.ring) < c.tail {
+		return c.ring
+	}
+	return append(append([]string{}, c.ring[c.pos:]...), c.ring[:c.pos]...)
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+// FormatDuration prints 850ms, 1.2s or 2m3s.
+func FormatDuration(d time.Duration) string {
+	switch {
+	case d < time.Second:
+		return strconv.FormatInt(d.Milliseconds(), 10) + "ms"
+	case d < time.Minute:
+		return strconv.FormatFloat(d.Seconds(), 'f', 1, 64) + "s"
+	default:
+		return d.Round(time.Second).String()
+	}
+}
+
+func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
+	o := Options{Args: in.Args, Shell: in.Bool("shell"), Timeout: in.Duration("timeout"), Save: in.String("save")}
+	if o.Timeout < 0 {
+		return nil, core.UsageErr("use --timeout 0 for no timeout", "--timeout must not be negative")
+	}
+	// The status line and the "omitted" line count against --limit too.
+	body := max(in.Limit-2, 2)
+	o.Head, o.Tail = body/4, body-body/4
+	if in.IsSet("head") {
+		o.Head = in.Int("head")
+	}
+	if in.IsSet("tail") {
+		o.Tail = in.Int("tail")
+	}
+	if o.Head < 0 || o.Tail < 0 {
+		return nil, core.UsageErr("use --head and --tail of 0 or more", "--head and --tail must not be negative")
+	}
+	o.Dir = in.Dir
+	if in.IsSet("cwd") {
+		o.Dir = in.Path(in.String("cwd"))
+	}
+	if o.Save != "" {
+		o.Save = in.Path(o.Save)
+	}
+	out, err := Run(ctx, o)
+	if err != nil {
+		return nil, err
+	}
+	res := &core.Result{Data: out}
+	status := fmt.Sprintf("exit %d in %s", out.Exit, FormatDuration(out.Duration))
+	switch {
+	case out.TimedOut:
+		status = fmt.Sprintf("timeout after %s (killed)", FormatDuration(o.Timeout))
+		res.Exit = core.ExitTimeout
+	case out.Exit != 0:
+		res.Exit = core.ExitFailed
+	}
+	if out.Lines == 0 {
+		status += ", no output"
+	} else {
+		status += ", " + strconv.Itoa(out.Lines) + " line"
+		if out.Lines != 1 {
+			status += "s"
+		}
+	}
+	res.Lines = append(res.Lines, status)
+	res.Lines = append(res.Lines, out.Head...)
+	if out.Omitted > 0 {
+		from := len(out.Head) + 1
+		res.Lines = append(res.Lines, fmt.Sprintf("… %d lines omitted. next: kx read %s --lines %d:%d",
+			out.Omitted, core.Quote(out.Log), from, from+min(out.Omitted, in.Limit)-1))
+	}
+	res.Lines = append(res.Lines, out.Tail...)
+	if out.Log != "" && out.Omitted == 0 {
+		res.Footer = []string{"full output: " + out.Log}
+	}
+	if out.TimedOut {
+		res.Footer = append(res.Footer, "next: raise --timeout, or run a narrower command")
+	}
+	return res, nil
+}

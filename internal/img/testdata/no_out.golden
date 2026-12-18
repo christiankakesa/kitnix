@@ -1,0 +1,5 @@
+$ kx img convert plain.png
+[stderr]
+error: convert needs --out
+next: add -o <file>; its extension (.png .jpg .gif .webp) picks the format
+[exit 2]

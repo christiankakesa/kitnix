@@ -1,0 +1,4 @@
+$ kx read main.go -n 9
+main.go L9-9 of 26
+9	type Greeter struct {
+[exit 0]

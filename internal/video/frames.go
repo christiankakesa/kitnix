@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package video
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"math"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/basicfont"
+	"golang.org/x/image/math/fixed"
+
+	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kx/internal/exttool"
+	"github.com/christiankakesa/kx/internal/fsx"
+	"github.com/christiankakesa/kx/internal/img"
+)
+
+// MaxFrames bounds one frames or sheet call.
+const MaxFrames = 200
+
+// timestamps picks the times to grab from --at, --every or --count.
+func timestamps(in *core.Input, duration float64, defCount int) ([]float64, string, error) {
+	modes := 0
+	for _, f := range []string{"at", "every", "count"} {
+		if in.IsSet(f) {
+			modes++
+		}
+	}
+	if modes > 1 {
+		return nil, "", core.UsageErr("e.g. --every 2s, --count 12 or --at 0:05,1:30", "use one of --at, --every, --count")
+	}
+	if duration <= 0 {
+		return nil, "", core.Errf(core.ExitPrecondition, "", "the video has no known duration")
+	}
+	var ts []float64
+	var how string
+	switch {
+	case in.IsSet("at"):
+		for _, s := range strings.Split(in.String("at"), ",") {
+			t, err := ParseTime(s)
+			if err != nil {
+				return nil, "", core.UsageErr("", "--at: %v", err)
+			}
+			if t >= duration {
+				return nil, "", core.UsageErr(fmt.Sprintf("the video lasts %s", clock(duration)), "--at %s is past the end", strings.TrimSpace(s))
+			}
+			ts = append(ts, t)
+		}
+		how = "at given times"
+	case in.IsSet("every"):
+		step, err := ParseTime(in.String("every"))
+		if err != nil || step <= 0 {
+			return nil, "", core.UsageErr("e.g. --every 2s or --every 0.5", "bad --every %q", in.String("every"))
+		}
+		if n := math.Ceil(duration / step); n > MaxFrames {
+			return nil, "", core.Errf(core.ExitLimit, fmt.Sprintf("the video lasts %s: use --every %s or more, or --count", clock(duration), secArg(duration/MaxFrames)),
+				"--every %s gives %d frames; the limit is %d", in.String("every"), int(n), MaxFrames)
+		}
+		for t := 0.0; t < duration-1e-6; t += step {
+			ts = append(ts, t)
+		}
+		how = "every " + strconv.FormatFloat(step, 'f', -1, 64) + "s"
+	default:
+		n := defCount
+		if in.IsSet("count") {
+			n = in.Int("count")
+		}
+		if n < 1 || n > MaxFrames {
+			return nil, "", core.Errf(core.ExitLimit, "", "--count must be 1 to %d", MaxFrames)
+		}
+		for i := range n {
+			ts = append(ts, duration*(float64(i)+0.5)/float64(n))
+		}
+		how = fmt.Sprintf("%d evenly spaced", n)
+	}
+	if len(ts) > MaxFrames {
+		return nil, "", core.Errf(core.ExitLimit, "", "%d frames requested; the limit is %d", len(ts), MaxFrames)
+	}
+	return ts, how, nil
+}
+
+// grabber extracts single frames with one ffmpeg process each.
+type grabber struct {
+	ffmpeg, path string
+	scale        string // ffmpeg scale filter
+	timeout      time.Duration
+}
+
+func (g grabber) grab(ctx context.Context, t float64) (image.Image, error) {
+	// -ss before -i seeks to the keyframe before t, then decodes up to t:
+	// fast and exact. The picture is turned as players turn it.
+	out, err := runTool(ctx, g.ffmpeg, g.timeout, "-hide_banner", "-loglevel", "error", "-nostdin",
+		"-ss", secArg(t), "-i", fileArg(g.path), "-frames:v", "1", "-an", "-sn", "-dn",
+		"-vf", g.scale, "-f", "image2pipe", "-c:v", "png", "pipe:1")
+	if err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return nil, core.Errf(core.ExitFailed, "", "no frame at %s", clock(t))
+	}
+	return png.Decode(bytes.NewReader(out))
+}
+
+// grabEach grabs every timestamp in parallel and hands each frame to fn as
+// soon as it is decoded, so at most one frame per worker is held. fn may run
+// concurrently; the first error stops the rest.
+func (g grabber) grabEach(ctx context.Context, ts []float64, fn func(i int, m image.Image) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errs := make([]error, len(ts))
+	sem := make(chan struct{}, max(1, min(runtime.GOMAXPROCS(0), 8)))
+	var wg sync.WaitGroup
+	for i, t := range ts {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			if ctx.Err() != nil {
+				return
+			}
+			m, err := g.grab(ctx, t)
+			if err == nil {
+				err = fn(i, m)
+			}
+			if err != nil {
+				errs[i] = err
+				cancel()
+			}
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil && !errors.Is(err, context.Canceled) {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+// fitScale is a scale filter fitting the picture in max×max, never enlarging.
+func fitScale(maxDim int) string {
+	return fmt.Sprintf("scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease", maxDim, maxDim)
+}
+
+func needVideo(info *Info, display string) error {
+	if info.Video() == nil {
+		return core.Errf(core.ExitPrecondition, "for its audio: kx video convert <file> -o out.mp3 (or .wav, .flac)", "%s has no video stream", display)
+	}
+	return nil
+}
+
+func frames(ctx context.Context, in *core.Input, src string) (*core.Result, error) {
+	out := in.String("out")
+	if out == "" {
+		return nil, core.UsageErr("add -o <directory>; frames are written there as JPEG", "frames needs --out")
+	}
+	maxDim := 640
+	if in.IsSet("max") {
+		if maxDim = in.Int("max"); maxDim < 16 || maxDim > 8192 {
+			return nil, core.UsageErr("", "--max must be 16 to 8192")
+		}
+	}
+	ffmpeg, err := findTool(exttool.FFmpeg)
+	if err != nil {
+		return nil, err
+	}
+	info, err := Probe(ctx, in.Path(src), src)
+	if err != nil {
+		return nil, err
+	}
+	if err := needVideo(info, src); err != nil {
+		return nil, err
+	}
+	ts, how, err := timestamps(in, info.Duration, 10)
+	if err != nil {
+		return nil, err
+	}
+	dir := in.Path(out)
+	names := make([]string, len(ts))
+	for i, t := range ts {
+		names[i] = fmt.Sprintf("f%04d-%09.3fs.jpg", i+1, t)
+		if _, err := os.Stat(filepath.Join(dir, names[i])); err == nil && !in.Bool("force") {
+			return nil, core.UsageErr("pass --force to replace, or choose another --out", "%s already exists", filepath.ToSlash(filepath.Join(out, names[i])))
+		}
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, core.PathErr(out, err)
+	}
+	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: fitScale(maxDim), timeout: in.Duration("timeout")}
+	sizes := make([]int, len(ts))
+	var dims image.Point
+	var mu sync.Mutex
+	err = g.grabEach(ctx, ts, func(i int, m image.Image) error {
+		b, err := img.EncodeStill(ctx, m, ".jpg", 85)
+		if err != nil {
+			return core.Errf(core.ExitInternal, "", "encoding frame: %v", err)
+		}
+		p := filepath.Join(out, names[i])
+		if err := fsx.WriteFileAtomic(in.Path(p), b, 0o644); err != nil {
+			return core.PathErr(p, err)
+		}
+		sizes[i] = len(b)
+		mu.Lock()
+		dims = m.Bounds().Size()
+		mu.Unlock()
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := &core.Result{}
+	var total int64
+	var list []map[string]any
+	for i := range ts {
+		p := filepath.ToSlash(filepath.Join(out, names[i]))
+		total += int64(sizes[i])
+		res.Lines = append(res.Lines, fmt.Sprintf("%s  %s", p, clock(ts[i])))
+		list = append(list, map[string]any{"path": p, "time_s": ts[i], "bytes": sizes[i]})
+	}
+	sz := dims
+	res.Footer = []string{fmt.Sprintf("%d frames (%s), %dx%d JPEG, %s in all, from %s (%s)",
+		len(ts), how, sz.X, sz.Y, fsx.HumanSize(total), src, clock(info.Duration))}
+	res.Data = map[string]any{"frames": list, "width": sz.X, "height": sz.Y, "duration_s": info.Duration}
+	return res, nil
+}
+
+func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error) {
+	out := in.String("out")
+	if out == "" || !img.IsOutExt(filepath.Ext(out)) {
+		return nil, core.UsageErr("add -o sheet.jpg (or .png, .webp)", "sheet needs --out with an image extension")
+	}
+	if _, err := os.Stat(in.Path(out)); err == nil && !in.Bool("force") {
+		return nil, core.UsageErr("pass --force to replace it", "%s already exists", out)
+	}
+	width := 1280
+	if in.IsSet("max") {
+		if width = in.Int("max"); width < 160 || width > 8192 {
+			return nil, core.UsageErr("", "--max (the sheet width) must be 160 to 8192")
+		}
+	}
+	ffmpeg, err := findTool(exttool.FFmpeg)
+	if err != nil {
+		return nil, err
+	}
+	info, err := Probe(ctx, in.Path(src), src)
+	if err != nil {
+		return nil, err
+	}
+	if err := needVideo(info, src); err != nil {
+		return nil, err
+	}
+	ts, how, err := timestamps(in, info.Duration, 12)
+	if err != nil {
+		return nil, err
+	}
+	cols := int(math.Ceil(math.Sqrt(float64(len(ts)))))
+	rows := (len(ts) + cols - 1) / cols
+	const gap = 4
+	tileW := (width - gap*(cols+1)) / cols
+	if tileW < 32 {
+		return nil, core.UsageErr("fewer frames or a larger --max", "tiles would be %d px wide", tileW)
+	}
+	// The tile height follows the displayed aspect ratio (rotation turns it).
+	v := info.Video()
+	vw, vh := v.Width, v.Height
+	if v.Rotation%180 != 0 {
+		vw, vh = vh, vw
+	}
+	if vw <= 0 || vh <= 0 {
+		return nil, core.Errf(core.ExitPrecondition, "", "%s: unknown video size", src)
+	}
+	tileH := (tileW*vh/vw + 1) &^ 1
+	canvas := image.Rect(0, 0, gap+cols*(tileW+gap), gap+rows*(tileH+gap))
+	if px := int64(canvas.Dx()) * int64(canvas.Dy()); px > img.MaxPixels {
+		return nil, core.Errf(core.ExitLimit, "fewer frames or a smaller --max",
+			"the sheet would be %dx%d (%d megapixels); the limit is %d", canvas.Dx(), canvas.Dy(), px/1_000_000, img.MaxPixels/1_000_000)
+	}
+	sheetImg := image.NewRGBA(canvas)
+	draw.Draw(sheetImg, canvas, image.NewUniform(color.RGBA{32, 32, 32, 255}), image.Point{}, draw.Src)
+	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: fmt.Sprintf("scale=%d:%d", tileW, tileH), timeout: in.Duration("timeout")}
+	// Tiles do not overlap, so workers draw into the canvas concurrently.
+	err = g.grabEach(ctx, ts, func(i int, p image.Image) error {
+		x, y := gap+(i%cols)*(tileW+gap), gap+(i/cols)*(tileH+gap)
+		r := image.Rect(x, y, x+p.Bounds().Dx(), y+p.Bounds().Dy()).Intersect(image.Rect(x, y, x+tileW, y+tileH))
+		draw.Draw(sheetImg, r, p, p.Bounds().Min, draw.Src)
+		label(sheetImg, r, clock(ts[i]))
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	b, err := img.EncodeStill(ctx, sheetImg, filepath.Ext(out), 0)
+	if err != nil {
+		return nil, core.Errf(core.ExitInternal, "", "encoding sheet: %v", err)
+	}
+	if err := fsx.WriteFileAtomic(in.Path(out), b, 0o644); err != nil {
+		return nil, core.PathErr(out, err)
+	}
+	bb := sheetImg.Bounds()
+	line := fmt.Sprintf("ok %s: %dx%d, %d frames (%s) in %dx%d, labelled with their time, %s",
+		filepath.ToSlash(out), bb.Dx(), bb.Dy(), len(ts), how, cols, rows, fsx.HumanSize(int64(len(b))))
+	return &core.Result{Lines: []string{line, "from " + info.Lines()[0]}, Data: map[string]any{
+		"path": filepath.ToSlash(out), "width": bb.Dx(), "height": bb.Dy(), "cols": cols, "rows": rows,
+		"times_s": ts, "bytes": len(b), "source": info}}, nil
+}
+
+// label writes text on a dark box in the bottom-left corner of r.
+func label(dst draw.Image, r image.Rectangle, text string) {
+	face := basicfont.Face7x13
+	w := font.MeasureString(face, text).Ceil()
+	box := image.Rect(r.Min.X, r.Max.Y-17, r.Min.X+w+8, r.Max.Y).Intersect(r)
+	draw.Draw(dst, box, image.NewUniform(color.RGBA{0, 0, 0, 200}), image.Point{}, draw.Over)
+	d := font.Drawer{Dst: dst, Src: image.White, Face: face, Dot: fixed.P(r.Min.X+4, r.Max.Y-4)}
+	d.DrawString(text)
+}

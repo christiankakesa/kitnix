@@ -1,0 +1,3 @@
+$ kx json events.jsonl -s 'map(.ms) | add'
+168
+[exit 0]

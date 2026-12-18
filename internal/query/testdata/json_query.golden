@@ -1,0 +1,5 @@
+$ kx json package.json '.contributors[] | {name, commits}'
+{"commits":120,"name":"Ada"}
+{"commits":33,"name":"Linus"}
+{"commits":7,"name":"Grace"}
+[exit 0]

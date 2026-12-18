@@ -1,0 +1,5 @@
+$ kx img resize gray.png --max 500 -o out/same.png
+ok out/same.png: PNG 32x32, SIZE
+kept size from gray.png: PNG 32x32, gray 8-bit, SIZE
+note: already 32x32; --max never enlarges
+[exit 0]

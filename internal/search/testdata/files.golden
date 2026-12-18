@@ -1,0 +1,7 @@
+$ kx search TODO -l
+README.md
+keep.log
+main.go
+util/strings_test.go
+4 matches in 4 files (10 files scanned, 1 binary skipped)
+[exit 0]

@@ -1,0 +1,5 @@
+$ kx audio wave tone.mp3 -o w.png --size 400x120
+ok w.png: 400x120, 1.7 KB
+from tone.mp3: MP3, 34 kb/s, 22050 Hz, mono, 1.00 s, 4.4 KB
+peak -6.4 dBFS, RMS -12.1 dBFS, loudness -13.3 LUFS
+[exit 0]

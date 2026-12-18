@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="170" viewBox="0 0 260 170">
+<g fill="none" stroke="#1d3557" stroke-width="12">
+<polyline points="20,60 50,20 80,60" stroke-linejoin="miter"/>
+<polyline points="100,60 130,20 160,60" stroke-linejoin="round"/>
+<polyline points="180,60 210,20 240,60" stroke-linejoin="bevel"/>
+<line x1="30" y1="90" x2="90" y2="90" stroke-linecap="butt"/>
+<line x1="30" y1="115" x2="90" y2="115" stroke-linecap="round"/>
+<line x1="30" y1="140" x2="90" y2="140" stroke-linecap="square"/>
+</g>
+<g stroke="#e76f51" stroke-width="4" fill="none">
+<rect x="120" y="85" width="60" height="60" rx="10" stroke-dasharray="10 5 2 5" stroke-dashoffset="3"/>
+<circle cx="220" cy="115" r="28" stroke-dasharray="0 8" stroke-linecap="round" stroke-width="5"/>
+<polyline points="20,160 250,160" stroke-width="1" stroke="#000"/>
+<polyline points="100,40 112,8 124,40" stroke-width="3" stroke-miterlimit="1"/>
+</g>
+</svg>

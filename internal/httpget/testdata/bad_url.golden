@@ -1,0 +1,5 @@
+$ kx http get ftp://example.com/x
+[stderr]
+error: bad URL "ftp://example.com/x"
+next: give a full URL, e.g. https://example.com/path
+[exit 2]

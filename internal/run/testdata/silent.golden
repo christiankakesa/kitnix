@@ -1,0 +1,3 @@
+$ kx run $HELPER
+exit 0 in $DUR, no output
+[exit 0]

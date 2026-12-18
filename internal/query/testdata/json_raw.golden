@@ -1,0 +1,5 @@
+$ kx json package.json '.contributors[].name' -r
+Ada
+Linus
+Grace
+[exit 0]

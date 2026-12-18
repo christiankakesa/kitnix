@@ -1,0 +1,15 @@
+$ kx eval 'vs := []interface{}{"x", nil}
+n := 0
+for _, v := range vs {
+	e, _ := v.(string)
+	switch {
+	case e == "x", e == "y":
+		n++
+	}
+}
+fmt.Println(n)'
+[stderr]
+error: script not run: it uses a pattern the Go interpreter (yaegi) gets wrong without an error
+next: line 4: in a loop, `v, _ := x.(T)` keeps the previous value when the assertion fails; name ok and check it (`v, ok := x.(T); if !ok { … }`), or use kx.Str/kx.Num/kx.List
+next: line 6: `case a, b:` in a switch with no tag tests only a; write `case a || b:`
+[exit 2]

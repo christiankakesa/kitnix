@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package tree implements `kx tree`: a directory tree with aggregated sizes.
+package tree
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kx/internal/fsx"
+)
+
+// Command returns the `kx tree` command.
+func Command() *core.Command {
+	return &core.Command{
+		Name:    "tree",
+		Summary: "directory tree with file counts and sizes; respects .gitignore",
+		Args:    []core.Arg{{Name: "path", Usage: "directory (default .)"}},
+		Flags: []core.Flag{
+			{Name: "depth", Short: "d", Kind: core.Int, Default: "2", Usage: "levels to expand"},
+			{Name: "dirs", Kind: core.Bool, Usage: "directories only"},
+			{Name: "max-entries", Kind: core.Int, Default: "30", Usage: "entries shown per directory"},
+			{Name: "hidden", Kind: core.Bool, Usage: "include dot files"},
+			{Name: "no-ignore", Kind: core.Bool, Usage: "do not read .gitignore/.ignore"},
+		},
+		Examples: []string{"kx tree", "kx tree internal --depth 3 --dirs"},
+		Run:      run,
+	}
+}
+
+// MaxWalk bounds the number of entries visited, so a huge tree cannot stall kx.
+const MaxWalk = 500_000
+
+// Node is a file or directory with aggregated totals.
+type Node struct {
+	Name     string
+	Dir      bool
+	Link     bool
+	Size     int64 // file size, or total size of the files below a directory
+	Files    int   // files below a directory
+	Dirs     int   // directories below a directory
+	Children []*Node
+}
+
+// Build walks root and returns its tree. truncated is true if MaxWalk was hit.
+func Build(root string, opt fsx.WalkOptions) (n *Node, truncated bool, err error) {
+	top := &Node{Name: ".", Dir: true}
+	byRel := map[string]*Node{"": top}
+	count := 0
+	err = fsx.Walk(root, opt, func(e fsx.Entry) error {
+		count++
+		if count > MaxWalk {
+			truncated = true
+			return filepath.SkipAll
+		}
+		parent := byRel[parentRel(e.Rel)]
+		if parent == nil {
+			return nil
+		}
+		nd := &Node{Name: e.D.Name(), Dir: e.Dir, Link: e.D.Type()&os.ModeSymlink != 0}
+		if !e.Dir && !nd.Link {
+			if info, err := e.D.Info(); err == nil {
+				nd.Size = info.Size()
+			}
+		}
+		parent.Children = append(parent.Children, nd)
+		if e.Dir {
+			byRel[e.Rel] = nd
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	total(top)
+	return top, truncated, nil
+}
+
+func parentRel(rel string) string {
+	if i := strings.LastIndexByte(rel, '/'); i >= 0 {
+		return rel[:i]
+	}
+	return ""
+}
+
+func total(n *Node) {
+	if !n.Dir {
+		return
+	}
+	n.Size, n.Files, n.Dirs = 0, 0, 0
+	for _, c := range n.Children {
+		total(c)
+		n.Size += c.Size
+		if c.Dir {
+			n.Dirs += 1 + c.Dirs
+			n.Files += c.Files
+		} else {
+			n.Files++
+		}
+	}
+	sort.SliceStable(n.Children, func(i, j int) bool {
+		a, b := n.Children[i], n.Children[j]
+		if a.Dir != b.Dir {
+			return a.Dir
+		}
+		return a.Name < b.Name
+	})
+}
+
+// Entry is one printed line, also used for JSON.
+type Entry struct {
+	Path  string `json:"path"`
+	Dir   bool   `json:"dir,omitempty"`
+	Size  int64  `json:"size"`
+	Files int    `json:"files,omitempty"`
+	More  int    `json:"more,omitempty"` // entries hidden by --max-entries
+	text  string
+}
+
+// Lines flattens the tree to printable entries, expanding depth levels.
+func Lines(root *Node, depth, maxEntries int, dirsOnly bool) []Entry {
+	var out []Entry
+	out = append(out, Entry{Path: ".", Dir: true, Size: root.Size, Files: root.Files,
+		text: ". " + dirSummary(root)})
+	var walk func(n *Node, prefix, indent string, level int)
+	walk = func(n *Node, prefix, indent string, level int) {
+		shown := 0
+		var hidden struct {
+			dirs, files int
+			size        int64
+		}
+		for _, c := range n.Children {
+			if dirsOnly && !c.Dir {
+				continue
+			}
+			if shown >= maxEntries {
+				if c.Dir {
+					hidden.dirs++
+				} else {
+					hidden.files++
+				}
+				hidden.size += c.Size
+				continue
+			}
+			shown++
+			p := prefix + c.Name
+			switch {
+			case c.Dir:
+				out = append(out, Entry{Path: p + "/", Dir: true, Size: c.Size, Files: c.Files,
+					text: indent + c.Name + "/ " + dirSummary(c)})
+				if level < depth && len(c.Children) > 0 {
+					walk(c, p+"/", indent+"  ", level+1)
+				}
+			case c.Link:
+				out = append(out, Entry{Path: p, text: indent + c.Name + "@"})
+			default:
+				out = append(out, Entry{Path: p, Size: c.Size, text: indent + c.Name + " " + fsx.HumanSize(c.Size)})
+			}
+		}
+		if hidden.dirs+hidden.files > 0 {
+			var parts []string
+			if hidden.dirs > 0 {
+				parts = append(parts, plural(hidden.dirs, "dir"))
+			}
+			if hidden.files > 0 {
+				parts = append(parts, plural(hidden.files, "file"))
+			}
+			out = append(out, Entry{Path: prefix + "…", More: hidden.dirs + hidden.files, Size: hidden.size,
+				text: fmt.Sprintf("%s… %d more: %s, %s (raise --max-entries)", indent, hidden.dirs+hidden.files,
+					strings.Join(parts, ", "), fsx.HumanSize(hidden.size))})
+		}
+	}
+	walk(root, "", "", 1)
+	return out
+}
+
+func dirSummary(n *Node) string {
+	if n.Files == 0 && n.Dirs == 0 {
+		return "empty"
+	}
+	return plural(n.Files, "file") + ", " + fsx.HumanSize(n.Size)
+}
+
+func plural(n int, w string) string {
+	if n == 1 {
+		return "1 " + w
+	}
+	return strconv.Itoa(n) + " " + w + "s"
+}
+
+func run(_ context.Context, in *core.Input) (*core.Result, error) {
+	p := in.Arg(0)
+	if p == "" {
+		p = "."
+	}
+	depth, maxEntries := in.Int("depth"), in.Int("max-entries")
+	if depth < 1 || maxEntries < 1 {
+		return nil, core.UsageErr("use --depth 1 or more and --max-entries 1 or more", "--depth and --max-entries must be positive")
+	}
+	osPath := in.Path(p)
+	st, err := os.Stat(osPath)
+	if err != nil {
+		return nil, core.PathErr(p, err)
+	}
+	if !st.IsDir() {
+		return nil, core.Errf(core.ExitUsage, "kx read "+core.Quote(p), "%s is a file, not a directory", p)
+	}
+	root, truncated, err := Build(osPath, fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore")})
+	if err != nil {
+		return nil, core.PathErr(p, err)
+	}
+	if p != "." {
+		root.Name = p
+	}
+	all := Lines(root, depth, maxEntries, in.Bool("dirs"))
+	if p != "." {
+		for i := 1; i < len(all); i++ {
+			suffix := ""
+			if all[i].Dir {
+				suffix = "/"
+			}
+			all[i].Path = path.Join(filepath.ToSlash(p), all[i].Path) + suffix
+		}
+		all[0].Path = filepath.ToSlash(p)
+		all[0].text = filepath.ToSlash(p) + " " + dirSummary(root)
+	}
+	start, end := in.Window(len(all))
+	res := &core.Result{}
+	for _, e := range all[start:end] {
+		res.Lines = append(res.Lines, e.text)
+	}
+	if truncated {
+		res.Footer = append(res.Footer, fmt.Sprintf("… stopped after %d entries; totals are partial. next: run kx tree on a subdirectory", MaxWalk))
+	}
+	res.Data = map[string]any{"root": filepath.ToSlash(p), "entries": all[start:end], "files": root.Files,
+		"dirs": root.Dirs, "size": root.Size, "partial": truncated}
+	res.Page = core.OffsetPage("entries", start, end, len(all), 0)
+	res.Page.Items = "entries"
+	return res, nil
+}

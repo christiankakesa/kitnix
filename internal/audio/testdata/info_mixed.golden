@@ -1,0 +1,6 @@
+$ kx audio info tone.wav gone.wav notes.txt
+tone.wav: WAV, PCM 16-bit, 16000 Hz, mono, 1.00 s, 31.3 KB
+gone.wav: no such file or directory
+notes.txt: not WAV, MP3, FLAC, Ogg Vorbis or Opus, and ffmpeg (needed for other formats) is not installed
+2 of 3 files could not be read
+[exit 0]

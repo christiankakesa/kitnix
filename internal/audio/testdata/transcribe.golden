@@ -1,0 +1,5 @@
+$ kx audio transcribe tone51.opus --model model.bin --lang en
+[0:00.000 - 0:00.250] Hello there.
+[0:00.600 - 0:00.900] (32044 bytes)
+2 segments, 0:01.000 of audio from tone51.opus, language en, model model.bin, T s
+[exit 0]

@@ -1,0 +1,3 @@
+$ kx json package.json '[env.HOME, $ENV.HOME]'
+[null,null]
+[exit 0]

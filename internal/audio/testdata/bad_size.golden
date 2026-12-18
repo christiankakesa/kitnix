@@ -1,0 +1,5 @@
+$ kx audio spectro tone.flac -o s2.png --size big
+[stderr]
+error: bad --size "big"
+next: WxH, at most 8192x4096
+[exit 2]

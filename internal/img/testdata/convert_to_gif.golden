@@ -1,0 +1,5 @@
+$ kx img convert plain.png -o out/p.gif
+ok out/p.gif: GIF 64x48, SIZE
+converted from plain.png: PNG 64x48, RGBA 8-bit, SIZE
+note: fixed 256-color palette with dithering
+[exit 0]

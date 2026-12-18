@@ -1,0 +1,5 @@
+$ kx svg render ref
+[stderr]
+error: ref is a directory
+next: pass SVG files, e.g. dir/*.svg
+[exit 2]

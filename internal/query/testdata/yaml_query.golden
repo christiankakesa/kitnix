@@ -1,0 +1,4 @@
+$ kx yaml ci.yml 'select(.jobs) | .jobs | keys[]' -r
+lint
+test
+[exit 0]

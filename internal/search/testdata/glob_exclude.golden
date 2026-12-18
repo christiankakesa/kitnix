@@ -1,0 +1,10 @@
+$ kx search func -g '*.go' -g '!*_test.go'
+main.go
+14: func (g Greeter) Greet() string {
+18: func shout(s string) string {
+22: func main() {
+util/strings.go
+6: func Reverse(s string) string {
+15: func Upper(s string) string { return strings.ToUpper(s) }
+5 matches in 2 files (2 files scanned)
+[exit 0]

@@ -1,0 +1,5 @@
+$ kx audio transcribe tone.mp3 --model model.bin --from 0.5
+[0:00.500 - 0:00.750] Hello there.
+[0:01.100 - 0:01.400] (16044 bytes)
+2 segments, 0:00.500 of audio from tone.mp3, language auto, model model.bin, T s
+[exit 0]

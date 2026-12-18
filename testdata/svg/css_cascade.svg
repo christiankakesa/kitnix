@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">
+<style>
+/* specificity: id > class > type; !important wins; inline beats sheet */
+rect { fill: gray }
+.a { fill: #3a86ff }
+#r3 { fill: #ff006e }
+g.box > rect:first-child { stroke: #000; stroke-width: 4 }
+.imp { fill: #8338ec !important }
+@media print { rect { fill: yellow } }
+text { font: bold 14px sans-serif; fill: #333 }
+circle:hover { fill: red }
+</style>
+<g class="box">
+<rect x="10" y="10" width="40" height="40"/>
+<rect class="a" x="60" y="10" width="40" height="40"/>
+<rect class="a" id="r3" x="110" y="10" width="40" height="40"/>
+<rect class="imp" x="160" y="10" width="40" height="40" style="fill:orange"/>
+</g>
+<rect class="a" x="10" y="60" width="40" height="40" fill="green" style="fill:#fb5607"/>
+<circle cx="80" cy="80" r="20" fill="#ffbe0b"/>
+<text x="110" y="85">CSS font</text>
+</svg>

@@ -1,0 +1,7 @@
+$ kx eval 'if true {
+	fmt.Println("early")
+	return
+}
+fmt.Println("late")'
+early
+[exit 0]

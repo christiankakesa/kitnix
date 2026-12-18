@@ -1,0 +1,5 @@
+$ kx img convert plain.png -o plain.png
+[stderr]
+error: --out is the input file plain.png
+next: write to another file, or pass --force to replace the input
+[exit 2]

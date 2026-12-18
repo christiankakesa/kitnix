@@ -1,0 +1,6 @@
+$ kx audio wave tone51.opus --size 20x1
+tone51.opus: Ogg Opus, 48000 Hz, 5.1, 1.00 s, 15.2 KB
+peak -5.5 dBFS, RMS -12.4 dBFS, loudness -5.2 LUFS
+0:00.000 █████▆▁····▆██████▆▂
+each mark is 50 ms of peak level: ▁ -60 dBFS to █ 0 dBFS, · quieter
+[exit 0]

@@ -1,0 +1,5 @@
+$ kx audio spectro tone.flac
+[stderr]
+error: spectro writes an image: --out is required
+next: add -o spectro.png
+[exit 2]

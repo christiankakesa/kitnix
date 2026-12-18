@@ -1,0 +1,432 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package symbols implements `kx symbols`: the functions, types and classes
+// of source files, with their line ranges, so an agent can read just the part
+// it needs.
+//
+// Go is parsed exactly with go/parser. The other languages use tree-sitter
+// grammars (pure Go, see treesitter.go): tree-sitter is the default for any
+// language added later, line heuristics are not used.
+package symbols
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kx/internal/fsx"
+)
+
+// Command returns the `kx symbols` command.
+func Command() *core.Command {
+	return &core.Command{
+		Name:    "symbols",
+		Summary: "functions, types and classes of source files, with line ranges",
+		Args:    []core.Arg{{Name: "path", Usage: "files or directories (default .)", Variadic: true}},
+		Flags: []core.Flag{
+			{Name: "kind", Short: "k", Kind: core.Strings, Usage: "function, method (+constructors), constructor, class, struct, interface, enum, trait, impl, module; type = all type kinds"},
+			{Name: "name", Kind: core.String, Usage: "only names matching this regex"},
+			{Name: "all", Short: "a", Kind: core.Bool, Usage: "include constants and variables"},
+			{Name: "hidden", Kind: core.Bool, Usage: "include dot files (directories)"},
+			{Name: "no-ignore", Kind: core.Bool, Usage: "do not read .gitignore/.ignore (directories)"},
+		},
+		Examples: []string{"kx symbols main.go", "kx symbols internal -k function -k method --name '^Run'"},
+		Run:      run,
+	}
+}
+
+// Symbol is one definition.
+type Symbol struct {
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Start     int    `json:"start"` // first line, 1-based
+	End       int    `json:"end"`   // last line
+	Signature string `json:"signature"`
+	Depth     int    `json:"depth,omitempty"` // nesting level, 0 = top level
+}
+
+// File is the outline of one file.
+type File struct {
+	Path     string   `json:"path"`
+	Language string   `json:"language"`
+	Lines    int      `json:"lines"`
+	Method   string   `json:"method"` // "exact" (go/parser) or "tree-sitter"
+	Symbols  []Symbol `json:"symbols"`
+	Error    string   `json:"error,omitempty"`
+	Omitted  int      `json:"omitted,omitempty"` // definitions dropped as ambiguous
+}
+
+// extractor parses src and returns its symbols in source order.
+type extractor struct {
+	lang   string
+	method string
+	fn     func(src []byte) ([]Symbol, error)
+}
+
+var byExt = map[string]extractor{
+	".go":   {"go", "exact", goSymbols},
+	".py":   {"python", "tree-sitter", tsFor("python")},
+	".pyi":  {"python", "tree-sitter", tsFor("python")},
+	".rb":   {"ruby", "tree-sitter", tsFor("ruby")},
+	".rs":   {"rust", "tree-sitter", tsFor("rust")},
+	".ts":   {"typescript", "tree-sitter", tsFor("typescript")},
+	".mts":  {"typescript", "tree-sitter", tsFor("typescript")},
+	".cts":  {"typescript", "tree-sitter", tsFor("typescript")},
+	".tsx":  {"tsx", "tree-sitter", tsFor("tsx")},
+	".js":   {"javascript", "tree-sitter", tsFor("javascript")},
+	".mjs":  {"javascript", "tree-sitter", tsFor("javascript")},
+	".cjs":  {"javascript", "tree-sitter", tsFor("javascript")},
+	".jsx":  {"javascript", "tree-sitter", tsFor("javascript")},
+	".java": {"java", "tree-sitter", tsFor("java")},
+	".cs":   {"csharp", "tree-sitter", tsFor("csharp")},
+	".php":  {"php", "tree-sitter", tsFor("php")},
+}
+
+// Supported lists the file extensions kx symbols understands.
+func Supported() []string {
+	out := make([]string, 0, len(byExt))
+	for e := range byExt {
+		out = append(out, e)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// hiddenByDefault are kinds shown only with --all.
+var hiddenByDefault = map[string]bool{"constant": true, "variable": true}
+
+// MaxFileSize: larger source files are skipped (generated code, bundles).
+const MaxFileSize = 4 << 20
+
+// Extract returns the outline of one file.
+func Extract(osPath, display string) (*File, error) {
+	ext, ok := byExt[strings.ToLower(filepath.Ext(osPath))]
+	if !ok {
+		return nil, core.Errf(core.ExitUsage, "supported: "+strings.Join(Supported(), " "),
+			"%s: no symbol support for this file type", display)
+	}
+	st, err := os.Stat(osPath)
+	if err != nil {
+		return nil, core.PathErr(display, err)
+	}
+	if st.Size() > MaxFileSize {
+		return nil, core.Errf(core.ExitLimit, "kx search is better suited to very large files",
+			"%s is %s; kx symbols reads files up to %s", display, fsx.HumanSize(st.Size()), fsx.HumanSize(MaxFileSize))
+	}
+	src, err := os.ReadFile(osPath)
+	if err != nil {
+		return nil, core.PathErr(display, err)
+	}
+	f := &File{Path: display, Language: ext.lang, Method: ext.method, Lines: countLines(src)}
+	syms, err := ext.fn(src)
+	var om *omitted
+	switch {
+	case errors.As(err, &om):
+		f.Omitted = om.n
+	case err != nil:
+		f.Error = err.Error()
+	}
+	f.Symbols = syms
+	if f.Symbols == nil {
+		f.Symbols = []Symbol{}
+	}
+	return f, nil
+}
+
+func countLines(src []byte) int {
+	n := strings.Count(string(src), "\n")
+	if len(src) > 0 && src[len(src)-1] != '\n' {
+		n++
+	}
+	return n
+}
+
+// signature returns the first line of a definition, trimmed of its body opener.
+func signature(lines []string, start int) string {
+	if start < 1 || start > len(lines) {
+		return ""
+	}
+	s := strings.TrimSpace(lines[start-1])
+	for _, suffix := range []string{"{", ":", " do"} {
+		s = strings.TrimSpace(strings.TrimSuffix(s, suffix))
+	}
+	return core.ClipLine(s, 160)
+}
+
+func splitLines(src []byte) []string {
+	return strings.Split(strings.ReplaceAll(string(src), "\r\n", "\n"), "\n")
+}
+
+type job struct {
+	osPath, display string
+	explicit        bool // named on the command line, not found by walking
+	file            *File
+	err             error
+}
+
+// extractAll parses files in parallel and returns them in input order.
+func extractAll(ctx context.Context, jobs []job) []job {
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), max(len(jobs), 1)) {
+		wg.Go(func() {
+			for i := range next {
+				jobs[i].file, jobs[i].err = Extract(jobs[i].osPath, jobs[i].display)
+			}
+		})
+	}
+feed:
+	for i := range jobs {
+		select {
+		case next <- i:
+		case <-ctx.Done():
+			break feed
+		}
+	}
+	close(next)
+	wg.Wait()
+	return jobs
+}
+
+func run(ctx context.Context, in *core.Input) (*core.Result, error) {
+	paths := in.Args
+	if len(paths) == 0 {
+		paths = []string{"."}
+	}
+	filter, err := newFilter(in)
+	if err != nil {
+		return nil, err
+	}
+	var jobs []job
+	var problems []string
+	var firstErr error // of a path given on the command line
+	walked := false
+	for _, p := range paths {
+		osPath := in.Path(p)
+		st, err := os.Stat(osPath)
+		if err != nil {
+			err = core.PathErr(p, err)
+			firstErr = cmp.Or(firstErr, err)
+			problems = append(problems, core.AsError(err).Msg)
+			continue
+		}
+		if !st.IsDir() {
+			jobs = append(jobs, job{osPath: osPath, display: filepath.ToSlash(p), explicit: true})
+			continue
+		}
+		walked = true
+		err = fsx.Walk(osPath, fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore")}, func(e fsx.Entry) error {
+			if e.Dir {
+				return nil
+			}
+			if _, ok := byExt[strings.ToLower(path.Ext(e.Rel))]; !ok {
+				return nil
+			}
+			disp := e.Rel
+			if p != "." && p != "./" {
+				disp = path.Join(filepath.ToSlash(p), e.Rel)
+			}
+			jobs = append(jobs, job{osPath: e.Path, display: disp})
+			return nil
+		})
+		if err != nil {
+			return nil, core.PathErr(p, err)
+		}
+	}
+	var files []*File
+	for _, r := range extractAll(ctx, jobs) {
+		if r.err != nil {
+			if r.explicit {
+				firstErr = cmp.Or(firstErr, r.err)
+			}
+			problems = append(problems, core.AsError(r.err).Msg)
+			continue
+		}
+		files = append(files, r.file)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, core.Errf(core.ExitTimeout, "", "symbols interrupted: %v", err)
+	}
+	// Nothing to show and only bad command-line paths: report the first one
+	// as the error (missing: exit 3, unsupported: exit 2).
+	if len(files) == 0 && !walked && firstErr != nil {
+		return nil, firstErr
+	}
+	for _, f := range files {
+		f.Symbols = filter.apply(f.Symbols)
+	}
+	return render(in, files, problems, filter.active()), nil
+}
+
+type filter struct {
+	kinds map[string]bool
+	name  interface{ MatchString(string) bool }
+	all   bool
+}
+
+func newFilter(in *core.Input) (*filter, error) {
+	f := &filter{all: in.Bool("all")}
+	if ks := in.Strings("kind"); len(ks) > 0 {
+		f.kinds = map[string]bool{}
+		for _, k := range ks {
+			for _, part := range strings.Split(k, ",") {
+				f.kinds[normalizeKind(strings.TrimSpace(part))] = true
+			}
+		}
+	}
+	if n := in.String("name"); n != "" {
+		re, err := compileName(n)
+		if err != nil {
+			return nil, err
+		}
+		f.name = re
+	}
+	return f, nil
+}
+
+// normalizeKind accepts common aliases on the command line.
+func normalizeKind(k string) string {
+	switch strings.ToLower(k) {
+	case "func", "fn", "def", "functions":
+		return "function"
+	case "methods":
+		return "method"
+	case "classes":
+		return "class"
+	case "types":
+		return "type"
+	case "const", "consts", "constants":
+		return "constant"
+	case "var", "vars", "variables":
+		return "variable"
+	}
+	return strings.ToLower(k)
+}
+
+// apply keeps matching symbols. A kept symbol keeps its depth, so nesting
+// still reads correctly when parents are filtered out.
+func (f *filter) active() bool { return f.kinds != nil || f.name != nil }
+
+// typeKinds are matched by --kind type.
+var typeKinds = map[string]bool{"type": true, "struct": true, "interface": true, "enum": true,
+	"trait": true, "class": true, "union": true, "record": true}
+
+func (f *filter) apply(syms []Symbol) []Symbol {
+	out := syms[:0]
+	for _, s := range syms {
+		if f.kinds != nil {
+			family := (f.kinds["type"] && typeKinds[s.Kind]) || (f.kinds["method"] && s.Kind == "constructor")
+			if !f.kinds[s.Kind] && !family {
+				continue
+			}
+		} else if !f.all && hiddenByDefault[s.Kind] {
+			continue
+		}
+		// Go methods are named Type.Method; the bare method name matches too.
+		bare := s.Name[strings.LastIndexByte(s.Name, '.')+1:]
+		if f.name != nil && !f.name.MatchString(s.Name) && !f.name.MatchString(bare) {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func render(in *core.Input, files []*File, problems []string, filtered bool) *core.Result {
+	// Flatten to items: one header per file plus one line per symbol.
+	type item struct {
+		text   string
+		header bool
+	}
+	var items []item
+	total := 0
+	for _, f := range files {
+		if len(f.Symbols) == 0 && len(files) > 1 && (f.Error == "" || filtered) {
+			continue
+		}
+		h := fmt.Sprintf("%s %s, %d lines", f.Path, f.Language, f.Lines)
+		if f.Error != "" {
+			h += ", " + f.Error
+		}
+		if f.Omitted > 0 {
+			h += fmt.Sprintf(", %d definitions omitted (ambiguous)", f.Omitted)
+		}
+		items = append(items, item{text: h, header: true})
+		// Several definitions on one line (const a = …, b = …) would print the
+		// same text; their names tell them apart.
+		shared := map[int]int{}
+		for _, s := range f.Symbols {
+			shared[s.Start]++
+		}
+		for _, s := range f.Symbols {
+			total++
+			text := strings.Repeat("  ", s.Depth) + lineRange(s) + " " + s.Signature
+			if shared[s.Start] > 1 && s.End == s.Start {
+				text += "  [" + s.Name + "]"
+			}
+			items = append(items, item{text: text})
+		}
+	}
+	start, end := in.Window(len(items))
+	res := &core.Result{}
+	// Keep context: when a page starts inside a file, repeat its header.
+	if start > 0 && start < len(items) && !items[start].header {
+		for i := start - 1; i >= 0; i-- {
+			if items[i].header {
+				res.Lines = append(res.Lines, items[i].text+" (continued)")
+				break
+			}
+		}
+	}
+	head := len(res.Lines)
+	for _, it := range items[start:end] {
+		res.Lines = append(res.Lines, it.text)
+	}
+	nFiles := 0
+	for _, f := range files {
+		if len(f.Symbols) > 0 {
+			nFiles++
+		}
+	}
+	res.Footer = append(res.Footer, fmt.Sprintf("%s in %s", plural(total, "symbol"), plural(nFiles, "file")))
+	for _, p := range problems {
+		res.Footer = append(res.Footer, "skipped: "+p)
+	}
+	if total == 0 {
+		res.Exit = core.ExitNoMatch
+	}
+	res.Data = map[string]any{"files": files, "symbols": total, "skipped": nonNil(problems)}
+	res.Page = core.OffsetPage("lines", start, end, len(items), head)
+	return res
+}
+
+func lineRange(s Symbol) string {
+	if s.End <= s.Start {
+		return strconv.Itoa(s.Start)
+	}
+	return strconv.Itoa(s.Start) + "-" + strconv.Itoa(s.End)
+}
+
+func plural(n int, w string) string {
+	if n == 1 {
+		return "1 " + w
+	}
+	return strconv.Itoa(n) + " " + w + "s"
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}

@@ -1,0 +1,5 @@
+$ kx eval 'os.StartProcess("/bin/true", nil, nil)'
+[stderr]
+error: script does not compile: 1:1: package os "os" has no symbol StartProcess
+next: fix the code; scripts may use: strings strconv fmt os path/filepath regexp sort encoding/json encoding/csv bufio bytes time math … kx
+[exit 2]

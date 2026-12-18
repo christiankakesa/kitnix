@@ -1,0 +1,4 @@
+$ kx search greeter -i -l
+main.go
+4 matches in 1 file (10 files scanned, 1 binary skipped)
+[exit 0]

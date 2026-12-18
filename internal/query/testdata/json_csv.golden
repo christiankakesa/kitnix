@@ -1,0 +1,6 @@
+$ kx json package.json .contributors --csv
+admin,commits,email,name
+,120,ada@example.com,Ada
+,33,,Linus
+true,7,grace@example.com,Grace
+[exit 0]

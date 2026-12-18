@@ -1,0 +1,9 @@
+$ kx run --head 2 --tail 3 $HELPER
+exit 3 in $DUR, 30 lines
+line 1
+line 2
+… 25 lines omitted. next: kx read $LOG --lines 3:27
+line 28
+line 29
+line 30
+[exit 7]

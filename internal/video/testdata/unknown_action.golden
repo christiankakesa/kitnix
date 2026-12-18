@@ -1,0 +1,5 @@
+$ kx video play clip.mp4
+[stderr]
+error: unknown action "play"
+next: actions: probe, frames, sheet, cut, convert, audio-extract
+[exit 2]

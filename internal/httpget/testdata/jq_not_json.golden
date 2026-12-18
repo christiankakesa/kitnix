@@ -1,0 +1,5 @@
+$ kx http get $URL/html --jq .
+[stderr]
+error: 200 OK: body is not JSON (text/html; charset=utf-8): invalid character '<' looking for beginning of value
+next: drop --jq to see the body
+[exit 4]

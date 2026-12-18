@@ -1,0 +1,5 @@
+$ kx img convert plain.png -o out/x.jpg -q 0
+[stderr]
+error: bad --quality 0
+next: use 1 to 100
+[exit 2]

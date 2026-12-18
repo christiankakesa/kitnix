@@ -1,0 +1,4 @@
+$ kx img info damaged.png
+[stderr]
+error: damaged.png: damaged PNG: truncated (no IEND chunk)
+[exit 4]

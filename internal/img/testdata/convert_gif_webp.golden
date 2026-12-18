@@ -1,0 +1,5 @@
+$ kx img convert anim.gif -o out/a.webp
+ok out/a.webp: WebP 40x30, 3 frames, lossless, SIZE
+converted from anim.gif: GIF 40x30, palette 256 colors, animated 3 frames, 0.60 s, loops forever, SIZE
+note: animated WebP is written lossless
+[exit 0]

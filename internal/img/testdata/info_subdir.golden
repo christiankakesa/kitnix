@@ -1,0 +1,6 @@
+$ kx img info shots/
+a.png: PNG 32x32, gray 8-bit, 88 B
+bad.png: not a PNG, JPEG, GIF or WebP image
+deep/b.png: PNG 32x32, gray 8-bit, 88 B
+paths are under shots/
+[exit 0]

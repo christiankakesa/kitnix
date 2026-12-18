@@ -1,0 +1,3 @@
+$ kx audio transcribe tone_u8.wav --model model.bin --json
+{"ok":true,"data":{"language":"auto","model":"model.bin","seconds":1,"segments":[{"end_s":0.25,"start_s":0,"text":"Hello there."},{"end_s":0.9,"start_s":0.6,"text":"(32044 bytes)"}]},"page":{"unit":"segments","start":0,"end":2,"total":2}}
+[exit 0]

@@ -1,0 +1,5 @@
+$ kx search '(?<=x)y'
+[stderr]
+error: bad pattern: invalid named capture: `(?<=x)y`
+next: RE2 syntax has no lookaround or backreferences; use -F for literal text
+[exit 2]

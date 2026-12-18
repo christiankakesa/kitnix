@@ -1,0 +1,5 @@
+$ kx video convert clip.mp4 --from 1.5 --to 3 -o exact.wav
+ok exact.wav (audio pcm_s16le, T s)
+  #0 audio pcm_s16le, 44100 Hz, 1 ch, N kb/s
+1.50 s, SIZE (source 4.00 s, SIZE)
+[exit 0]

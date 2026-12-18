@@ -1,0 +1,3 @@
+$ kx json package.json .keywords --json
+{"ok":true,"data":{"results":[["demo","api"]]},"page":{"unit":"lines","start":0,"end":1,"total":1}}
+[exit 0]

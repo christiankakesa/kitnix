@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="240" height="120" viewBox="0 0 240 120">
+<defs>
+<symbol id="star" viewBox="0 0 100 100"><path d="M50 5 61 39 97 39 68 60 79 95 50 74 21 95 32 60 3 39 39 39z"/></symbol>
+<g id="pair"><circle cx="10" cy="10" r="8"/><circle cx="30" cy="10" r="8" fill="#888"/></g>
+</defs>
+<use href="#star" x="5" y="5" width="60" height="60" fill="#ffb703"/>
+<use xlink:href="#star" x="70" y="10" width="40" height="40" fill="#fb8500" stroke="#023047" stroke-width="4"/>
+<use href="#pair" x="130" y="10" fill="#219ebc"/>
+<use href="#pair" transform="translate(130 50) scale(1.5)" fill="#8ecae6" opacity="0.6"/>
+<use href="#nope" x="10" y="10"/>
+<use href="#loop" id="loop"/>
+</svg>

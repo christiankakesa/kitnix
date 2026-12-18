@@ -1,0 +1,8 @@
+$ kx read README.md nope.txt
+README.md L1-4 of 4
+1	# Sample
+2	
+3	A tiny project used by kx tests.
+4	TODO: write more docs
+error: nope.txt: no such file or directory
+[exit 3]

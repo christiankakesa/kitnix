@@ -1,0 +1,10 @@
+$ kx run --limit 8 -- $HELPER
+exit 3 in $DUR, 500 lines
+line 1
+… 494 lines omitted. next: kx read $LOG --lines 2:9
+line 496
+line 497
+line 498
+line 499
+line 500
+[exit 7]

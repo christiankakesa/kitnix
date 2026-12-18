@@ -1,0 +1,4 @@
+$ kx http get $URL/latin1
+200 OK, text/plain; charset=iso-8859-1, 5 B in DUR
+café
+[exit 0]

@@ -1,0 +1,4 @@
+$ kx img resize lossy.webp --scale 0.5 -o out/s.webp --lossless
+ok out/s.webp: WebP 32x24, lossless, SIZE
+resized from lossy.webp: WebP 64x48, lossy, SIZE
+[exit 0]

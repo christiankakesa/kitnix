@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="320" height="220" viewBox="0 0 320 220" font-family="sans-serif" font-size="14">
+<defs>
+<path id="arc" d="M20 100 Q160 0 300 100"/>
+<path id="wave" d="M20 160 C80 120 120 200 180 160 S260 120 300 160"/>
+<path id="moved" d="M20 210 H300" transform="translate(0 -10)"/>
+</defs>
+<use href="#arc" fill="none" stroke="#ccc"/>
+<use href="#wave" fill="none" stroke="#ccc"/>
+<text fill="#1d3557"><textPath href="#arc">text that follows an arc, start</textPath></text>
+<text fill="#e63946" text-anchor="middle"><textPath xlink:href="#arc" startOffset="50%" dy="-6">middle</textPath></text>
+<text fill="#2a9d8f" font-size="12"><textPath href="#wave" startOffset="10">a wave of words <tspan fill="#e76f51" font-weight="bold">bold part</tspan> and the rest falls off the end of the path</textPath></text>
+<text fill="#264653" text-anchor="end"><textPath href="#moved" startOffset="100%">anchored at the end</textPath></text>
+</svg>

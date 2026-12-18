@@ -1,0 +1,4 @@
+$ kx http get $URL/png
+200 OK, image/png, 16 B in DUR
+binary body; save it with -o <file>
+[exit 4]

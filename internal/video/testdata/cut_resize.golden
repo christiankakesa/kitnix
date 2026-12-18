@@ -1,0 +1,5 @@
+$ kx video cut clip.mp4 --max 100 -o small.mp4
+[stderr]
+error: cut copies streams; it cannot resize
+next: kx video convert --from --to --max re-encodes
+[exit 2]

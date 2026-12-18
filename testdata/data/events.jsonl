@@ -1,0 +1,3 @@
+{"level":"info","msg":"start","ms":3}
+{"level":"error","msg":"db down","ms":120}
+{"level":"info","msg":"retry","ms":45}

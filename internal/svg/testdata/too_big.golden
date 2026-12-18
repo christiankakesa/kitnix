@@ -1,0 +1,5 @@
+$ kx svg render huge.svg
+[stderr]
+error: huge.svg: 90000x90000 is more than 25000000 pixels
+next: render smaller with --width
+[exit 8]

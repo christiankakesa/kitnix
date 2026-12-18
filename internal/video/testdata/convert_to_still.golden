@@ -1,0 +1,5 @@
+$ kx video convert clip.mp4 -o x.png
+[stderr]
+error: convert writes video or audio; for stills use frames
+next: kx video frames <file> --at 0:05 -o dir/, or kx video sheet
+[exit 2]

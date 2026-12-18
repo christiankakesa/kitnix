@@ -1,0 +1,5 @@
+$ kx audio transcribe tone.wav --model model.bin
+[stderr]
+error: whisper.cpp (whisper-cli) not found
+next: build whisper.cpp (github.com/ggml-org/whisper.cpp) and put whisper-cli on PATH, or set KX_WHISPER
+[exit 5]

@@ -1,0 +1,5 @@
+$ kx edit image.png --old PNG --new GIF
+[stderr]
+error: image.png is binary
+next: kx edit changes text files only
+[exit 4]

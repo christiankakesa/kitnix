@@ -1,0 +1,14 @@
+$ kx symbols example.js
+example.js javascript, 29 lines
+1-9 class Counter
+  2-4 constructor()
+  6-8 increment()
+11-13 function makeCounter()
+15 const add = (a, b) => a + b;
+17-19 function* ids()
+23 const inc = (n) => n + 1, dec = (n) => n - 1;  [inc]
+23 const inc = (n) => n + 1, dec = (n) => n - 1;  [dec]
+25-29 class Store
+  26-28 onChange = () =>
+10 symbols in 1 file
+[exit 0]

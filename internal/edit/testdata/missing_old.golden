@@ -1,0 +1,32 @@
+$ kx edit main.go --old 'nothing like this' --new x
+[stderr]
+error: --old not found in main.go
+next: kx search -F 'nothing like this' main.go to locate it, or kx read main.go
+[exit 4]
+[main.go after]
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Greeter says hello.
+type Greeter struct {
+	Name string
+}
+
+// Greet returns a greeting.
+func (g Greeter) Greet() string {
+	return "Hello, " + g.Name // TODO: localize
+}
+
+func shout(s string) string {
+	return strings.ToUpper(s)
+}
+
+func main() {
+	g := Greeter{Name: "kx"}
+	fmt.Println(g.Greet())
+	fmt.Println(shout(g.Greet()))
+}

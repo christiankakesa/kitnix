@@ -1,0 +1,15 @@
+{
+  "name": "demo-app",
+  "version": "1.4.2",
+  "private": true,
+  "scripts": {"build": "tsc", "test": "vitest run", "lint": "eslint ."},
+  "dependencies": {"express": "^4.19.2", "zod": "^3.23.8"},
+  "devDependencies": {"typescript": "^5.6.3", "vitest": "^2.1.4"},
+  "contributors": [
+    {"name": "Ada", "email": "ada@example.com", "commits": 120},
+    {"name": "Linus", "commits": 33},
+    {"name": "Grace", "email": "grace@example.com", "commits": 7, "admin": true}
+  ],
+  "keywords": ["demo", "api"],
+  "my-key": null
+}

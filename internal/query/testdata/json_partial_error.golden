@@ -1,0 +1,4 @@
+$ kx json events.jsonl '.ms | if . > 100 then error("too slow") else . end'
+3
+query error after 1 result: error: too slow
+[exit 7]

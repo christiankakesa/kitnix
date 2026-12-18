@@ -1,0 +1,5 @@
+$ kx read util
+[stderr]
+error: util is a directory
+next: kx tree util lists a directory
+[exit 2]

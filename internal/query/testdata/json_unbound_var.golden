@@ -1,0 +1,5 @@
+$ kx json package.json '$x'
+[stderr]
+error: bad query: variable not defined: $x
+next: bind variables with --arg name=value
+[exit 2]

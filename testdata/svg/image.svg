@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100">
+<image x="10" y="10" width="80" height="80" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAEAgMAAADUn3btAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAMUExURf8AAAD/AAAA//////sAYPYAAAABYktHRAMRDEzyAAAAB3RJTUUH6gwRFh0sg0GQggAAABBJREFUCNdjYGRQYOBgYAAAAMcAKnBPdJcAAAAASUVORK5CYII=" style="image-rendering:pixelated"/>
+<image x="110" y="10" width="80" height="40" preserveAspectRatio="xMidYMid slice" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIEAIAAAAb/fWfAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGYktHRP///////wlY99wAAAAHdElNRQfqDBEWHSyDQZCCAAAANUlEQVQY02P8////fwYSAMu7k3fyhKJJ0XDqdp5QDIk2CJNkw8nbuSTZ8JYcPwiT6gdSbAAAS9gcHvKkOlcAAAAASUVORK5CYII="/>
+<image x="110" y="60" width="80" height="30" href="photo.jpg"/>
+</svg>

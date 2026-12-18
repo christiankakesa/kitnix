@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package fsx
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/christiankakesa/kx/internal/gitignore"
+)
+
+// WalkOptions selects what Walk visits.
+type WalkOptions struct {
+	Hidden   bool // visit dot files and dot directories (VCS directories are always skipped)
+	NoIgnore bool // do not read .gitignore, .ignore or .git/info/exclude
+	MaxDepth int  // 0 = unlimited; children of the root have depth 1
+}
+
+// Entry is one visited path.
+type Entry struct {
+	Path  string // OS path (root joined with Rel)
+	Rel   string // slash-separated path relative to the root
+	Depth int
+	Dir   bool
+	D     fs.DirEntry
+}
+
+// SkipDir, returned by the callback for a directory, skips its content.
+var SkipDir = fs.SkipDir
+
+// vcsDirs are never walked.
+var vcsDirs = map[string]bool{".git": true, ".hg": true, ".svn": true, ".jj": true}
+
+// Walk visits every entry under root in lexical order, a directory before
+// its content, honouring ignore files and hidden-file rules. The root itself
+// is not passed to fn. Symlinks are reported but never followed.
+// Unreadable directories are skipped silently.
+func Walk(root string, opt WalkOptions, fn func(Entry) error) error {
+	st, err := os.Stat(root)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() {
+		return errors.New(root + ": not a directory")
+	}
+	w := &walker{opt: opt, fn: fn}
+	m := &gitignore.Matcher{}
+	if !opt.NoIgnore {
+		m, w.prefix = ancestorIgnores(root)
+	}
+	err = w.dir(root, "", 0, m)
+	if errors.Is(err, fs.SkipAll) {
+		return nil
+	}
+	return err
+}
+
+type walker struct {
+	opt    WalkOptions
+	fn     func(Entry) error
+	prefix string // root's path relative to the repository root, with trailing "/" (or "")
+}
+
+func (w *walker) dir(osPath, rel string, depth int, m *gitignore.Matcher) error {
+	if !w.opt.NoIgnore {
+		base := strings.TrimSuffix(w.prefix+rel, "/")
+		ps := gitignore.ParseFile(filepath.Join(osPath, ".gitignore"), base)
+		ps = append(ps, gitignore.ParseFile(filepath.Join(osPath, ".ignore"), base)...)
+		m = m.With(ps)
+	}
+	entries, err := os.ReadDir(osPath)
+	if err != nil {
+		return nil //nolint:nilerr // unreadable directories are skipped by design
+	}
+	for _, d := range entries {
+		name := d.Name()
+		isDir := d.IsDir()
+		if isDir && vcsDirs[name] {
+			continue
+		}
+		if !w.opt.Hidden && strings.HasPrefix(name, ".") {
+			continue
+		}
+		childRel := name
+		if rel != "" {
+			childRel = rel + "/" + name
+		}
+		if !w.opt.NoIgnore && m.Ignored(w.prefix+childRel, isDir) {
+			continue
+		}
+		e := Entry{Path: filepath.Join(osPath, name), Rel: childRel, Depth: depth + 1, Dir: isDir, D: d}
+		err := w.fn(e)
+		if isDir && errors.Is(err, fs.SkipDir) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if isDir && (w.opt.MaxDepth == 0 || depth+1 < w.opt.MaxDepth) {
+			if err := w.dir(e.Path, childRel, depth+1, m); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// ancestorIgnores finds the enclosing repository (a parent holding .git) and
+// loads .git/info/exclude plus the ignore files of every directory from the
+// repository root down to, but excluding, root. It returns the matcher and
+// root's path relative to the repository root ("" or "a/b/").
+func ancestorIgnores(root string) (*gitignore.Matcher, string) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return &gitignore.Matcher{}, ""
+	}
+	repo := ""
+	for d := abs; ; {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			repo = d
+			break
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			break
+		}
+		d = parent
+	}
+	m := &gitignore.Matcher{}
+	if repo == "" {
+		return m, ""
+	}
+	m.Add(gitignore.ParseFile(filepath.Join(repo, ".git", "info", "exclude"), "")...)
+	relRoot, err := filepath.Rel(repo, abs)
+	if err != nil || relRoot == "." {
+		return m, ""
+	}
+	relRoot = filepath.ToSlash(relRoot)
+	dir, base := repo, ""
+	for _, part := range strings.Split(relRoot, "/") {
+		m.Add(gitignore.ParseFile(filepath.Join(dir, ".gitignore"), base)...)
+		m.Add(gitignore.ParseFile(filepath.Join(dir, ".ignore"), base)...)
+		dir = filepath.Join(dir, part)
+		if base == "" {
+			base = part
+		} else {
+			base += "/" + part
+		}
+	}
+	return m, relRoot + "/"
+}

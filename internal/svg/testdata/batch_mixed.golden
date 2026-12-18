@@ -1,0 +1,6 @@
+$ kx svg render paths.svg gone.svg page.html --width 50
+ok paths.png: 50x33, 1.2 KB (from paths.svg, 240 x 160 px, scale 0.21)
+error: gone.svg: no such file or directory
+error: page.html: the root element is <html>, not <svg>
+2 of 3 files not rendered
+[exit 3]

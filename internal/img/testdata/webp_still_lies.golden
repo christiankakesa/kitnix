@@ -1,0 +1,4 @@
+$ kx img convert still_lies.webp -o out/z.png
+[stderr]
+error: still_lies.webp: damaged WebP: cannot fetch features: VP8_STATUS_BITSTREAM_ERROR
+[exit 4]

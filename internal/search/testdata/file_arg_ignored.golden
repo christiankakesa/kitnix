@@ -1,0 +1,5 @@
+$ kx search TODO debug.log
+debug.log
+1: debug TODO
+1 match in 1 file (1 file scanned)
+[exit 0]

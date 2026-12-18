@@ -1,0 +1,3 @@
+$ kx svg render css.svg -o c.png --background '#fffbe6'
+ok c.png: 240x140, 3.2 KB (from css.svg, 240 x 140 px)
+[exit 0]

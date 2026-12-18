@@ -1,0 +1,5 @@
+$ kx read main.go --lines 500:600
+[stderr]
+error: main.go has 26 lines; --lines starts at 500
+next: kx read main.go --lines 1:26
+[exit 2]

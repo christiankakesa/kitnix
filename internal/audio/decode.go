@@ -1,0 +1,481 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package audio
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+
+	"github.com/jfreymuth/oggvorbis"
+	"github.com/mewkiz/flac"
+	mp3 "github.com/tphakala/go-mp3"
+	"github.com/tphakala/go-opus/oggopus"
+
+	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kx/internal/exttool"
+	"github.com/christiankakesa/kx/internal/video"
+)
+
+// errNotMine sends a file to ffmpeg after all.
+var errNotMine = errors.New("not a format kx decodes")
+
+// MaxMP3Bytes bounds an MP3 file, which is decoded from memory.
+const MaxMP3Bytes = 1 << 30
+
+// Source streams decoded audio as interleaved float32 in [-1, 1].
+type Source struct {
+	Format   string // "WAV", "MP3", "FLAC", "Ogg Vorbis", "Ogg Opus", or ffprobe's name
+	Codec    string // e.g. "PCM 16-bit", "MP3 128 kb/s", "Opus"
+	Rate     int
+	Channels int
+	Frames   int64  // total frames; -1 if unknown
+	Approx   bool   // Frames is an estimate (MP3 without a Xing header)
+	Decoder  string // "go" or "ffmpeg"
+	Vorbis   bool   // channels in Vorbis order (FL FC FR BL BR LFE), not WAVE order
+	Bytes    int64
+	Note     string // why ffmpeg decodes it, or other caveats
+
+	read  func(p []float32) (int, error) // frames read into p (len(p) multiple of Channels)
+	close func() error
+}
+
+// Read fills p (a multiple of Channels long) and returns the frames read;
+// io.EOF at the end. A panic inside a decoder becomes an error.
+func (s *Source) Read(p []float32) (n int, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			n, err = 0, fmt.Errorf("decoder failed on damaged data: %v", r)
+		}
+	}()
+	return s.read(p)
+}
+
+// Close releases the file or the ffmpeg process.
+func (s *Source) Close() error {
+	if s.close != nil {
+		return s.close()
+	}
+	return nil
+}
+
+// Seconds is the duration, or -1 if unknown.
+func (s *Source) Seconds() float64 {
+	if s.Frames < 0 || s.Rate == 0 {
+		return -1
+	}
+	return float64(s.Frames) / float64(s.Rate)
+}
+
+// Open opens an audio file. display names it in messages.
+func Open(ctx context.Context, path, display string) (src *Source, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, core.PathErr(display, err)
+	}
+	st, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, core.PathErr(display, err)
+	}
+	if st.IsDir() {
+		_ = f.Close()
+		return nil, core.UsageErr("give an audio file", "%s is a directory", display)
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("decoder failed on damaged data: %v", r)
+		}
+		if err != nil {
+			_ = f.Close()
+			var ke *core.Error
+			if !errors.As(err, &ke) {
+				err = core.Errf(core.ExitPrecondition, "", "%s: %v", display, err)
+			}
+		}
+	}()
+	head := make([]byte, 64)
+	n, _ := io.ReadFull(f, head)
+	head = head[:n]
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	var s *Source
+	switch {
+	case bytes.HasPrefix(head, []byte("RIFF")) && len(head) >= 12 && string(head[8:12]) == "WAVE":
+		s, err = openWAV(f, st.Size())
+	case bytes.HasPrefix(head, []byte("fLaC")):
+		s, err = openFLAC(f)
+	case bytes.HasPrefix(head, []byte("OggS")):
+		switch {
+		case bytes.Contains(head, []byte("OpusHead")):
+			s, err = openOpus(f)
+		case bytes.Contains(head, []byte("\x01vorbis")):
+			s, err = openVorbis(f)
+		}
+	case bytes.HasPrefix(head, []byte("ID3")) || isMP3Sync(head):
+		s, err = openMP3(f, st.Size())
+	}
+	if errors.Is(err, errNotMine) {
+		s, err = nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if s == nil {
+		_ = f.Close()
+		return openFFmpeg(ctx, path, display, "kx decodes WAV, MP3, FLAC, Ogg Vorbis and Opus itself")
+	}
+	if s.close == nil {
+		s.close = f.Close
+	}
+	s.Bytes, s.Decoder = st.Size(), "go"
+	return s, nil
+}
+
+func isMP3Sync(b []byte) bool {
+	_, ok := parseMP3Header(b)
+	return ok
+}
+
+func openWAV(f *os.File, size int64) (*Source, error) {
+	w, err := newWAV(f, size)
+	if err != nil {
+		return nil, err
+	}
+	codec := "PCM " + strconv.Itoa(w.bits) + "-bit"
+	if w.float {
+		codec = "float " + strconv.Itoa(w.bits) + "-bit"
+	}
+	return &Source{Format: "WAV", Codec: codec, Rate: w.rate, Channels: w.channels, Frames: w.frames, read: w.Read}, nil
+}
+
+func openFLAC(f *os.File) (*Source, error) {
+	st, err := flac.New(bufio.NewReaderSize(f, 64<<10))
+	if err != nil {
+		return nil, err
+	}
+	in := st.Info
+	if in.NChannels == 0 || in.SampleRate == 0 || in.BitsPerSample == 0 || in.BitsPerSample > 32 {
+		return nil, errors.New("bad FLAC stream info")
+	}
+	frames := int64(in.NSamples)
+	if frames == 0 {
+		frames = -1
+	}
+	ch := int(in.NChannels)
+	scale := 1 / float32(int64(1)<<(in.BitsPerSample-1))
+	var pend []float32 // decoded but not yet returned
+	read := func(p []float32) (int, error) {
+		for len(pend) == 0 {
+			fr, err := st.ParseNext()
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					return 0, io.EOF
+				}
+				return 0, err
+			}
+			if len(fr.Subframes) != ch {
+				return 0, errors.New("FLAC frame channel count changed")
+			}
+			bs := int(fr.BlockSize)
+			pend = pend[:0]
+			for i := 0; i < bs; i++ {
+				for _, sf := range fr.Subframes {
+					if i >= len(sf.Samples) {
+						return 0, errors.New("short FLAC subframe")
+					}
+					pend = append(pend, float32(sf.Samples[i])*scale)
+				}
+			}
+		}
+		k := copy(p, pend)
+		k -= k % ch
+		pend = pend[k:]
+		return k / ch, nil
+	}
+	return &Source{Format: "FLAC", Codec: fmt.Sprintf("%d-bit", in.BitsPerSample), Rate: int(in.SampleRate),
+		Channels: ch, Frames: frames, read: read}, nil
+}
+
+func openVorbis(f *os.File) (*Source, error) {
+	frames, _, err := oggvorbis.GetLength(f)
+	if err != nil {
+		frames = -1
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	r, err := oggvorbis.NewReader(bufio.NewReaderSize(f, 64<<10))
+	if err != nil {
+		return nil, err
+	}
+	ch := r.Channels()
+	if ch < 1 || r.SampleRate() < 1 {
+		return nil, errors.New("bad Vorbis header")
+	}
+	codec := ""
+	if b := r.Bitrate(); b.Nominal > 0 {
+		codec = fmt.Sprintf("%d kb/s nominal", b.Nominal/1000)
+	}
+	read := func(p []float32) (int, error) {
+		n, err := r.Read(p)
+		if n > 0 {
+			return n / ch, nil
+		}
+		if err == nil {
+			err = io.EOF
+		}
+		return 0, err
+	}
+	return &Source{Format: "Ogg Vorbis", Codec: codec, Rate: r.SampleRate(), Channels: ch, Frames: frames,
+		Vorbis: true, read: read}, nil
+}
+
+func openOpus(f *os.File) (*Source, error) {
+	d, err := oggopus.NewDecoder(f)
+	if err != nil {
+		return nil, err
+	}
+	frames, err := d.Length()
+	if err != nil {
+		frames = -1
+	}
+	// Length may read ahead; start the decode from the top again.
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	if err := d.Reset(bufio.NewReaderSize(f, 64<<10)); err != nil {
+		return nil, err
+	}
+	ch := d.Info().Channels
+	codec := ""
+	if r := d.Info().InputSampleRate; r > 0 && r != oggopus.OutputSampleRate {
+		codec = fmt.Sprintf("encoded from %d Hz", r)
+	}
+	buf := make([]byte, 0)
+	read := func(p []float32) (int, error) {
+		want := len(p) * 2
+		if cap(buf) < want {
+			buf = make([]byte, want)
+		}
+		b := buf[:want]
+		n, err := io.ReadFull(d, b)
+		n -= n % (2 * ch)
+		for i := 0; i < n/2; i++ {
+			p[i] = float32(int16(binary.LittleEndian.Uint16(b[2*i:]))) / 32768
+		}
+		if n > 0 {
+			return n / (2 * ch), nil
+		}
+		if errors.Is(err, io.ErrUnexpectedEOF) || err == nil {
+			err = io.EOF
+		}
+		return 0, err
+	}
+	return &Source{Format: "Ogg Opus", Codec: codec, Rate: oggopus.OutputSampleRate, Channels: ch, Frames: frames,
+		Vorbis: true, read: read}, nil
+}
+
+func openMP3(f *os.File, size int64) (*Source, error) {
+	if size > MaxMP3Bytes {
+		return nil, core.Errf(core.ExitLimit, "", "MP3 over %d MB", MaxMP3Bytes>>20)
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, err
+	}
+	start := mp3Start(data)
+	h, ok := parseMP3Header(data[start:])
+	if !ok {
+		return nil, errNotMine // an ID3 tag over Layer I/II or something else: ffmpeg
+	}
+	ch := 2
+	if h.mono {
+		ch = 1
+	}
+	s := &Source{Format: "MP3", Rate: h.rate, Channels: ch}
+	gap, hasGap := readGapless(data[start:])
+	skip, total := 0, int64(-1)
+	if hasGap {
+		// ffmpeg-compatible gapless trim: the decoder adds 529 samples of
+		// delay to the encoder's own.
+		skip = gap.delay + 529
+		total = int64(gap.frames*h.samples - gap.delay - gap.padding)
+		if !gap.lame {
+			skip, total = 529, int64(gap.frames*h.samples)
+		}
+		start += gap.infoSize
+		s.Codec = ""
+	} else {
+		total = int64(float64(len(data)-start) * 8 / float64(h.kbps*1000) * float64(h.rate))
+		s.Approx = true
+		s.Codec = fmt.Sprintf("%d kb/s", h.kbps)
+	}
+	if hasGap && total > 0 {
+		kbps := float64(len(data)-start) * 8 / (float64(total) / float64(h.rate)) / 1000
+		s.Codec = fmt.Sprintf("%.0f kb/s", kbps)
+	}
+	s.Frames = total
+	d := mp3.NewDecoder()
+	frameBuf := make([]float32, 1152*2)
+	var pend []float32
+	pos := start
+	emitted := int64(0)
+	s.read = func(p []float32) (int, error) {
+		for len(pend) == 0 {
+			if pos >= len(data) {
+				return 0, io.EOF
+			}
+			n, info, err := d.DecodeFrame(data[pos:], frameBuf)
+			if info.FrameBytes == 0 {
+				return 0, io.EOF
+			}
+			pos += info.FrameBytes
+			if err != nil {
+				if errors.Is(err, mp3.ErrUnsupported) {
+					continue // a stray Layer I/II frame
+				}
+				return 0, err
+			}
+			if n == 0 {
+				continue
+			}
+			if info.Channels != ch {
+				return 0, errors.New("MP3 channel count changed mid-stream")
+			}
+			out := frameBuf[:n*ch]
+			if skip > 0 {
+				k := min(skip, n)
+				out = out[k*ch:]
+				skip -= k
+			}
+			if hasGap && emitted+int64(len(out)/ch) > total {
+				out = out[:max(0, total-emitted)*int64(ch)]
+			}
+			emitted += int64(len(out) / ch)
+			pend = append(pend[:0], out...)
+			if len(pend) == 0 && hasGap && emitted >= total {
+				return 0, io.EOF
+			}
+		}
+		k := copy(p, pend)
+		pend = pend[k:]
+		return k / ch, nil
+	}
+	return s, nil
+}
+
+// openFFmpeg decodes anything else through ffmpeg, at the file's own rate
+// and channel count.
+func openFFmpeg(ctx context.Context, path, display, why string) (*Source, error) {
+	ff, err := exttool.Find(exttool.FFmpeg)
+	if err != nil {
+		return nil, core.Errf(core.ExitToolMissing, "convert it to WAV, FLAC or MP3 first, or install ffmpeg: kx doctor --install ffmpeg",
+			"%s: not WAV, MP3, FLAC, Ogg Vorbis or Opus, and ffmpeg (needed for other formats) is not installed", display)
+	}
+	info, err := video.Probe(ctx, path, display)
+	if err != nil {
+		return nil, err
+	}
+	var a *video.Stream
+	for i := range info.Streams {
+		if info.Streams[i].Type == "audio" {
+			a = &info.Streams[i]
+			break
+		}
+	}
+	if a == nil || a.SampleRate <= 0 || a.Channels <= 0 {
+		return nil, core.Errf(core.ExitPrecondition, "", "%s has no audio stream", display)
+	}
+	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", "file:"+mustAbs(path),
+		"-map", "0:a:0", "-f", "f32le", "-c:a", "pcm_f32le", "pipe:1")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, core.Errf(core.ExitFailed, "", "starting ffmpeg: %v", err)
+	}
+	br := bufio.NewReaderSize(out, 256<<10)
+	ch := a.Channels
+	buf := make([]byte, 0)
+	read := func(p []float32) (int, error) {
+		want := len(p) * 4
+		if cap(buf) < want {
+			buf = make([]byte, want)
+		}
+		b := buf[:want]
+		n, err := io.ReadFull(br, b)
+		n -= n % (4 * ch)
+		for i := 0; i < n/4; i++ {
+			p[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[4*i:]))
+		}
+		if n > 0 {
+			return n / (4 * ch), nil
+		}
+		if werr := cmd.Wait(); werr != nil && ctx.Err() == nil {
+			return 0, core.Errf(core.ExitFailed, "", "ffmpeg failed decoding %s: %s", display, lastLine(stderr.String()))
+		}
+		if err == nil || errors.Is(err, io.ErrUnexpectedEOF) {
+			err = io.EOF
+		}
+		return 0, err
+	}
+	frames := int64(-1)
+	if info.Duration > 0 {
+		frames = int64(math.Round(info.Duration * float64(a.SampleRate)))
+	}
+	return &Source{Format: info.Format, Codec: a.Codec, Rate: a.SampleRate, Channels: ch, Frames: frames, Approx: true,
+		Decoder: "ffmpeg", Bytes: info.Bytes, Note: "decoded by ffmpeg (" + why + ")", read: read,
+		close: func() error {
+			if cmd.ProcessState == nil && cmd.Process != nil {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+			}
+			return nil
+		}}, nil
+}
+
+func lastLine(s string) string {
+	s = string(bytes.TrimSpace([]byte(s)))
+	if i := bytes.LastIndexByte([]byte(s), '\n'); i >= 0 {
+		s = s[i+1:]
+	}
+	return core.ClipLine(s, 300)
+}
+
+func mustAbs(p string) string {
+	if a, err := filepath.Abs(p); err == nil {
+		return a
+	}
+	return p
+}
+
+// mp3Start is the offset of the first frame header: after an ID3v2 tag
+// (syncsafe size, optional footer) and any junk.
+func mp3Start(data []byte) int {
+	start := 0
+	if len(data) >= 10 && string(data[:3]) == "ID3" {
+		start = 10 + int(data[6]&0x7f)<<21 | int(data[7]&0x7f)<<14 | int(data[8]&0x7f)<<7 | int(data[9]&0x7f)
+		if data[5]&0x10 != 0 {
+			start += 10
+		}
+		start = min(start, len(data))
+	}
+	for start+4 <= len(data) && !isMP3Sync(data[start:]) {
+		start++
+	}
+	return start
+}

@@ -1,0 +1,3 @@
+$ kx symbols example.rb --json
+{"ok":true,"data":{"files":[{"language":"ruby","lines":19,"method":"tree-sitter","path":"example.rb","symbols":[{"end":15,"kind":"module","name":"Zoo","signature":"module Zoo","start":1},{"depth":1,"end":14,"kind":"class","name":"Animal","signature":"class Animal","start":2},{"depth":2,"end":5,"kind":"method","name":"initialize","signature":"def initialize(name)","start":3},{"depth":2,"end":9,"kind":"method","name":"create","signature":"def self.create(name)","start":7},{"depth":2,"end":13,"kind":"method","name":"speak","signature":"def speak","start":11},{"end":19,"kind":"method","name":"helper","signature":"def helper(x)","start":17}]}],"skipped":[],"symbols":6},"page":{"unit":"lines","start":0,"end":7,"total":7}}
+[exit 0]

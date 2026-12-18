@@ -1,0 +1,379 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package edit implements `kx edit`: exact, unique text replacement with an
+// atomic write. It fails, without touching the file, when the old text is
+// missing or not unique.
+package edit
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kx/internal/fsx"
+)
+
+// Command returns the `kx edit` command.
+func Command() *core.Command {
+	return &core.Command{
+		Name:    "edit",
+		Summary: "exact text replacement; fails if --old is missing or not unique",
+		Args:    []core.Arg{{Name: "file", Usage: "file to change", Required: true}},
+		Flags: []core.Flag{
+			{Name: "old", Kind: core.String, Usage: "exact text to replace"},
+			{Name: "new", Kind: core.String, Usage: "replacement text (may be empty)"},
+			{Name: "all", Kind: core.Bool, Usage: "replace every occurrence"},
+			{Name: "old-file", Kind: core.String, Usage: "read --old from a file"},
+			{Name: "new-file", Kind: core.String, Usage: "read --new from a file"},
+			{Name: "edits", Kind: core.String, Usage: `JSON [{"old":…,"new":…,"all":false}], all-or-nothing`},
+			{Name: "stdin", Kind: core.Bool, Usage: "read the --edits JSON from stdin"},
+			{Name: "dry-run", Kind: core.Bool, Usage: "check and report, do not write"},
+			{Name: "show", Kind: core.Bool, Usage: "print the changed lines afterwards"},
+		},
+		Examples: []string{"kx edit main.go --old 'x := 1' --new 'x := 2'"},
+		NoPaging: true,
+		Run:      run,
+	}
+}
+
+// Edit is one replacement.
+type Edit struct {
+	Old string `json:"old"`
+	New string `json:"new"`
+	All bool   `json:"all,omitempty"`
+}
+
+// Change reports what one Edit did.
+type Change struct {
+	Count    int   `json:"count"`     // occurrences replaced
+	Lines    []int `json:"lines"`     // 1-based line of each replacement, in the new content
+	OldLines int   `json:"old_lines"` // lines spanned by the old text
+	NewLines int   `json:"new_lines"` // lines spanned by the new text
+}
+
+// Apply applies edits in order to content. It returns the new content and one
+// Change per edit, or an *core.Error naming the first edit that failed.
+func Apply(path, content string, edits []Edit) (string, []Change, error) {
+	changes := make([]Change, 0, len(edits))
+	for i, e := range edits {
+		prefix := ""
+		if len(edits) > 1 {
+			prefix = fmt.Sprintf("edit %d of %d: ", i+1, len(edits))
+		}
+		if e.Old == "" {
+			return "", nil, core.UsageErr("give the exact text to replace with --old", "%s--old is empty", prefix)
+		}
+		old, nw := e.Old, e.New
+		n := strings.Count(content, old)
+		if n == 0 && strings.Contains(content, "\r\n") && strings.Contains(old, "\n") && !strings.Contains(old, "\r\n") {
+			// The file uses CRLF but the agent sent LF: match in the file's convention.
+			old = strings.ReplaceAll(old, "\n", "\r\n")
+			nw = strings.ReplaceAll(strings.ReplaceAll(nw, "\r\n", "\n"), "\n", "\r\n")
+			n = strings.Count(content, old)
+		}
+		if n == 0 {
+			return "", nil, notFound(path, content, e, prefix)
+		}
+		if n > 1 && !e.All {
+			lines := occurrenceLines(content, old, 10)
+			return "", nil, core.Errf(core.ExitPrecondition,
+				fmt.Sprintf("add surrounding lines to --old so it is unique, or pass --all to replace all %d", n),
+				"%s--old found %d times in %s (%s)", prefix, n, path, fmtLines(lines, n))
+		}
+		ch := Change{Count: n, OldLines: strings.Count(old, "\n") + 1, NewLines: strings.Count(nw, "\n") + 1}
+		if nw == "" {
+			ch.NewLines = 0
+		}
+		var b strings.Builder
+		rest := content
+		line := 1
+		for {
+			k := strings.Index(rest, old)
+			if k < 0 {
+				break
+			}
+			b.WriteString(rest[:k])
+			line += strings.Count(rest[:k], "\n")
+			ch.Lines = append(ch.Lines, line)
+			b.WriteString(nw)
+			line += strings.Count(nw, "\n")
+			rest = rest[k+len(old):]
+			if !e.All {
+				break
+			}
+		}
+		b.WriteString(rest)
+		content = b.String()
+		changes = append(changes, ch)
+	}
+	return content, changes, nil
+}
+
+func occurrenceLines(content, old string, max int) []int {
+	var out []int
+	off := 0
+	line := 1
+	for len(out) < max {
+		k := strings.Index(content[off:], old)
+		if k < 0 {
+			break
+		}
+		line += strings.Count(content[off:off+k], "\n")
+		out = append(out, line)
+		line += strings.Count(old, "\n")
+		off += k + len(old)
+	}
+	return out
+}
+
+func fmtLines(lines []int, total int) string {
+	parts := make([]string, len(lines))
+	for i, l := range lines {
+		parts[i] = "L" + strconv.Itoa(l)
+	}
+	s := strings.Join(parts, ", ")
+	if total > len(lines) {
+		s += ", …"
+	}
+	return s
+}
+
+// notFound explains why --old was not found and what to do next.
+func notFound(path, content string, e Edit, prefix string) error {
+	q := core.Quote(path)
+	if l, ok := fuzzyLine(content, e.Old); ok {
+		return core.Errf(core.ExitPrecondition,
+			fmt.Sprintf("kx read %s --lines %d:%d and copy the text exactly", q, max(1, l-2), l+strings.Count(e.Old, "\n")+2),
+			"%s--old not found in %s; L%d matches except for whitespace (indentation, tabs or line endings)", prefix, path, l)
+	}
+	// A short --new (like "x") appears by chance; only trust a substantial one.
+	if len(strings.TrimSpace(e.New)) >= 6 && strings.Contains(content, e.New) {
+		l := occurrenceLines(content, e.New, 1)[0]
+		return core.Errf(core.ExitPrecondition,
+			fmt.Sprintf("the edit may already be applied; check with kx read %s --lines %d:%d", q, max(1, l-2), l+strings.Count(e.New, "\n")+2),
+			"%s--old not found in %s, but --new is already present at L%d", prefix, path, l)
+	}
+	first := firstLine(e.Old)
+	if first != "" {
+		for i, line := range strings.Split(content, "\n") {
+			if strings.TrimSpace(line) == first {
+				return core.Errf(core.ExitPrecondition,
+					fmt.Sprintf("kx read %s --lines %d:%d and copy the text exactly", q, i+1, i+1+strings.Count(e.Old, "\n")+2),
+					"%s--old not found in %s; its first line matches L%d but later lines differ", prefix, path, i+1)
+			}
+		}
+	}
+	next := "kx read " + q + " to see the current text"
+	if first != "" {
+		next = "kx search -F " + core.Quote(core.ClipLine(first, 60)) + " " + q + " to locate it, or kx read " + q
+	}
+	return core.Errf(core.ExitPrecondition, next, "%s--old not found in %s", prefix, path)
+}
+
+func firstLine(s string) string {
+	for _, l := range strings.Split(s, "\n") {
+		if t := strings.TrimSpace(l); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+// fuzzyLine finds old in content ignoring all differences in whitespace and
+// returns the 1-based line where the match starts.
+func fuzzyLine(content, old string) (int, bool) {
+	nc, idx := squash(content)
+	no, _ := squash(old)
+	if no == "" {
+		return 0, false
+	}
+	k := strings.Index(nc, no)
+	if k < 0 {
+		return 0, false
+	}
+	return strings.Count(content[:idx[k]], "\n") + 1, true
+}
+
+// squash removes all whitespace. idx maps each kept byte to its offset in s.
+func squash(s string) (string, []int) {
+	var b strings.Builder
+	idx := make([]int, 0, len(s))
+	for i, r := range s {
+		if unicode.IsSpace(r) {
+			continue
+		}
+		start := b.Len()
+		b.WriteRune(r)
+		for range b.Len() - start {
+			idx = append(idx, i)
+		}
+	}
+	return b.String(), idx
+}
+
+func run(_ context.Context, in *core.Input) (*core.Result, error) {
+	edits, err := gatherEdits(in)
+	if err != nil {
+		return nil, err
+	}
+	name := in.Arg(0)
+	p := in.Path(name)
+	data, err := os.ReadFile(p)
+	if err != nil {
+		e := core.PathErr(name, err)
+		if e.Code == core.ExitNotFound {
+			e.Next = "kx edit changes existing files only; check the path with kx tree"
+		}
+		return nil, e
+	}
+	if fsx.IsBinary(data) {
+		return nil, core.Errf(core.ExitPrecondition, "kx edit changes text files only", "%s is binary", name)
+	}
+	out, changes, err := Apply(name, string(data), edits)
+	if err != nil {
+		return nil, err
+	}
+	changed := out != string(data)
+	if changed && !in.Bool("dry-run") {
+		if err := fsx.WriteFileAtomic(p, []byte(out), 0o644); err != nil {
+			return nil, core.PathErr(name, err)
+		}
+	}
+	return report(in, name, out, changes, changed), nil
+}
+
+func report(in *core.Input, name, out string, changes []Change, changed bool) *core.Result {
+	verb := "ok"
+	if in.Bool("dry-run") {
+		verb = "ok (dry run, not written)"
+	}
+	res := &core.Result{Data: map[string]any{"path": name, "changed": changed, "written": changed && !in.Bool("dry-run"), "edits": changes}}
+	describe := func(c Change) string {
+		s := plural(c.Count, "replacement") + " at " + fmtLines(c.Lines, len(c.Lines))
+		if c.OldLines > 1 || c.NewLines > 1 {
+			s += fmt.Sprintf(" (%s -> %s)", plural(c.OldLines, "line"), plural(c.NewLines, "line"))
+		}
+		return s
+	}
+	switch {
+	case !changed:
+		res.Lines = []string{verb + " " + name + ": no change (--new equals --old)"}
+	case len(changes) == 1:
+		res.Lines = []string{verb + " " + name + ": " + describe(changes[0])}
+	default:
+		res.Lines = []string{fmt.Sprintf("%s %s: %d edits applied", verb, name, len(changes))}
+		for i, c := range changes {
+			res.Lines = append(res.Lines, fmt.Sprintf("  %d: %s", i+1, describe(c)))
+		}
+	}
+	if in.Bool("show") && changed {
+		res.Lines = append(res.Lines, showLines(out, changes)...)
+	}
+	return res
+}
+
+// showLines prints the new text of each change with one line of context.
+// Line numbers are only exact for the last edit when several edits overlap.
+func showLines(out string, changes []Change) []string {
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	seen := map[int]bool{}
+	var res []string
+	for _, c := range changes {
+		for _, l := range c.Lines {
+			from, to := max(1, l-1), min(len(lines), l+max(c.NewLines, 1))
+			for n := from; n <= to; n++ {
+				if !seen[n] {
+					seen[n] = true
+					res = append(res, strconv.Itoa(n)+"\t"+lines[n-1])
+				}
+			}
+		}
+	}
+	return res
+}
+
+func plural(n int, w string) string {
+	if n == 1 {
+		return "1 " + w
+	}
+	return strconv.Itoa(n) + " " + w + "s"
+}
+
+func gatherEdits(in *core.Input) ([]Edit, error) {
+	if in.IsSet("edits") || in.Bool("stdin") {
+		if in.IsSet("old") || in.IsSet("old-file") {
+			return nil, core.UsageErr("use either --old/--new or --edits/--stdin", "--edits and --old cannot be combined")
+		}
+		raw := in.String("edits")
+		if in.Bool("stdin") {
+			if in.Stdin == nil {
+				return nil, core.UsageErr("pass the JSON with --edits instead", "no stdin available")
+			}
+			b, err := io.ReadAll(io.LimitReader(in.Stdin, 16<<20))
+			if err != nil {
+				return nil, core.UsageErr("pipe the edits JSON to stdin", "cannot read stdin: %v", err)
+			}
+			raw = string(b)
+		}
+		return parseEdits(raw)
+	}
+	e := Edit{All: in.Bool("all")}
+	var err error
+	if e.Old, err = textFlag(in, "old"); err != nil {
+		return nil, err
+	}
+	if e.New, err = textFlag(in, "new"); err != nil {
+		return nil, err
+	}
+	if !in.IsSet("old") && !in.IsSet("old-file") {
+		return nil, core.UsageErr("kx edit FILE --old TEXT --new TEXT (or --edits JSON)", "missing --old")
+	}
+	if !in.IsSet("new") && !in.IsSet("new-file") {
+		return nil, core.UsageErr("pass --new '' to delete the text", "missing --new")
+	}
+	return []Edit{e}, nil
+}
+
+func textFlag(in *core.Input, name string) (string, error) {
+	if in.IsSet(name + "-file") {
+		if in.IsSet(name) {
+			return "", core.UsageErr("use one of them", "--%s and --%s-file cannot be combined", name, name)
+		}
+		f := in.String(name + "-file")
+		b, err := os.ReadFile(in.Path(f))
+		if err != nil {
+			return "", core.PathErr(f, err)
+		}
+		return string(b), nil
+	}
+	return in.String(name), nil
+}
+
+func parseEdits(raw string) ([]Edit, error) {
+	raw = strings.TrimSpace(raw)
+	bad := func(err error) error {
+		return core.UsageErr(`give a JSON array like [{"old":"a","new":"b"}]`, "bad edits JSON: %v", err)
+	}
+	var edits []Edit
+	if strings.HasPrefix(raw, "{") {
+		var wrap struct {
+			Edits []Edit `json:"edits"`
+		}
+		if err := json.Unmarshal([]byte(raw), &wrap); err != nil {
+			return nil, bad(err)
+		}
+		edits = wrap.Edits
+	} else if err := json.Unmarshal([]byte(raw), &edits); err != nil {
+		return nil, bad(err)
+	}
+	if len(edits) == 0 {
+		return nil, bad(fmt.Errorf("no edits"))
+	}
+	return edits, nil
+}

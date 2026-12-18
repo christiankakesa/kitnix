@@ -1,0 +1,8 @@
+$ kx eval 'package main
+
+import "fmt"
+
+func main() { fmt.Println("from main") }
+'
+from main
+[exit 0]

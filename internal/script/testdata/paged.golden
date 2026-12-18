@@ -1,0 +1,5 @@
+$ kx eval --limit 2 'for i := 0; i < 5; i++ { fmt.Println(i) }'
+0
+1
+… truncated: lines 1-2 of 5 shown. next: kx eval 'for i := 0; i < 5; i++ { fmt.Println(i) }' --limit 2 --offset 2
+[exit 0]

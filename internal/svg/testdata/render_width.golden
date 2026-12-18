@@ -1,0 +1,3 @@
+$ kx svg render graphviz_cluster.svg --width 300 -o g.png
+ok g.png: 300x743, 34.5 KB (from graphviz_cluster.svg, 150.67 x 373.33 px, scale 1.99)
+[exit 0]

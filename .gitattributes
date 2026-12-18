@@ -1,0 +1,4 @@
+# Sample files and golden outputs are byte-exact contracts: never convert line endings.
+testdata/** -text
+**/testdata/** -text
+*.golden -text

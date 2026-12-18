@@ -1,0 +1,5 @@
+$ kx json package.json 'last(repeat(1))' -t 50ms
+[stderr]
+error: query timed out after 50ms (N so far)
+next: narrow the query, or raise --timeout
+[exit 6]
