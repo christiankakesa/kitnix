@@ -9,7 +9,8 @@ name: release
 # the like are published as pre-releases). The release holds the 6 archives,
 # SHA256SUMS, install.sh and install.ps1. Its notes are the tag's message,
 # then how to install and verify. Every archive gets a signed build
-# provenance attestation (`gh attestation verify`).
+# provenance attestation (`gh attestation verify`). Then packages.yml
+# updates Homebrew and Scoop (not for pre-releases).
 #
 # After a failed run, re-run its failed jobs, or use "Run workflow" and
 # pick the tag (not a branch) under "Use workflow from". A draft left by a
@@ -103,6 +104,8 @@ jobs:
           \$env:KX_VERSION = '$TAG'; irm https://github.com/$repo/releases/download/$TAG/install.ps1 | iex
           \`\`\`
 
+          Homebrew: \`brew install christiankakesa/tap/kx\`. Scoop: \`scoop bucket add christiankakesa https://github.com/christiankakesa/scoop-bucket\`, then \`scoop install christiankakesa/kx\`.
+
           With Go 1.27 or newer: \`CGO_ENABLED=0 go install github.com/$repo/cmd/kx@$TAG\`
 
           Or download an archive below: one static binary, no dependencies.
@@ -183,3 +186,13 @@ jobs:
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "kx-$TAG-linux-amd64.tar.gz" -p SHA256SUMS
           sha256sum -c SHA256SUMS --ignore-missing
           gh attestation verify "kx-$TAG-linux-amd64.tar.gz" -R "$GITHUB_REPOSITORY"
+
+  # Homebrew and Scoop, for vX.Y.Z releases only (see packages.yml).
+  packages:
+    needs: publish
+    if: needs.publish.outputs.prerelease == 'false'
+    uses: ./.github/workflows/packages.yml
+    with:
+      tag: ${{ needs.publish.outputs.tag }}
+    secrets:
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}

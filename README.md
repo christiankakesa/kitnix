@@ -29,6 +29,14 @@ Windows, in PowerShell (into `%LOCALAPPDATA%\Programs\kx`, added to your PATH):
 irm https://github.com/christiankakesa/kx/releases/latest/download/install.ps1 | iex
 ```
 
+Or with a package manager:
+
+```sh
+brew install christiankakesa/tap/kx                                        # macOS, Linux
+scoop bucket add christiankakesa https://github.com/christiankakesa/scoop-bucket
+scoop install christiankakesa/kx                                           # Windows
+```
+
 The scripts check the download against the release's `SHA256SUMS` and need
 no root or administrator rights. You can also download an archive from the
 [releases page](https://github.com/christiankakesa/kx/releases): one static

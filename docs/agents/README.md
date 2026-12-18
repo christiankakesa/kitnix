@@ -32,6 +32,11 @@ adds that folder to your user PATH:
 irm https://github.com/christiankakesa/kx/releases/latest/download/install.ps1 | iex
 ```
 
+Or with a package manager: `brew install christiankakesa/tap/kx` (macOS,
+Linux), or on Windows
+`scoop bucket add christiankakesa https://github.com/christiankakesa/scoop-bucket`
+then `scoop install christiankakesa/kx`.
+
 Both scripts check the archive against the release's `SHA256SUMS` before
 installing anything, and never need root or administrator rights. To pick a
 version, use `sh -s -- --version v1.0.0` (Linux and macOS) or set
