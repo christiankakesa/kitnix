@@ -25,7 +25,8 @@ func Command() *core.Command {
 		Name:    "video",
 		Summary: "video and audio files via ffmpeg: probe, frames, sheet, cut, convert, audio-extract",
 		Args: []core.Arg{
-			{Name: "action", Usage: "probe, frames, sheet, cut, convert or audio-extract", Required: true},
+			{Name: "action", Usage: "probe, frames, sheet, cut, convert or audio-extract", Required: true,
+				Values: []string{"probe", "frames", "sheet", "cut", "convert", "audio-extract"}},
 			{Name: "path", Usage: "media file (probe: one or more)", Required: true, Variadic: true},
 		},
 		Flags: []core.Flag{

@@ -28,7 +28,8 @@ func Command() *core.Command {
 		Name:    "audio",
 		Summary: "audio files: info, silence, wave, spectro, transcribe (whisper.cpp)",
 		Args: []core.Arg{
-			{Name: "action", Usage: "info, silence, wave, spectro or transcribe", Required: true},
+			{Name: "action", Usage: "info, silence, wave, spectro or transcribe", Required: true,
+				Values: []string{"info", "silence", "wave", "spectro", "transcribe"}},
 			{Name: "path", Usage: "audio file (info: one or more)", Required: true, Variadic: true},
 		},
 		Flags: []core.Flag{

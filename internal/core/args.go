@@ -326,8 +326,12 @@ func (in *Input) Invocation(overrides map[string]string) string {
 		for _, f := range flags {
 			m[strings.ReplaceAll(f.k, "-", "_")] = jsonValue(in.Cmd.Flag(f.k), f.v)
 		}
-		b, _ := json.Marshal(m)
-		return in.Cmd.Name + " " + string(b)
+		// No HTML escaping: a jq query like .a > 1 must read as typed.
+		var b strings.Builder
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(m)
+		return in.Cmd.Name + " " + strings.TrimSuffix(b.String(), "\n")
 	}
 	parts := []string{"kx", in.Cmd.Name}
 	for _, a := range in.Args {

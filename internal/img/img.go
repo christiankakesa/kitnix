@@ -27,7 +27,7 @@ func Command() *core.Command {
 		Name:    "img",
 		Summary: "image info, resize, crop, convert (PNG, JPEG, GIF, WebP)",
 		Args: []core.Arg{
-			{Name: "action", Usage: "info, resize, crop or convert", Required: true},
+			{Name: "action", Usage: "info, resize, crop or convert", Required: true, Values: []string{"info", "resize", "crop", "convert"}},
 			{Name: "path", Usage: "image file (info: files or directories)", Required: true, Variadic: true},
 		},
 		Flags: []core.Flag{

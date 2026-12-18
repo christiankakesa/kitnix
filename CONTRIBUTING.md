@@ -30,6 +30,12 @@ make dev-ci-run       # everything CI runs, in Docker
   request, at most 200 lines with the command for the next page, errors
   that say what to do next, stable exit codes, atomic writes. `kx help`
   stays within 30 lines and `kx help <command>` within 15 (tested).
+- **CLI and MCP stay the same.** A command is written once, in
+  `core.Command`; the MCP tool is generated from it. A new command needs a
+  case in `TestSameOutputAsCLI` (`internal/mcpserver`), which fails until
+  it has one. Give an argument or flag with a fixed set of values its
+  `Values`, so MCP clients see them as an enum. Examples must also parse
+  as MCP calls (`TestExamplesAsCalls`).
 - **Golden files are the contract.** After an intended output change, run
   `make golden-update` and review the diff in the same change.
 - **Generated files are committed.** Regenerate them with their make

@@ -22,7 +22,7 @@ func Command() *core.Command {
 		Summary: "status of external tools (ffmpeg, ffprobe, whisper.cpp)",
 		Args:    []core.Arg{{Name: "tool", Usage: "check only these tools; exit 5 if one is missing", Variadic: true}},
 		Flags: []core.Flag{
-			{Name: "install", Kind: core.String, Usage: "ffmpeg: download a pinned static build of ffmpeg and ffprobe into ~/.kx/bin"},
+			{Name: "install", Kind: core.String, Usage: "ffmpeg: download a pinned static build of ffmpeg and ffprobe into ~/.kx/bin", Values: []string{"ffmpeg"}},
 			{Name: "yes", Kind: core.Bool, Usage: "with --install: really download (without it, only show what would be)"},
 		},
 		Examples: []string{"kx doctor", "kx doctor ffmpeg", "kx doctor --install ffmpeg"},

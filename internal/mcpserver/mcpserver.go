@@ -34,8 +34,11 @@ func Command(reg *core.Registry) *core.Command {
 // Server builds the MCP server with one tool per command (except mcp itself).
 func Server(reg *core.Registry) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "kx", Version: core.Version}, &mcp.ServerOptions{
-		Instructions: "kx tools replace ad hoc scripts for reading, searching, editing files and running programs. " +
-			"Output is bounded (200 lines by default); a final '… truncated' line gives the call for the next page.",
+		Instructions: "kx tools replace ad hoc scripts: read, search and edit files, outline code, " +
+			"query JSON/YAML/CSV, fetch URLs, run programs, and handle images, audio, video and SVG. " +
+			"eval runs Go code that calls the same tools. Parameters are the CLI flags, with _ for -. " +
+			"Output is bounded (200 lines by default); a cut output ends with the call for the next page, " +
+			"and an error ends with what to do next.",
 	})
 	for _, c := range reg.Commands() {
 		if c.Name == "mcp" {
@@ -46,8 +49,16 @@ func Server(reg *core.Registry) *mcp.Server {
 	return s
 }
 
+// description is the command's summary and its examples, written as MCP
+// calls. Flags are left to the schema, which describes each one.
 func description(c *core.Command) string {
-	return strings.TrimSpace(core.CommandHelp(c))
+	d := c.Summary
+	for _, e := range c.Examples {
+		if call, ok := ExampleCall(c, e); ok {
+			d += "\ne.g. " + call
+		}
+	}
+	return d
 }
 
 // Schema builds the JSON Schema of a command's parameters.
@@ -55,10 +66,15 @@ func Schema(c *core.Command) map[string]any {
 	props := map[string]any{}
 	var required []string
 	for _, a := range c.Args {
+		item := map[string]any{"type": "string"}
+		if len(a.Values) > 0 {
+			item["enum"] = a.Values
+		}
 		if a.Variadic {
-			props[a.Name] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": a.Usage}
+			props[a.Name] = map[string]any{"type": "array", "items": item, "description": a.Usage}
 		} else {
-			props[a.Name] = map[string]any{"type": "string", "description": a.Usage}
+			item["description"] = a.Usage
+			props[a.Name] = item
 		}
 		if a.Required {
 			required = append(required, a.Name)
@@ -98,6 +114,13 @@ func flagSchema(f core.Flag) map[string]any {
 		m["items"] = map[string]any{"type": "string"}
 	default:
 		m["type"] = "string"
+	}
+	if len(f.Values) > 0 {
+		if f.Kind == core.Strings {
+			m["items"] = map[string]any{"type": "string", "enum": f.Values}
+		} else {
+			m["enum"] = f.Values
+		}
 	}
 	return m
 }

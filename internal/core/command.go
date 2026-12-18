@@ -36,6 +36,9 @@ type Flag struct {
 	Usage   string // one short line
 	Hidden  bool   // accepted but not listed in help (aliases agents type from habit)
 	NoOp    bool   // accepted and ignored; also left out of MCP schemas
+	// Values, when set, are the only values the flag takes. MCP publishes
+	// them as a JSON Schema enum; Usage must still name them for the CLI.
+	Values []string
 }
 
 // Arg describes one positional argument.
@@ -44,6 +47,10 @@ type Arg struct {
 	Usage    string
 	Required bool
 	Variadic bool // last argument only: takes all remaining values
+	// Values, when set, are the documented values of the argument (an
+	// action, a method). MCP publishes them as a JSON Schema enum; Usage
+	// must still name them for the CLI. Hidden aliases are left out.
+	Values []string
 }
 
 // Command is one kx command.

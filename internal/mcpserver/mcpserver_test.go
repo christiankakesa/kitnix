@@ -5,6 +5,12 @@ package mcpserver_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -72,14 +78,118 @@ func TestListTools(t *testing.T) {
 
 func TestSchemaGolden(t *testing.T) {
 	reg := app.Registry()
-	b, _ := json.MarshalIndent(mcpserver.Schema(reg.Get("search")), "", "  ")
-	testutil.Golden(t, "search_schema", string(b)+"\n")
+	for _, name := range []string{"search", "img"} {
+		b, _ := json.MarshalIndent(mcpserver.Schema(reg.Get(name)), "", "  ")
+		testutil.Golden(t, name+"_schema", string(b)+"\n")
+	}
 }
 
-// The same request through CLI and MCP must give the same text.
-func TestSameOutputAsCLI(t *testing.T) {
+// Tool descriptions carry the examples as MCP calls. Every example must have
+// one, except those listed here, which only work in a shell.
+func TestExamplesAsCalls(t *testing.T) {
+	shellOnly := map[string]bool{
+		"kx svg render icons/*.svg --width 64 --force": true,
+	}
+	for _, c := range app.Registry().Commands() {
+		if c.Name == "mcp" {
+			continue
+		}
+		for _, e := range c.Examples {
+			call, ok := mcpserver.ExampleCall(c, e)
+			if ok == shellOnly[e] {
+				t.Errorf("%s: example %q: MCP form %v, want %v", c.Name, e, ok, !shellOnly[e])
+				continue
+			}
+			if !ok {
+				continue
+			}
+			// The call must parse back into the same command.
+			name, args, _ := strings.Cut(call, " ")
+			args, _, _ = strings.Cut(args, "  (")
+			var params map[string]any
+			if err := json.Unmarshal([]byte(args), &params); name != c.Name || err != nil {
+				t.Errorf("%s: example %q gave %q: %v", c.Name, e, call, err)
+				continue
+			}
+			if _, err := core.ParseParams(c, params); err != nil {
+				t.Errorf("%s: example call %q does not parse: %v", c.Name, call, err)
+			}
+		}
+	}
+	img := app.Registry().Get("img")
+	call, _ := mcpserver.ExampleCall(img, "kx img resize photo.jpg --max 1024 -o small.webp")
+	if want := `img {"action":"resize","max":1024,"out":"small.webp","path":["photo.jpg"]}`; call != want {
+		t.Errorf("call = %s, want %s", call, want)
+	}
+}
+
+// Values are published as an enum: each must be named in the help text and
+// accepted by the command.
+func TestValuesAccepted(t *testing.T) {
 	dir := testutil.Sample(t)
 	t.Chdir(dir)
+	reg := app.Registry()
+	for _, c := range reg.Commands() {
+		for i, a := range c.Args {
+			for _, v := range a.Values {
+				if !strings.Contains(a.Usage, v) {
+					t.Errorf("%s %s: usage %q does not name %q", c.Name, a.Name, a.Usage, v)
+				}
+				// Earlier arguments get a placeholder; the value itself must
+				// not be refused as unknown.
+				argv := []string{c.Name}
+				for range i {
+					argv = append(argv, "x")
+				}
+				argv = append(argv, v, "kx-no-such-file")
+				out := core.Exec(context.Background(), reg, argv, core.Env{})
+				if strings.Contains(out.Stderr, "unknown action") || strings.Contains(out.Stderr, "unsupported") {
+					t.Errorf("kx %s: value %q refused: %s", c.Name, v, out.Stderr)
+				}
+			}
+			// The other way: every action the command lists when it refuses
+			// one must be in Values, or the enum would hide it.
+			if len(a.Values) > 0 && a.Name == "action" {
+				out := core.Exec(context.Background(), reg, []string{c.Name, "kx-bogus", "x"}, core.Env{})
+				_, hint, _ := strings.Cut(out.Stderr, "next: actions: ")
+				hint, _, _ = strings.Cut(hint, "\n")
+				if got, want := hint, strings.Join(a.Values, ", "); got != want {
+					t.Errorf("kx %s: refusal lists %q, Values are %q", c.Name, got, want)
+				}
+			}
+		}
+		for _, f := range c.Flags {
+			for _, v := range f.Values {
+				if !strings.Contains(f.Usage, v) {
+					t.Errorf("%s --%s: usage %q does not name %q", c.Name, f.Name, f.Usage, v)
+				}
+			}
+		}
+	}
+}
+
+var durations = regexp.MustCompile(`\b\d+(\.\d+)?(ns|µs|ms|s)\b`)
+
+// The same request through CLI and MCP must give the same text and the same
+// error status, for every command. A new command fails here until it has a
+// case.
+func TestSameOutputAsCLI(t *testing.T) {
+	dir := testutil.Sample(t)
+	for _, f := range []string{"data/package.json", "data/ci.yml", "data/sales.csv", "img/plain.png", "audio/tone.wav", "svg/badge.svg"} {
+		b, err := os.ReadFile(filepath.Join(testutil.RepoRoot(), "testdata", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(f)), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"name":"kx","n":3}`)
+	}))
+	t.Cleanup(srv.Close)
 	cs := connect(t)
 	ctx := context.Background()
 	cases := []struct {
@@ -88,17 +198,46 @@ func TestSameOutputAsCLI(t *testing.T) {
 		cli  []string
 	}{
 		{"read", map[string]any{"file": []any{"main.go"}, "lines": "1:4"}, []string{"read", "main.go", "--lines", "1:4"}},
+		{"read", map[string]any{"file": []any{"main.go"}, "lines": "1:2", "json": true}, []string{"read", "main.go", "--lines", "1:2", "--json"}},
+		{"read", map[string]any{"file": []any{"nope.go"}}, []string{"read", "nope.go"}},
 		{"search", map[string]any{"pattern": "TODO", "glob": []any{"*.go"}}, []string{"search", "TODO", "-g", "*.go"}},
+		{"search", map[string]any{"pattern": "zzzz"}, []string{"search", "zzzz"}},
 		{"tree", map[string]any{"depth": 1}, []string{"tree", "--depth", "1"}},
+		{"edit", map[string]any{"file": "main.go", "old": "package main", "new": "package app", "dry_run": true}, []string{"edit", "main.go", "--old", "package main", "--new", "package app", "--dry-run"}},
+		{"symbols", map[string]any{"path": []any{"main.go"}}, []string{"symbols", "main.go"}},
+		{"json", map[string]any{"file": "package.json", "query": ".name"}, []string{"json", "package.json", ".name"}},
+		{"yaml", map[string]any{"file": "ci.yml"}, []string{"yaml", "ci.yml"}},
+		{"csv", map[string]any{"file": "sales.csv", "query": "length"}, []string{"csv", "sales.csv", "length"}},
+		{"http", map[string]any{"method": "get", "url": srv.URL, "jq": ".name"}, []string{"http", "get", srv.URL, "--jq", ".name"}},
+		{"img", map[string]any{"action": "info", "path": []any{"plain.png"}}, []string{"img", "info", "plain.png"}},
+		{"img", map[string]any{"action": "bogus", "path": []any{"plain.png"}}, []string{"img", "bogus", "plain.png"}},
+		{"audio", map[string]any{"action": "info", "path": []any{"tone.wav"}}, []string{"audio", "info", "tone.wav"}},
+		// Without ffprobe both give the same "tool missing" error.
+		{"video", map[string]any{"action": "probe", "path": []any{"tone.wav"}}, []string{"video", "probe", "tone.wav"}},
+		{"svg", map[string]any{"action": "render", "path": []any{"nope.svg"}}, []string{"svg", "render", "nope.svg"}},
+		{"run", map[string]any{"cmd": []any{"kx-no-such-program"}}, []string{"run", "kx-no-such-program"}},
+		{"doctor", map[string]any{"tool": []any{"ffmpeg"}}, []string{"doctor", "ffmpeg"}},
+		{"eval", map[string]any{"code": "fmt.Println(40 + 2)"}, []string{"eval", "fmt.Println(40 + 2)"}},
 	}
+	covered := map[string]bool{"mcp": true}
 	for _, c := range cases {
+		covered[c.tool] = true
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: c.tool, Arguments: c.args})
 		if err != nil {
 			t.Fatal(err)
 		}
 		want := core.Exec(ctx, app.Registry(), c.cli, core.Env{})
-		if got := text(res); got != want.Stdout {
-			t.Errorf("%s: MCP output differs from CLI\n--- cli\n%s--- mcp\n%s", c.tool, want.Stdout, got)
+		// Durations (http prints its own) differ between the two runs.
+		if got, w := durations.ReplaceAllString(text(res), "D"), durations.ReplaceAllString(want.Stdout+want.Stderr, "D"); got != w {
+			t.Errorf("kx %s: MCP output differs from CLI\n--- cli\n%s%s--- mcp\n%s", strings.Join(c.cli, " "), want.Stdout, want.Stderr, got)
+		}
+		if res.IsError != (want.Code > core.ExitNoMatch) {
+			t.Errorf("kx %s: MCP error %v, CLI exit %d", strings.Join(c.cli, " "), res.IsError, want.Code)
+		}
+	}
+	for _, n := range app.Registry().Names() {
+		if !covered[n] {
+			t.Errorf("command %s has no CLI/MCP parity case", n)
 		}
 	}
 }

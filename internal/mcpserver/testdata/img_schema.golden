@@ -1,0 +1,75 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "description": "info, resize, crop or convert",
+      "enum": [
+        "info",
+        "resize",
+        "crop",
+        "convert"
+      ],
+      "type": "string"
+    },
+    "force": {
+      "description": "allow --out to be the input file",
+      "type": "boolean"
+    },
+    "height": {
+      "description": "resize: height",
+      "type": "integer"
+    },
+    "json": {
+      "description": "JSON output",
+      "type": "boolean"
+    },
+    "limit": {
+      "description": "max lines or items shown (default 200)",
+      "type": "integer"
+    },
+    "lossless": {
+      "description": "WebP: lossless (animated WebP always is)",
+      "type": "boolean"
+    },
+    "max": {
+      "description": "resize: fit within NxN, never enlarge",
+      "type": "integer"
+    },
+    "offset": {
+      "description": "skip the first N lines or items",
+      "type": "integer"
+    },
+    "out": {
+      "description": "output file; its extension picks the format",
+      "type": "string"
+    },
+    "path": {
+      "description": "image file (info: files or directories)",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "quality": {
+      "description": "JPEG and lossy WebP quality 1-100 (default 85, WebP 80)",
+      "type": "integer"
+    },
+    "rect": {
+      "description": "crop: x,y,width,height in displayed pixels",
+      "type": "string"
+    },
+    "scale": {
+      "description": "resize: factor, e.g. 0.5",
+      "type": "string"
+    },
+    "width": {
+      "description": "resize: width (with --height: fit inside the box)",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "action",
+    "path"
+  ],
+  "type": "object"
+}

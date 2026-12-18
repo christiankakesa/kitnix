@@ -31,7 +31,7 @@ func Command() *core.Command {
 		Name:    "svg",
 		Summary: "render SVG to PNG, JPEG or WebP (pure Go; says what it could not draw)",
 		Args: []core.Arg{
-			{Name: "action", Usage: "render", Required: true},
+			{Name: "action", Usage: "render", Required: true, Values: []string{"render"}},
 			{Name: "path", Usage: "SVG file(s); without -o each goes to <name>.png", Required: true, Variadic: true},
 		},
 		Flags: []core.Flag{

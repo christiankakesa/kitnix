@@ -36,7 +36,7 @@ func Command() *core.Command {
 		Name:    "http",
 		Summary: "fetch a URL (get or head) with a size limit; HTML as text, JSON via jq",
 		Args: []core.Arg{
-			{Name: "method", Usage: "get or head", Required: true},
+			{Name: "method", Usage: "get or head", Required: true, Values: []string{"get", "head"}},
 			{Name: "url", Usage: "http or https URL", Required: true},
 		},
 		Flags: []core.Flag{
@@ -49,7 +49,7 @@ func Command() *core.Command {
 			{Name: "max-size", Kind: core.String, Default: "10MB", Usage: "largest body accepted (e.g. 500KB, 50MB)"},
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "30s", Usage: "whole request time limit"},
 		},
-		Examples: []string{"kx http get https://go.dev/dl/?mode=json --jq '.[0].version' -r", "kx http get https://example.com", "kx http get https://example.com/logo.png -o logo.png"},
+		Examples: []string{"kx http get 'https://go.dev/dl/?mode=json' --jq '.[0].version' -r", "kx http get https://example.com", "kx http get https://example.com/logo.png -o logo.png"},
 		Run:      run,
 	}
 }
