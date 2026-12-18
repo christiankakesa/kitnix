@@ -4,9 +4,6 @@ This project uses **kx**, a single-binary toolkit for AI coding agents. Its outp
 is bounded, numbered and stable, so it costs fewer tokens and fewer round trips
 than ad hoc scripts.
 
-Setup (once): install kx and register `kx mcp` with your agent as shown in
-https://github.com/christiankakesa/kx/blob/main/docs/agents/README.md, or call `kx` through the shell tool.
-
 ## Rules
 
 1. **Use kx for reading, searching, listing, editing files, running programs,
@@ -20,6 +17,12 @@ https://github.com/christiankakesa/kx/blob/main/docs/agents/README.md, or call `
 4. Read the last line of every output: `… truncated: … next: <command>` gives
    the exact call for the next page. Do not guess offsets.
 5. Check the exit code (table below) instead of parsing error text.
+6. `kx edit` is for source text. Do not use it on files that a tool writes
+   and owns, such as Unity scenes, prefabs and assets, lockfiles, generated
+   code or notebooks: change those through their tool. Reading and searching
+   them with kx is fine.
+7. If `kx` is not installed, say so once and use your usual tools; do not
+   install it yourself.
 
 ## Commands
 
@@ -60,6 +63,10 @@ the first output line), 6 on timeout. When output is cut, the full log path is
 in the `next:` hint: read it with `kx read`.
 
 ## Exit codes
+
+These are kx's own codes, not those of the programs it runs. Under `kx run`,
+a failed program gives `7`, and its own exit code is on the first output
+line.
 
 `0` ok · `1` no match · `2` usage error · `3` not found · `4` precondition
 failed · `5` external tool missing · `6` timeout · `7` program, script or query failed, or HTTP status >= 400 ·

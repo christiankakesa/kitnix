@@ -218,7 +218,12 @@ The three files in this folder say the same thing in each tool's own file:
 | [`GEMINI.md`](GEMINI.md) | Gemini CLI (Qwen Code: copy it as `QWEN.md`) |
 
 Copy the file to your project's root. If the project already has one,
-append the text instead. The files ask the agent to use kx for system tasks,
+append the text instead, for example as a "Tools: kx" section at the end.
+The files hold only rules for the agent: setup stays on this page, so it
+does not cost tokens in every session. Adapt them to your project. For
+example, name the files that only their tool may change (the files already
+exclude Unity scenes, prefabs and assets, lockfiles and generated code from
+`kx edit`), and keep kx's exit codes apart from those of your build tools. The files ask the agent to use kx for system tasks,
 and to stop writing throwaway Python, Ruby or Node scripts for them.
 
 ## 4. Check that it works
