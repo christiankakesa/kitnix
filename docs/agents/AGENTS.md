@@ -4,6 +4,9 @@ This project uses **kx**, a single-binary toolkit for AI coding agents. Its outp
 is bounded, numbered and stable, so it costs fewer tokens and fewer round trips
 than ad hoc scripts.
 
+Setup (once): install kx and register `kx mcp` with your agent as shown in
+https://github.com/christiankakesa/kx/blob/main/docs/agents/README.md, or call `kx` through the shell tool.
+
 ## Rules
 
 1. **Use kx for reading, searching, listing, editing files, running programs,

@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Installs kx from a GitHub release on Windows (PowerShell 5.1 or 7+):
+#
+#   irm https://github.com/christiankakesa/kx/releases/latest/download/install.ps1 | iex
+#
+# It downloads the zip for this CPU, checks it against the release's
+# SHA256SUMS, puts kx.exe in %LOCALAPPDATA%\Programs\kx and adds that folder
+# to your user PATH. It never asks for administrator rights.
+#
+# Options, as environment variables set before running it:
+#   KX_VERSION      release tag to install (default: the latest)
+#   KX_INSTALL_DIR  where to put kx.exe (default: %LOCALAPPDATA%\Programs\kx)
+#   KX_NO_PATH      set to 1 to leave your user PATH alone
+#   KX_BASE_URL     download from here instead of GitHub (tests)
+
+& {
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'  # the progress bar makes downloads slow in 5.1
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+    $repo = 'christiankakesa/kx'
+    $version = $env:KX_VERSION
+    $dir = if ($env:KX_INSTALL_DIR) { $env:KX_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\kx' }
+    $base = $env:KX_BASE_URL
+
+    function Fail($msg) { throw "kx install: $msg" }
+
+    # The OS's CPU, not this process's: x64 PowerShell on an Arm PC still gets arm64.
+    $cpu = $null
+    try { $cpu = [string][System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture } catch { }
+    if (-not $cpu) { $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE } }
+    $arch = switch -Regex ($cpu) {
+        '^(X64|AMD64)$' { 'amd64' }
+        '^(Arm64|ARM64)$' { 'arm64' }
+        default { Fail "no kx build for $cpu; build from source: go install github.com/$repo/cmd/kx@latest" }
+    }
+
+    if (-not $version) {
+        if ($base) { Fail 'KX_BASE_URL needs KX_VERSION' }
+        $version = (Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/$repo/releases/latest").tag_name
+        if ($version -notmatch '^v[0-9]') { Fail "could not find the latest release at https://github.com/$repo/releases" }
+    }
+    if (-not $base) { $base = "https://github.com/$repo/releases/download/$version" }
+
+    $name = "kx-$version-windows-$arch"
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("kx-install-" + [Guid]::NewGuid())
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    try {
+        Write-Host "kx install: downloading $name.zip"
+        Invoke-WebRequest -UseBasicParsing "$base/$name.zip" -OutFile (Join-Path $tmp "$name.zip")
+        Invoke-WebRequest -UseBasicParsing "$base/SHA256SUMS" -OutFile (Join-Path $tmp 'SHA256SUMS')
+
+        $want = $null
+        foreach ($line in Get-Content (Join-Path $tmp 'SHA256SUMS')) {
+            $f = $line -split '\s+'
+            if ($f.Count -ge 2 -and $f[1] -eq "$name.zip") { $want = $f[0].ToLower() }
+        }
+        if (-not $want) { Fail "$name.zip is not listed in SHA256SUMS" }
+        $got = (Get-FileHash -Algorithm SHA256 (Join-Path $tmp "$name.zip")).Hash.ToLower()
+        if ($got -ne $want) { Fail "checksum mismatch for ${name}.zip: got $got, want $want" }
+
+        Expand-Archive -Path (Join-Path $tmp "$name.zip") -DestinationPath $tmp
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $exe = Join-Path $dir 'kx.exe'
+        # A running kx.exe cannot be overwritten, but it can be renamed away.
+        if (Test-Path $exe) {
+            $old = Join-Path $dir 'kx.exe.old'
+            Remove-Item -Force $old -ErrorAction SilentlyContinue
+            Move-Item -Force $exe $old
+        }
+        Copy-Item (Join-Path $tmp "$name\kx.exe") $exe
+        Remove-Item -Force (Join-Path $dir 'kx.exe.old') -ErrorAction SilentlyContinue
+    } finally {
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+
+    $installed = ((& $exe help | Select-Object -First 1) -split ':')[0]
+    if (-not $installed) { Fail "$exe was installed but does not run" }
+    Write-Host "kx install: installed $installed at $exe"
+
+    # Read and write the raw registry value, so entries such as
+    # %USERPROFILE%\bin stay unexpanded.
+    $key = Get-Item 'HKCU:\Environment'
+    $userPath = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+    $parts = @($userPath -split ';' | Where-Object { $_ })
+    if ($env:KX_NO_PATH -ne '1' -and $parts -notcontains $dir) {
+        Set-ItemProperty 'HKCU:\Environment' -Name Path -Type ExpandString -Value (($parts + $dir) -join ';')
+        # Setting and clearing a variable tells running programs that the
+        # environment changed (the registry write alone does not).
+        [Environment]::SetEnvironmentVariable('KX_INSTALL_REFRESH', '1', 'User')
+        [Environment]::SetEnvironmentVariable('KX_INSTALL_REFRESH', $null, 'User')
+        Write-Host "kx install: added $dir to your user PATH; open a new terminal (and restart your editor) to use it"
+    }
+    if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$env:Path;$dir" }
+    Write-Host "kx install: connect it to your coding agent: https://github.com/$repo/blob/main/docs/agents/README.md"
+}

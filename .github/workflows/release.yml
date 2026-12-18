@@ -1,0 +1,185 @@
+# SPDX-License-Identifier: Apache-2.0
+name: release
+
+# Pushing a version tag publishes a GitHub Release:
+#
+#   git tag -a v1.0.0 -m "<what changed, one line per change>" && git push origin v1.0.0
+#
+# The tag must be annotated, on main and look like vX.Y.Z (vX.Y.Z-rc.1 and
+# the like are published as pre-releases). The release holds the 6 archives,
+# SHA256SUMS, install.sh and install.ps1. Its notes are the tag's message,
+# then how to install and verify. Every archive gets a signed build
+# provenance attestation (`gh attestation verify`).
+#
+# After a failed run, re-run its failed jobs, or use "Run workflow" and
+# pick the tag (not a branch) under "Use workflow from". A draft left by a
+# failed run is replaced; a published release is never changed: delete it
+# by hand first if it really must be redone.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # The full CI: tests on Linux, macOS and Windows, lint, build, installers.
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write       # create the release
+      id-token: write       # sign the attestation (Sigstore)
+      attestations: write   # store the attestation
+      artifact-metadata: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      CGO_ENABLED: "0"
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: check the tag
+        id: tag
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::error::run this workflow from a tag (Use workflow from: Tags), not a branch"; exit 1
+          fi
+          # checkout can leave a lightweight copy of the tag; fetch the real one.
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          if ! printf '%s\n' "$TAG" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::$TAG is not a version tag (vX.Y.Z or vX.Y.Z-rc.N)"; exit 1
+          fi
+          if [ "$(git cat-file -t "refs/tags/$TAG")" != tag ]; then
+            echo "::error::$TAG is a lightweight tag; use git tag -a, its message becomes the release notes"; exit 1
+          fi
+          if ! git merge-base --is-ancestor "$TAG^{commit}" origin/main; then
+            echo "::error::$TAG is not on main"; exit 1
+          fi
+          case $TAG in *-*) echo prerelease=true ;; *) echo prerelease=false ;; esac >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: build the archives
+        run: make dist VERSION="$TAG"
+      - name: the binary reports the tag
+        run: |
+          first=$(dist/kx-linux-amd64 help | head -n 1)
+          case $first in "kx $TAG:"*) echo "$first" ;; *) echo "::error::kx says '$first'"; exit 1 ;; esac
+      - uses: actions/attest@v4
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - name: release notes
+        run: |
+          repo=$GITHUB_REPOSITORY
+          {
+            git tag -l --format='%(contents:subject)%0a%0a%(contents:body)' "$TAG" | sed '/^-----BEGIN/,$d'
+            cat <<EOF
+
+          ## Install
+
+          Linux and macOS (puts \`kx\` in \`~/.local/bin\`):
+
+          \`\`\`sh
+          curl -fsSL https://github.com/$repo/releases/download/$TAG/install.sh | sh -s -- --version $TAG
+          \`\`\`
+
+          Windows (PowerShell; puts \`kx.exe\` in \`%LOCALAPPDATA%\\Programs\\kx\` and adds it to your PATH):
+
+          \`\`\`powershell
+          \$env:KX_VERSION = '$TAG'; irm https://github.com/$repo/releases/download/$TAG/install.ps1 | iex
+          \`\`\`
+
+          With Go 1.27 or newer: \`CGO_ENABLED=0 go install github.com/$repo/cmd/kx@$TAG\`
+
+          Or download an archive below: one static binary, no dependencies.
+
+          Then connect kx to your coding agent (Claude Code, Codex, Gemini CLI, OpenCode, Kimi, ZCode, Cursor and more): [docs/agents](https://github.com/$repo/blob/$TAG/docs/agents/README.md).
+
+          ## Verify
+
+          \`\`\`sh
+          sha256sum -c SHA256SUMS --ignore-missing         # shasum -a 256 -c on macOS
+          gh attestation verify kx-$TAG-linux-amd64.tar.gz -R $repo
+          \`\`\`
+          EOF
+          } | sed 's/^          //' | cat -s > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+      - name: publish
+        run: |
+          if state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$state" = true ]; then
+              echo "deleting the draft left by an earlier run"
+              gh release delete "$TAG" --yes
+            else
+              echo "::error::release $TAG is already published; delete it by hand to redo it"; exit 1
+            fi
+          fi
+          cp install.sh install.ps1 dist/
+          flags=
+          [ "${{ steps.tag.outputs.prerelease }}" = true ] && flags=--prerelease
+          # A draft first: nobody sees a release with missing files.
+          gh release create "$TAG" --draft --verify-tag $flags --title "kx $TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            dist/*.tar.gz dist/*.zip dist/SHA256SUMS dist/install.sh dist/install.ps1
+          gh release edit "$TAG" --draft=false
+
+  # The published release, installed the way the notes say, on each OS.
+  verify:
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ needs.publish.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - if: runner.os != 'Windows'
+        name: install.sh
+        run: |
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/install.sh" | sh -s -- --version "$TAG"
+          first=$("$HOME/.local/bin/kx" help | head -n 1)
+          case $first in "kx $TAG:"*) echo "$first" ;; *) echo "::error::kx says '$first'"; exit 1 ;; esac
+      - if: runner.os != 'Windows' && needs.publish.outputs.prerelease == 'false'
+        name: install.sh, latest release
+        run: |
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh" | sh
+          "$HOME/.local/bin/kx" help | head -n 1 | grep -F "kx $TAG:"
+      - if: runner.os == 'Windows'
+        name: install.ps1
+        shell: pwsh
+        run: |
+          $env:KX_VERSION = $env:TAG
+          irm "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/install.ps1" | iex
+          $first = & "$env:LOCALAPPDATA\Programs\kx\kx.exe" help | Select-Object -First 1
+          if (-not $first.StartsWith("kx $($env:TAG):")) { throw "kx says '$first'" }
+          $first
+      - if: runner.os == 'Windows' && needs.publish.outputs.prerelease == 'false'
+        name: install.ps1, latest release
+        shell: pwsh
+        run: |
+          Remove-Item Env:KX_VERSION -ErrorAction SilentlyContinue
+          irm "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/install.ps1" | iex
+          $first = & "$env:LOCALAPPDATA\Programs\kx\kx.exe" help | Select-Object -First 1
+          if (-not $first.StartsWith("kx $($env:TAG):")) { throw "kx says '$first'" }
+      - if: runner.os == 'Linux'
+        name: attestation
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "kx-$TAG-linux-amd64.tar.gz" -p SHA256SUMS
+          sha256sum -c SHA256SUMS --ignore-missing
+          gh attestation verify "kx-$TAG-linux-amd64.tar.gz" -R "$GITHUB_REPOSITORY"

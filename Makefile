@@ -200,6 +200,10 @@ dist: ## Build the 6 targets into dist/, then release archives and SHA256SUMS
 	@# SHA256SUMS lists only this run's archives, whatever else is in dist/.
 	SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) go run ./ci/release -version $(VERSION) dist
 
+.PHONY: install-test
+install-test: ## Run install.sh against dist/ (make dist first), served on localhost
+	./ci/install-test.sh dist
+
 .PHONY: clean
 clean: ## DESTRUCTIVE (local only): delete ./kx and dist/
 	rm -f $(BINARY) $(BINARY).exe

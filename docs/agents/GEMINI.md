@@ -4,7 +4,7 @@ These rules apply to Gemini CLI in this project.
 
 Setup (once), in `.gemini/settings.json`:
 `{"mcpServers": {"kx": {"command": "kx", "args": ["mcp"]}}}`, or call `kx`
-through the shell tool.
+through the shell tool. Installing kx: https://github.com/christiankakesa/kx/blob/main/docs/agents/README.md
 
 This project uses **kx**, a single-binary toolkit for AI coding agents. Its output
 is bounded, numbered and stable, so it costs fewer tokens and fewer round trips

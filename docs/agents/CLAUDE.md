@@ -5,6 +5,7 @@ These rules apply to Claude Code in this project. Prefer kx over raw shell comma
 tools remain fine for a single known file.
 
 Setup (once): `claude mcp add kx -- kx mcp`, or call `kx` through Bash.
+Installing kx: https://github.com/christiankakesa/kx/blob/main/docs/agents/README.md
 
 This project uses **kx**, a single-binary toolkit for AI coding agents. Its output
 is bounded, numbered and stable, so it costs fewer tokens and fewer round trips

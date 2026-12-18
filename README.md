@@ -17,6 +17,30 @@ Status: pre-1.0. Core, code, data, image, video, audio and SVG commands.
 
 ## Install
 
+Linux and macOS (into `~/.local/bin`):
+
+```sh
+curl -fsSL https://github.com/christiankakesa/kx/releases/latest/download/install.sh | sh
+```
+
+Windows, in PowerShell (into `%LOCALAPPDATA%\Programs\kx`, added to your PATH):
+
+```powershell
+irm https://github.com/christiankakesa/kx/releases/latest/download/install.ps1 | iex
+```
+
+The scripts check the download against the release's `SHA256SUMS` and need
+no root or administrator rights. You can also download an archive from the
+[releases page](https://github.com/christiankakesa/kx/releases): one static
+binary for Linux, macOS or Windows, on amd64 or arm64. Each archive has a
+signed build provenance attestation:
+`gh attestation verify kx-<version>-<os>-<arch>.tar.gz -R christiankakesa/kx`.
+
+**Then connect kx to your coding agent**: Claude Code, Codex, Gemini CLI,
+OpenCode, Kimi Code, ZCode, Copilot, Cursor and others. See
+[docs/agents](docs/agents/README.md) for the exact command or configuration
+file for each.
+
 With Go 1.27 or newer:
 
 ```sh
@@ -26,7 +50,7 @@ CGO_ENABLED=0 go install github.com/christiankakesa/kx/cmd/kx@latest
 `CGO_ENABLED=0` keeps the binary static, like the release builds. It
 includes every tree-sitter grammar gotreesitter ships (about
 3 MB more, 0.3 ms slower to start); `make build` keeps only the nine that
-`kx symbols` uses. Release archives, when published, come from `make dist`.
+`kx symbols` uses. Release archives come from `make dist`.
 
 From a clone:
 
@@ -40,7 +64,8 @@ make dist           # static binaries for linux, darwin, windows × amd64, arm64
 THIRD_PARTY_NOTICES and this README into `dist/kx-<version>-<os>-<arch>.tar.gz`
 (`.zip` for Windows) and writes `dist/SHA256SUMS` (check with
 `sha256sum -c SHA256SUMS`). The archives are reproducible: the same commit
-gives the same bytes.
+gives the same bytes. `make install-test` then runs `install.sh` against
+them, served on localhost.
 
 Go 1.27 or newer is required to build. Binaries are built with
 `CGO_ENABLED=0`. Linux and Windows binaries have no dynamic dependencies;
@@ -59,6 +84,7 @@ and returns a `Result`. The CLI, the MCP server and `kx eval` only build the
 input and render the result, so the three modes print the same text.
 
 Register the MCP server with Claude Code: `claude mcp add kx -- kx mcp`.
+For other agents, see [docs/agents](docs/agents/README.md).
 
 ## Commands
 
@@ -385,9 +411,11 @@ The output format is a contract, enforced by golden tests
 
 ## For agents
 
-`docs/agents/` holds `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`, ready to copy
-into other projects. They require kx for system tasks and forbid throwaway
-Python, Ruby and Node scripts.
+[docs/agents](docs/agents/README.md) explains how to register kx with each
+coding agent (MCP command or configuration file) and which instruction file
+it reads. That folder also holds `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`,
+ready to copy into other projects. They require kx for system tasks and
+forbid throwaway Python, Ruby and Node scripts.
 
 ## Benchmarks
 
@@ -466,13 +494,24 @@ the pinned tools a rerun gives byte-identical files.
 CI runs on GitHub (Linux, macOS, Windows) and locally in Docker (`ci/`).
 macOS and Windows tests are compiled but not run (no such containers); arm64
 tests run only on an arm64 host, or after enabling QEMU emulation in Docker.
+On GitHub, CI also runs `install.sh` and `install.ps1` (PowerShell 7 and
+5.1) against the archives it just built.
+
+To release, push an annotated tag on main:
+`git tag -a v1.0.0 -m "<what changed>" && git push origin v1.0.0`.
+`.github/workflows/release.yml` runs the full CI, builds the archives,
+attests them, and publishes a GitHub Release whose notes are the tag's
+message followed by install and verify steps. It then installs the published
+release on Linux, macOS and Windows and verifies an attestation. A tag with
+a suffix (`v1.0.0-rc.1`) gives a pre-release.
 
 Layout: `cmd/kx` (entry point), `internal/core` (command contract, parsing,
 rendering, exit codes), `internal/{cli,mcpserver,script}` (the three modes),
 `internal/<command>` (one package per command), `internal/{fsx,gitignore,exttool}`
 (shared helpers), `testdata/` (test trees and fixtures; `testdata/libwebp`
 is generated), `ci/` (the development image, CI script and Go tools:
-notices, release archives, WebP fixtures), `bench/`.
+notices, release archives, WebP fixtures, a file server for the installer
+tests), `install.sh` and `install.ps1`, `bench/`.
 
 See [DEPENDENCIES.md](DEPENDENCIES.md) for every dependency and why it is
 there, [CONTRIBUTING.md](CONTRIBUTING.md) for the rules a change follows,

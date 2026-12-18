@@ -9,6 +9,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # The release workflow runs these same checks before it publishes.
+  workflow_call:
 
 # A newer push to the same branch or pull request cancels the older run.
 concurrency:
@@ -72,3 +74,33 @@ jobs:
         with:
           name: kx-binaries
           path: dist/
+
+  # install.sh and install.ps1 against the archives just built, served on
+  # localhost: right binary, user PATH set (Windows), tampered archive refused.
+  install:
+    name: install (${{ matrix.os }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v8
+        with:
+          name: kx-binaries
+          path: dist
+      - if: runner.os != 'Windows'
+        run: sh ci/install-test.sh dist
+      - if: runner.os == 'Windows'
+        name: install.ps1 (PowerShell 7)
+        shell: pwsh
+        run: ./ci/install-test.ps1 dist
+      - if: runner.os == 'Windows'
+        name: install.ps1 (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./ci/install-test.ps1 dist
