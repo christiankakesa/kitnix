@@ -290,3 +290,48 @@ func TestCallsAndErrors(t *testing.T) {
 		t.Errorf("server did not survive: %q", text(r))
 	}
 }
+
+// kx answers with text only, even for json: true. Clients disagree on what
+// the model sees when a result also has structuredContent (checked
+// December 2026): Claude Code shows only the structured part, dropping the
+// text, with or without an outputSchema
+// (github.com/anthropics/claude-code/issues/117717); Codex shows the text
+// unless the tool has an outputSchema; Gemini CLI ignores the structured
+// part (github.com/google-gemini/gemini-cli/issues/30545). Adding it would
+// turn kx's compact text into JSON in Claude Code. Revisit only when the
+// clients agree.
+func TestTextOnlyResults(t *testing.T) {
+	dir := testutil.Sample(t)
+	t.Chdir(dir)
+	cs := connect(t)
+	calls := []struct {
+		tool string
+		args map[string]any
+	}{
+		{"read", map[string]any{"file": []any{"main.go"}, "lines": "1:2"}},
+		{"read", map[string]any{"file": []any{"main.go"}, "lines": "1:2", "json": true}},
+		{"tree", map[string]any{"json": true}},
+		{"read", map[string]any{"file": []any{"nope.go"}, "json": true}},
+	}
+	for _, c := range calls {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: c.tool, Arguments: c.args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.StructuredContent != nil {
+			t.Errorf("%s %v: result has structuredContent; see the comment above", c.tool, c.args)
+		}
+		if len(res.Content) != 1 || text(res) == "" {
+			t.Errorf("%s %v: want one text block, got %d blocks", c.tool, c.args, len(res.Content))
+		}
+	}
+	tools, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tools.Tools {
+		if tool.OutputSchema != nil {
+			t.Errorf("tool %s declares an outputSchema; see the comment above", tool.Name)
+		}
+	}
+}

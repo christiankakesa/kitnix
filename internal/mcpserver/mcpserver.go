@@ -141,6 +141,10 @@ func handler(c *core.Command) mcp.ToolHandler {
 		}
 		out := core.RunInput(ctx, in, core.Env{Mode: core.ModeMCP})
 		text := out.Stdout + out.Stderr
+		// Text only, never structuredContent: Claude Code gives the model
+		// the structured part instead of the text when both are present,
+		// which would replace kx's compact output with JSON. See
+		// TestTextOnlyResults.
 		res := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 		res.IsError = out.Code > core.ExitNoMatch
 		return res, nil
