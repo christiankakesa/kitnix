@@ -145,11 +145,13 @@ func modelPath(in *core.Input) (string, error) {
 			"pass --model path/to/ggml-base.bin or set KX_WHISPER_MODEL; models: huggingface.co/ggerganov/whisper.cpp (kx does not download them)",
 			"transcribe needs a whisper.cpp model")
 	}
+	// The message names the path as given, so it reads the same on every OS.
+	given := m
 	if from == "--model" {
 		m = in.Path(m)
 	}
 	if st, err := os.Stat(m); err != nil || st.IsDir() {
-		return "", core.Errf(core.ExitNotFound, "check the path", "%s: no model file at %s", from, m)
+		return "", core.Errf(core.ExitNotFound, "check the path", "%s: no model file at %s", from, given)
 	}
 	return m, nil
 }

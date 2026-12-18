@@ -1,5 +1,5 @@
 $ kx audio transcribe tone.wav --model nope.bin
 [stderr]
-error: --model: no model file at $SAMPLE/nope.bin
+error: --model: no model file at nope.bin
 next: check the path
 [exit 3]

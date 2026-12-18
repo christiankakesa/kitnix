@@ -79,8 +79,9 @@ while [ $# -gt 0 ]; do
   shift
 done
 # bytes 22-27 of the WAV header: channels (1) and sample rate (16000)
-hdr=$(od -A n -t u2 -j 22 -N 4 "$wav" | tr -s ' ')
-[ "$hdr" = " 1 16000" ] || { echo "bad wav header:$hdr" >&2; exit 3; }
+# (word-split, as od pads its columns differently on Linux and macOS)
+set -- $(od -A n -t u2 -j 22 -N 4 "$wav")
+[ "$1 $2" = "1 16000" ] || { echo "bad wav header: $*" >&2; exit 3; }
 size=$(wc -c < "$wav")
 cat > "$out.json" <<JSON
 {"result": {"language": "$lang"},
