@@ -82,7 +82,7 @@ done
 # (word-split, as od pads its columns differently on Linux and macOS)
 set -- $(od -A n -t u2 -j 22 -N 4 "$wav")
 [ "$1 $2" = "1 16000" ] || { echo "bad wav header: $*" >&2; exit 3; }
-size=$(wc -c < "$wav")
+size=$(($(wc -c < "$wav")))  # arithmetic drops the padding BSD wc adds
 cat > "$out.json" <<JSON
 {"result": {"language": "$lang"},
  "transcription": [
