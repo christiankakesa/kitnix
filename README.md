@@ -92,7 +92,10 @@ and returns a `Result`. The CLI, the MCP server and `kx eval` only build the
 input and render the result, so the three modes print the same text.
 
 Register the MCP server with Claude Code: `claude mcp add kx -- kx mcp`.
-For other agents, see [docs/agents](docs/agents/README.md).
+For other agents, see [docs/agents](docs/agents/README.md). For small or
+local models, `kx mcp --tools core` serves only read, search, tree, edit and
+run (about 5 KB of tool descriptions instead of 20 KB); add others with
+commas (`--tools core,json`).
 
 ## Commands
 

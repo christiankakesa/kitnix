@@ -335,3 +335,79 @@ func TestTextOnlyResults(t *testing.T) {
 		}
 	}
 }
+
+func TestToolSet(t *testing.T) {
+	reg := app.Registry()
+	cases := []struct {
+		specs []string
+		want  string // sorted names, "" for all tools (nil set)
+	}{
+		{nil, ""},
+		{[]string{"core"}, "edit read run search tree"},
+		{[]string{"core,json", "symbols"}, "edit json read run search symbols tree"},
+		{[]string{" read , search "}, "read search"},
+	}
+	for _, c := range cases {
+		set, err := mcpserver.ToolSet(reg, c.specs)
+		if err != nil {
+			t.Fatalf("%v: %v", c.specs, err)
+		}
+		var got []string
+		for n := range set {
+			got = append(got, n)
+		}
+		sort.Strings(got)
+		if strings.Join(got, " ") != c.want || (c.want == "") != (set == nil) {
+			t.Errorf("%v: got %v (nil %v), want %q", c.specs, got, set == nil, c.want)
+		}
+	}
+	for _, bad := range [][]string{{"nope"}, {"core,mcp"}, {","}} {
+		_, err := mcpserver.ToolSet(reg, bad)
+		if e := core.AsError(err); err == nil || e.Code != core.ExitUsage {
+			t.Errorf("%v: want a usage error, got %v", bad, err)
+		}
+	}
+}
+
+// --tools core serves only the core tools, says so in the instructions, and
+// stays small: it exists for models with a small context window.
+func TestCoreToolsServed(t *testing.T) {
+	ctx := context.Background()
+	reg := app.Registry()
+	set, err := mcpserver.ToolSet(reg, []string{"core"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, ct := mcp.NewInMemoryTransports()
+	ss, err := mcpserver.ServerWith(reg, set).Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ss.Close() })
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	res, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	size := 0
+	for _, tool := range res.Tools {
+		names = append(names, tool.Name)
+		b, _ := json.Marshal(tool)
+		size += len(b)
+	}
+	sort.Strings(names)
+	if got := strings.Join(names, " "); got != "edit read run search tree" {
+		t.Errorf("tools = %s", got)
+	}
+	if size > 6000 {
+		t.Errorf("core tools take %d bytes of descriptions, want at most 6000", size)
+	}
+	if ins := cs.InitializeResult().Instructions; !strings.Contains(ins, "only read, search, tree, edit, run") {
+		t.Errorf("instructions do not name the served tools: %s", ins)
+	}
+}

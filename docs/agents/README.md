@@ -181,7 +181,17 @@ command is not part of Kimi Code.
 
 ### ZCode (Z.ai)
 
-In the app, open Settings → MCP. To add it by hand, put this in
+In the app, open Settings → MCP and add a server: Name `kx`, Type "stdio
+(local command)", Command `kx`, Arguments `mcp` (or `mcp --tools core` for a
+small model), Scope "User" for all projects. Two fields matter:
+
+- **Command:** a desktop app may not see a PATH updated after it started,
+  or may find an older kx first. The full path is safer, for example
+  `C:\Users\you\AppData\Local\Programs\kx\kx.exe` on Windows.
+- **Timeout MS:** 30000 (30 seconds) by default, per tool call. Raise it,
+  for example to 600000, if you run tests or long conversions through kx.
+
+To add it by hand instead, put this in
 `.zcode/config.json` in the project (`~/.zcode/cli/config.json` for all
 projects). ZCode nests the servers under `mcp.servers`, and needs `type`:
 
@@ -224,6 +234,23 @@ Docs: [zai-org/ZCode](https://github.com/zai-org/ZCode) (`apps/zcode-cli/docs/us
 wrapper that `npx` servers need. Use `"command": "kx"`, or the full path
 such as `C:\\Users\\you\\AppData\\Local\\Programs\\kx\\kx.exe` (with doubled
 backslashes in JSON).
+
+**Small or local models** (for example through Ollama). All 16 kx tools
+take about 20 KB of tool descriptions, 5,000 to 6,000 tokens, before the
+agent's own prompt. Two settings help:
+
+- Serve only the core tools (`read`, `search`, `tree`, `edit`, `run`, about
+  5 KB): use `"args": ["mcp", "--tools", "core"]`, or add what the project
+  needs, as in `"args": ["mcp", "--tools", "core,json,symbols"]`. The other
+  commands still work through the shell.
+- Give the model a larger context window. Ollama's default is small: set
+  `OLLAMA_CONTEXT_LENGTH=32768` (or more) for the Ollama server, or
+  `PARAMETER num_ctx 32768` in a Modelfile. Otherwise the start of the prompt,
+  with the tool descriptions, can be dropped without a word.
+
+Some agents also limit how long a tool call may run (ZCode: Timeout MS,
+30 seconds by default). Raise it, for example to 10 minutes, if you run
+tests or convert videos through kx.
 
 ## 3. Add the instruction file
 

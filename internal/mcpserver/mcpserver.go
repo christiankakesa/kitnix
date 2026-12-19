@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -15,15 +16,27 @@ import (
 	"github.com/christiankakesa/kx/internal/core"
 )
 
+// CoreTools are the tools an agent uses all the time. `--tools core` serves
+// only these: about a quarter of the size of all tool descriptions, for
+// models with a small context window.
+var CoreTools = []string{"read", "search", "tree", "edit", "run"}
+
 // Command returns `kx mcp`.
 func Command(reg *core.Registry) *core.Command {
 	return &core.Command{
 		Name:     "mcp",
 		Summary:  "serve every command as an MCP tool over stdio",
-		Examples: []string{"claude mcp add kx -- kx mcp"},
+		Examples: []string{"claude mcp add kx -- kx mcp", "kx mcp --tools core,json   (small models: fewer tools, less context)"},
+		Flags: []core.Flag{
+			{Name: "tools", Kind: core.Strings, Usage: "serve only these tools, comma-separated or repeated; core = " + strings.Join(CoreTools, ", ") + "; default all"},
+		},
 		NoPaging: true,
-		Run: func(ctx context.Context, _ *core.Input) (*core.Result, error) {
-			if err := Server(reg).Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
+		Run: func(ctx context.Context, in *core.Input) (*core.Result, error) {
+			set, err := ToolSet(reg, in.Strings("tools"))
+			if err != nil {
+				return nil, err
+			}
+			if err := ServerWith(reg, set).Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
 				return nil, core.Errf(core.ExitInternal, "check that the client speaks MCP over stdio", "mcp server stopped: %v", err)
 			}
 			return &core.Result{}, nil
@@ -31,17 +44,67 @@ func Command(reg *core.Registry) *core.Command {
 	}
 }
 
-// Server builds the MCP server with one tool per command (except mcp itself).
-func Server(reg *core.Registry) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "kx", Version: core.Version}, &mcp.ServerOptions{
-		Instructions: "kx tools replace ad hoc scripts: read, search and edit files, outline code, " +
-			"query JSON/YAML/CSV, fetch URLs, run programs, and handle images, audio, video and SVG. " +
-			"eval runs Go code that calls the same tools. Parameters are the CLI flags, with _ for -. " +
-			"Output is bounded (200 lines by default); a cut output ends with the call for the next page, " +
-			"and an error ends with what to do next.",
-	})
+// ToolSet turns --tools values into the set of tools to serve: names,
+// comma-separated or repeated, and "core" for CoreTools. No values means
+// every tool (nil). An unknown name is a usage error that lists the valid ones.
+func ToolSet(reg *core.Registry, specs []string) (map[string]bool, error) {
+	if len(specs) == 0 {
+		return nil, nil
+	}
+	var valid []string
 	for _, c := range reg.Commands() {
-		if c.Name == "mcp" {
+		if c.Name != "mcp" {
+			valid = append(valid, c.Name)
+		}
+	}
+	set := map[string]bool{}
+	for _, spec := range specs {
+		for _, name := range strings.Split(spec, ",") {
+			name = strings.TrimSpace(name)
+			switch {
+			case name == "":
+			case name == "core":
+				for _, n := range CoreTools {
+					set[n] = true
+				}
+			case name != "mcp" && reg.Get(name) != nil:
+				set[name] = true
+			default:
+				return nil, core.UsageErr("kx mcp --tools core, or names from: "+strings.Join(valid, ", "),
+					"--tools: no tool named %q", name)
+			}
+		}
+	}
+	if len(set) == 0 {
+		return nil, core.UsageErr("kx mcp --tools core", "--tools lists no tool")
+	}
+	return set, nil
+}
+
+// Server builds the MCP server with one tool per command (except mcp itself).
+func Server(reg *core.Registry) *mcp.Server { return ServerWith(reg, nil) }
+
+// ServerWith builds the MCP server with the tools in set, or every tool when
+// set is nil.
+func ServerWith(reg *core.Registry, set map[string]bool) *mcp.Server {
+	instructions := "kx tools replace ad hoc scripts: read, search and edit files, outline code, " +
+		"query JSON/YAML/CSV, fetch URLs, run programs, and handle images, audio, video and SVG. " +
+		"eval runs Go code that calls the same tools. Parameters are the CLI flags, with _ for -. " +
+		"Output is bounded (200 lines by default); a cut output ends with the call for the next page, " +
+		"and an error ends with what to do next."
+	if set != nil {
+		var served []string
+		for _, c := range reg.Commands() {
+			if set[c.Name] {
+				served = append(served, c.Name)
+			}
+		}
+		instructions += fmt.Sprintf(" This server has only %s; the other kx commands run from the shell (kx help).",
+			strings.Join(served, ", "))
+	}
+	s := mcp.NewServer(&mcp.Implementation{Name: "kx", Version: core.Version}, &mcp.ServerOptions{Instructions: instructions})
+	for _, c := range reg.Commands() {
+		if c.Name == "mcp" || (set != nil && !set[c.Name]) {
 			continue
 		}
 		s.AddTool(&mcp.Tool{Name: c.Name, Description: description(c), InputSchema: Schema(c)}, handler(c))
