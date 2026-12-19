@@ -90,14 +90,23 @@
         Expand-Archive -Path (Join-Path $tmp "$name.zip") -DestinationPath $tmp
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
         $exe = Join-Path $dir 'kx.exe'
-        # A running kx.exe cannot be overwritten, but it can be renamed away.
+        # A running kx.exe cannot be overwritten or deleted, but it can be
+        # renamed away. Agents keep `kx mcp` running for days, so copies from
+        # several updates can be in use at once: each gets its own name, and
+        # every update deletes those no longer in use.
+        $old = $null
         if (Test-Path $exe) {
-            $old = Join-Path $dir 'kx.exe.old'
-            Remove-Item -Force $old -ErrorAction SilentlyContinue
-            Move-Item -Force $exe $old
+            $old = Join-Path $dir "kx.exe.$([guid]::NewGuid().ToString('N').Substring(0, 8)).old"
+            Move-Item $exe $old
         }
-        Copy-Item (Join-Path $tmp "$name\kx.exe") $exe
-        Remove-Item -Force (Join-Path $dir 'kx.exe.old') -ErrorAction SilentlyContinue
+        try {
+            Copy-Item (Join-Path $tmp "$name\kx.exe") $exe
+        } catch {
+            if ($old) { Move-Item -Force $old $exe }
+            throw
+        }
+        Get-ChildItem -Path $dir -File | Where-Object { $_.Name -match '^kx\.exe\.(.+\.)?old$' } |
+            Remove-Item -Force -ErrorAction SilentlyContinue
     } finally {
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }

@@ -86,6 +86,35 @@ try {
     if (-not $failed) { throw 'install-test: install.ps1 succeeded on a 404' }
     if ($log -match 'retrying') { throw 'install-test: a 404 was retried' }
 
+    Write-Host 'install-test: two updates while older copies are still running'
+    $env:KX_VERSION = $version
+    $env:KX_BASE_URL = "$url/good"
+    $env:KX_INSTALL_DIR = "$tmp\bin6"
+    $running = @()
+    # Windows PowerShell starts a redirected stdin with a byte order mark, which
+    # is not MCP, unless the console encoding has none.
+    $savedEncoding = [Console]::InputEncoding
+    try {
+        [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
+        foreach ($round in 1..3) {
+            Install-Logged ([System.Collections.Generic.List[string]]::new())
+            if ($round -eq 3) { break }
+            $info = New-Object System.Diagnostics.ProcessStartInfo "$tmp\bin6\kx.exe", 'mcp'
+            $info.UseShellExecute = $false
+            $info.RedirectStandardInput = $true # kept open: the server waits for a client
+            $running += [System.Diagnostics.Process]::Start($info)
+        }
+        if (@($running | Where-Object { $_.HasExited }).Count) { throw 'install-test: kx mcp did not keep running' }
+        $left = @(Get-ChildItem "$tmp\bin6" -Filter '*.old').Count
+        if ($left -ne 2) { throw "install-test: $left old copies, want the 2 that are running" }
+    } finally {
+        [Console]::InputEncoding = $savedEncoding
+        foreach ($p in $running) { if (-not $p.HasExited) { $p.Kill() }; $p.WaitForExit() }
+    }
+    Install-Logged ([System.Collections.Generic.List[string]]::new())
+    $left = @(Get-ChildItem "$tmp\bin6" | ForEach-Object { $_.Name })
+    if (($left -join ' ') -ne 'kx.exe') { throw "install-test: old copies were not cleaned up: $left" }
+
     Write-Host 'install-test: another kx.exe earlier on the PATH must be reported'
     $env:KX_VERSION = $version
     $env:KX_BASE_URL = "$url/good"
