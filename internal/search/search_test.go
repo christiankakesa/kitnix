@@ -76,3 +76,33 @@ func TestPatternLineBreak(t *testing.T) {
 		}
 	}
 }
+
+// Globs that leave nothing to search are the reason for "no matches", and
+// only a pattern that looks like a path gets the hint about file names.
+func TestNoMatchHints(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"a.cpp", "b.cpp", "c.h", "Makefile"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte("int x;\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const names = "not at file or directory names"
+	for _, c := range []struct {
+		args []string
+		want string // "" = no hint
+	}{
+		{[]string{"int", "-g", "*.c"}, "no file passes --glob *.c; files there: .cpp (2), .h (1), Makefile (1)\n"},
+		{[]string{"zzz", "-g", "*.cpp"}, ""},
+		{[]string{"zzz"}, ""},
+		{[]string{`src/.*\.go`}, names},
+		{[]string{`\.svn/`}, names},
+		{[]string{`#include [<"](X11|sys/)`}, ""},
+		{[]string{`</div>`}, ""},
+		{[]string{`https://example`}, ""},
+	} {
+		out := testutil.Exec(t, app.Registry(), dir, append([]string{"search"}, c.args...)...)
+		if lines := strings.Count(out.Stdout, "\n"); c.want == "" && lines != 1 || !strings.Contains(out.Stdout, c.want) {
+			t.Errorf("%q: want hint %q in:\n%s%s", c.args, c.want, out.Stdout, out.Stderr)
+		}
+	}
+}

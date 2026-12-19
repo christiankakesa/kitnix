@@ -84,8 +84,7 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 			"do not quote the command as one word; pass each word separately, one command per call: kx run -- "+name,
 			"no program is named %q", name)
 	} else if err != nil && !strings.ContainsAny(name, `/\`) {
-		return nil, core.Errf(core.ExitNotFound,
-			"check the program name and PATH; for shell built-ins, pipes or globs use --shell",
+		return nil, core.Errf(core.ExitNotFound, notFoundHint(runtime.GOOS, name),
 			"command not found: %s", name)
 	}
 	if o.Timeout > 0 {
@@ -316,7 +315,35 @@ func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if out.TimedOut {
 		res.Footer = append(res.Footer, "next: raise --timeout, or run a narrower command")
 	}
+	if o.Shell && out.Exit != 0 && runtime.GOOS == "windows" && unknownToCmd(out) {
+		res.Footer = append(res.Footer, "next: "+windowsHint)
+	}
 	return res, nil
+}
+
+// windowsHint is for commands written for a Unix shell.
+const windowsHint = "on Windows --shell runs cmd.exe, without Unix tools (where instead of which); for files use kx search, kx tree and kx read"
+
+var unixTools = map[string]bool{"sh": true, "bash": true, "which": true, "wc": true, "grep": true, "sed": true, "awk": true,
+	"cat": true, "ls": true, "head": true, "tail": true, "xargs": true, "uniq": true, "cut": true, "touch": true, "cp": true, "mv": true, "rm": true}
+
+// notFoundHint is the next step for a program that is not on the PATH.
+func notFoundHint(goos, name string) string {
+	if goos == "windows" && unixTools[name] {
+		return windowsHint
+	}
+	return "check the program name and PATH; for shell built-ins, pipes or globs use --shell"
+}
+
+// unknownToCmd reports whether cmd.exe did not find a program. Its message is
+// translated on other Windows languages; there the hint is only missing.
+func unknownToCmd(out *Outcome) bool {
+	for _, l := range append(out.Head[:len(out.Head):len(out.Head)], out.Tail...) {
+		if strings.Contains(l, "is not recognized as an internal or external command") {
+			return true
+		}
+	}
+	return false
 }
 
 // quotedCommand reports whether name is a whole command given as one word

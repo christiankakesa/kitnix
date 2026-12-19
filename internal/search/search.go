@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -95,6 +96,7 @@ type Summary struct {
 	Total         int      // matching lines, all files
 	Missing       []string // paths that could not be read, when others could
 	Names         []string // without any match: files whose path matches the pattern
+	GlobbedOut    []string // when the globs left no file to search: the extensions there are, most frequent first
 }
 
 type job struct {
@@ -110,6 +112,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 	}
 	var jobs []job
 	var missing []string
+	globbed := map[string]int{} // files the globs left out, by extension
 	for _, p := range o.Paths {
 		osPath := p
 		if !filepath.IsAbs(p) && o.Dir != "" {
@@ -136,6 +139,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 				return nil
 			}
 			if !globOK(e.Rel, inc, exc) {
+				globbed[extension(e.Rel)]++
 				return nil
 			}
 			disp := e.Rel
@@ -159,6 +163,9 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 	results := make([]*FileResult, len(jobs))
 	var mu sync.Mutex
 	sum := &Summary{Missing: missing}
+	if len(jobs) == 0 {
+		sum.GlobbedOut = byCount(globbed)
+	}
 	work := make(chan job)
 	var wg sync.WaitGroup
 	for range runtime.GOMAXPROCS(0) {
@@ -267,6 +274,34 @@ func scanFile(j job, o Options, pre *regexp.Regexp) (*FileResult, scanStatus) {
 		return nil, scanOK
 	}
 	return r, scanOK
+}
+
+// extension is the part of a file name a glob like *.go selects: ".go", or
+// the whole name when there is none (Makefile, .gitignore).
+func extension(rel string) string {
+	base := path.Base(rel)
+	if ext := path.Ext(base); ext != "" && ext != base {
+		return ext
+	}
+	return base
+}
+
+// byCount lists the keys as ".cpp (24)", the most frequent first.
+func byCount(m map[string]int) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if m[keys[i]] != m[keys[j]] {
+			return m[keys[i]] > m[keys[j]]
+		}
+		return keys[i] < keys[j]
+	})
+	for i, k := range keys {
+		keys[i] = fmt.Sprintf("%s (%d)", k, m[k])
+	}
+	return keys
 }
 
 func splitGlobs(globs []string) (inc, exc []string, err error) {
@@ -400,7 +435,14 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if sum.Total == 0 {
 		res := &core.Result{Exit: core.ExitNoMatch, Lines: []string{"no matches (" + scanned(sum) + ")"}}
 		data := map[string]any{"matches": []Match{}, "total": 0, "files": 0, "scanned": sum.Scanned}
-		if hint := nameHint(in.Arg(0), sum.Names); hint != "" {
+		hint := nameHint(in.Arg(0), sum.Names)
+		if n := len(sum.GlobbedOut); n > 0 {
+			hint = "no file passes --glob " + strings.Join(in.Strings("glob"), " ") + "; files there: " + strings.Join(sum.GlobbedOut[:min(n, 8)], ", ")
+			if n > 8 {
+				hint += ", …"
+			}
+		}
+		if hint != "" {
 			res.Lines = append(res.Lines, hint)
 			data["hint"] = hint
 		}
@@ -412,6 +454,10 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	}
 	return matchList(in, sum), nil
 }
+
+// pathLike matches a pattern made only of what paths and simple path patterns
+// are made of: src/.*\.go, but not #include [<"](X11|sys/).
+var pathLike = regexp.MustCompile(`^\^?[\w.*\\/-]+\$?$`)
 
 // nameHint is the second line of an empty search that was probably meant for
 // file names: "no matches" alone reads as "there is no such file".
@@ -426,7 +472,7 @@ func nameHint(pattern string, names []string) string {
 	if p := trimLineBreak(pattern, false); strings.Contains(p, "\n") || strings.Contains(p, `\n`) {
 		return "kx search matches one line at a time; a pattern cannot span a line break"
 	}
-	if strings.Contains(pattern, "/") && !strings.Contains(pattern, "://") {
+	if strings.Contains(pattern, "/") && !strings.Contains(pattern, "//") && pathLike.MatchString(pattern) {
 		return "kx search looks inside files, not at file or directory names; for those use kx tree --depth 5 --hidden"
 	}
 	return ""
