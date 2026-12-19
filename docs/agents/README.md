@@ -54,7 +54,10 @@ shows the optional external tools (ffmpeg, whisper.cpp).
 
 **"kx: command not found" inside an editor.** Desktop apps started from the
 Dock, Start menu or a launcher often do not read your shell profile, so they
-miss `~/.local/bin`. Restart the app after installing. If that is not
+miss `~/.local/bin`. Restart the app after installing. On Windows, the
+installer adds kx to your user PATH, but programs already running keep the
+old one, including an agent's background runtime that outlives its window
+(signing out and back in refreshes everything). If that is not
 enough, put the full path in the MCP configuration: run `command -v kx` (or
 `(Get-Command kx).Source` in PowerShell) and use the result as `command`.
 
@@ -146,14 +149,29 @@ Docs: [opencode.ai/docs/mcp-servers](https://opencode.ai/docs/mcp-servers/).
 **Instructions:** copy [`AGENTS.md`](AGENTS.md) into your project. OpenCode
 falls back to `CLAUDE.md` when there is no `AGENTS.md`.
 
-### Kimi Code CLI
+### Kimi Code (CLI and desktop app)
 
-Use `/mcp-config` in a session, or create `.kimi-code/mcp.json` in the
-project (`~/.kimi-code/mcp.json` for all projects) with the common entry:
+Use `/mcp-config` in a session, or add the common entry to an `mcp.json`:
 
 ```json
 { "mcpServers": { "kx": { "command": "kx", "args": ["mcp"] } } }
 ```
+
+Which `mcp.json` depends on how you run Kimi:
+
+- **The `kimi` CLI** reads `.kimi-code/mcp.json` in the project, then
+  `~/.kimi-code/mcp.json` for all projects.
+- **The Kimi desktop app** runs its own copy of Kimi Code with a separate
+  home folder, and does not read `~/.kimi-code`. On Windows it is
+  `%APPDATA%\kimi-desktop\daimon-share\daimon\runtime\kimi-code\home\mcp.json`
+  (seen in December 2026). If in doubt, ask Kimi where its `mcp.json` is.
+- **The desktop app may not find `kx`** even when a terminal does: its
+  background runtime keeps the PATH it started with. Use the full path as
+  `command` (on Windows, with doubled backslashes:
+  `"C:\\Users\\you\\AppData\\Local\\Programs\\kx\\kx.exe"`).
+
+MCP servers load when a session starts: start a new one after editing.
+`kimi doctor` checks `config.toml` and `tui.toml`, not `mcp.json`.
 
 Docs: [Kimi Code CLI: MCP](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/mcp.html).
 The older Python Kimi CLI (`kimi-cli`) is archived. Its `kimi mcp add`
@@ -213,7 +231,7 @@ The three files in this folder say the same thing in each tool's own file:
 
 | File | For |
 |---|---|
-| [`AGENTS.md`](AGENTS.md) | Codex, OpenCode, Kimi Code, ZCode, Copilot, Grok Build (Cursor), Devin Desktop (Windsurf), Cline, Amp, Kiro, Crush, Goose |
+| [`AGENTS.md`](AGENTS.md) | Codex, OpenCode, Kimi Code (CLI and desktop app), ZCode, Copilot, Grok Build (Cursor), Devin Desktop (Windsurf), Cline, Amp, Kiro, Crush, Goose |
 | [`CLAUDE.md`](CLAUDE.md) | Claude Code |
 | [`GEMINI.md`](GEMINI.md) | Gemini CLI (Qwen Code: copy it as `QWEN.md`) |
 
