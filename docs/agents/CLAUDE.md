@@ -27,6 +27,11 @@ than ad hoc scripts.
    them with kx is fine.
 7. If `kx` is not installed, say so once and use your usual tools; do not
    install it yourself.
+8. To build, test or lint, use the project's own commands: look at its README
+   and build files first (Makefile, CMakeLists.txt, package.json, go.mod, …).
+   If you find none, ask instead of guessing.
+9. On Windows, write paths with `/` (`C:/dir/file`) or relative to the project:
+   bash-like shells remove unquoted backslashes.
 
 ## Commands
 
@@ -45,9 +50,9 @@ than ad hoc scripts.
 | SVG to an image | `kx svg render f.svg --width 1200` (writes `f.png`; `-o f.webp`, `--background white`), then look at the PNG |
 | Fetch a URL | `kx http get URL` (HTML as text, JSON indented), `--jq '.field'`, `-o file` for binaries |
 | Several edits, atomically | `kx edit path --edits '[{"old":"a","new":"b"}]'` or `--stdin` |
-| Run a program | `kx run --timeout 5m -- go test ./...` (head + tail of output kept) |
+| Run a program | `kx run --timeout 5m -- make test` (one command, its words not quoted together; head + tail of output kept) |
 | Pipes or shell syntax | `kx run --shell -- 'make 2>&1 \| grep -v warn'` |
-| Ad hoc logic | `kx eval 'out, _ := kx.Do("search", "TODO", "-c"); fmt.Print(out)'`; `kx.Data(...)` gives the `--json` data, unbounded; walk it with `kx.Str(d, "files", 0, "path")`, `kx.Num`, `kx.List` |
+| Ad hoc logic | `kx eval 'out, _ := kx.Do("tree", "--depth", "1"); fmt.Print(out)'`; `kx.Data(...)` gives the `--json` data, unbounded; walk it with `kx.Str(d, "files", 0, "path")`, `kx.Num`, `kx.List` |
 | External tools | `kx doctor`; missing ffmpeg: `kx doctor --install ffmpeg` shows what it would download, ask the user before adding `--yes` |
 | Help | `kx help`, `kx help <command>` |
 

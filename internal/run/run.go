@@ -79,7 +79,11 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 			name, args = "sh", []string{"-c", script}
 		}
 	}
-	if _, err := exec.LookPath(name); err != nil && !strings.ContainsAny(name, `/\`) {
+	if _, err := exec.LookPath(name); err != nil && quotedCommand(name) {
+		return nil, core.Errf(core.ExitNotFound,
+			"do not quote the command as one word; pass each word separately, one command per call: kx run -- "+name,
+			"no program is named %q", name)
+	} else if err != nil && !strings.ContainsAny(name, `/\`) {
 		return nil, core.Errf(core.ExitNotFound,
 			"check the program name and PATH; for shell built-ins, pipes or globs use --shell",
 			"command not found: %s", name)
@@ -313,4 +317,15 @@ func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
 		res.Footer = append(res.Footer, "next: raise --timeout, or run a narrower command")
 	}
 	return res, nil
+}
+
+// quotedCommand reports whether name is a whole command given as one word
+// ("go fmt"): several words, the first of which is a program on this machine.
+func quotedCommand(name string) bool {
+	words := strings.Fields(name)
+	if len(words) < 2 {
+		return false
+	}
+	_, err := exec.LookPath(words[0])
+	return err == nil
 }

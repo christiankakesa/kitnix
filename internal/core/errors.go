@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strings"
 )
 
 // Error is the only error type commands should return to the user. It carries
@@ -41,14 +42,28 @@ func PathErr(path string, err error) *Error {
 	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return &Error{Code: ExitNotFound, Msg: path + ": no such file or directory",
-			Next: "check the path; kx tree shows what exists", Err: err}
+		next := "check the path; kx tree shows what exists"
+		if lostBackslashes(path) {
+			next = "a bash-like shell removes the backslashes of a Windows path; write it with /, as in C:/dir/file, or use a relative path"
+		}
+		return &Error{Code: ExitNotFound, Msg: path + ": no such file or directory", Next: next, Err: err}
 	case errors.Is(err, fs.ErrPermission):
 		return &Error{Code: ExitNotFound, Msg: path + ": permission denied",
 			Next: "check file permissions", Err: err}
 	default:
 		return &Error{Code: ExitNotFound, Msg: path + ": " + err.Error(), Err: err}
 	}
+}
+
+// lostBackslashes reports whether path looks like a Windows path whose
+// separators were eaten by a shell: C:\Users\me unquoted in bash arrives as
+// C:Usersme.
+func lostBackslashes(path string) bool {
+	if len(path) < 3 || path[1] != ':' || strings.ContainsAny(path, `/\`) {
+		return false
+	}
+	drive := path[0] | 0x20 // lower case
+	return drive >= 'a' && drive <= 'z'
 }
 
 // AsError converts any error into an *Error. Unknown errors are internal (exit 10).

@@ -145,3 +145,22 @@ func TestTimeoutKillsGrandchildren(t *testing.T) {
 		t.Fatalf("took %v: grandchildren were not killed", d)
 	}
 }
+
+// A whole command quoted as one word gets a hint with the corrected command;
+// an unknown program with spaces keeps the general one.
+func TestQuotedCommand(t *testing.T) {
+	reg := app.Registry()
+	for _, c := range []struct {
+		args []string
+		next string
+	}{
+		{[]string{"run", "--", "go fmt", "go vet", "gofmt -w"}, "kx run -- go fmt"},
+		{[]string{"run", "--", "go vet ./..."}, "kx run -- go vet ./..."},
+		{[]string{"run", "--", "kx-no-such-program fmt"}, "check the program name and PATH"},
+	} {
+		out := core.Exec(t.Context(), reg, c.args, core.Env{Dir: t.TempDir(), Mode: core.ModeScript})
+		if out.Code != core.ExitNotFound || !strings.Contains(out.Stderr, c.next) {
+			t.Errorf("%v: exit %d, want %d with %q in:\n%s", c.args, out.Code, core.ExitNotFound, c.next, out.Stderr)
+		}
+	}
+}
