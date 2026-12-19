@@ -26,16 +26,25 @@ try {
     go build -o "$tmp\fileserve.exe" ./ci/fileserve
     if ($LASTEXITCODE -ne 0) { throw 'install-test: go build failed' }
     $server = Start-Process -PassThru -NoNewWindow -FilePath "$tmp\fileserve.exe" `
-        -ArgumentList '-addr', '127.0.0.1:8765', $tmp -RedirectStandardOutput "$tmp\serve.log"
+        -ArgumentList '-addr', '127.0.0.1:0', $tmp -RedirectStandardOutput "$tmp\serve.log"
     for ($i = 0; -not (Select-String -Quiet -Path "$tmp\serve.log" -Pattern '^serving' -ErrorAction SilentlyContinue); $i++) {
-        if ($i -ge 100) { throw 'install-test: fileserve did not start' }
+        # Up to 60 s: an antivirus may scan the freshly built exe before it runs.
+        if ($i -ge 600) { throw 'install-test: fileserve did not start in 60 s' }
         Start-Sleep -Milliseconds 100
+    }
+    # Port 0: the system picks a free port; the server prints its URL.
+    $url = ((Get-Content "$tmp\serve.log" | Select-Object -First 1) -replace '^serving .* on ', '').Trim()
+
+    # Run install.ps1, keeping its Write-Host lines (stream 6) even when it
+    # fails: they are collected one by one, not after it returns.
+    function Install-Logged([System.Collections.Generic.List[string]]$lines) {
+        Get-Content -Raw ./install.ps1 | Invoke-Expression 6>&1 | ForEach-Object { $lines.Add("$_"); Write-Host $_ }
     }
 
     Write-Host "install-test: install $version for windows-$arch"
     $env:KX_VERSION = $version
     $env:KX_INSTALL_DIR = "$tmp\bin"
-    $env:KX_BASE_URL = 'http://127.0.0.1:8765/good'
+    $env:KX_BASE_URL = "$url/good"
     Get-Content -Raw ./install.ps1 | Invoke-Expression
     $first = & "$tmp\bin\kx.exe" help | Select-Object -First 1
     if (-not $first.StartsWith("kx ${version}:")) { throw "install-test: installed kx says '$first', want kx $version" }
@@ -50,11 +59,33 @@ try {
 
     Write-Host 'install-test: a tampered zip must be refused'
     $env:KX_INSTALL_DIR = "$tmp\bin2"
-    $env:KX_BASE_URL = 'http://127.0.0.1:8765/bad'
+    $env:KX_BASE_URL = "$url/bad"
     $refused = $false
     try { Get-Content -Raw ./install.ps1 | Invoke-Expression } catch { $refused = "$_" -match 'checksum mismatch'; Write-Host $_ }
     if (-not $refused) { throw 'install-test: install.ps1 accepted a tampered zip' }
     if (Test-Path "$tmp\bin2\kx.exe") { throw 'install-test: tampered kx.exe was installed' }
+
+    Write-Host 'install-test: a dropped connection must be retried'
+    $env:KX_INSTALL_DIR = "$tmp\bin3"
+    $env:KX_BASE_URL = "$url/flaky/good"
+    # Write-Host goes to the information stream: collect it, even on failure.
+    $lines = [System.Collections.Generic.List[string]]::new()
+    Install-Logged $lines
+    $log = $lines -join "`n"
+    if ($log -notmatch 'retrying') { throw 'install-test: no retry happened' }
+    if (-not (Test-Path "$tmp\bin3\kx.exe")) { throw 'install-test: install.ps1 did not recover from a dropped connection' }
+
+    Write-Host 'install-test: a missing release (404) must fail at once, without retrying'
+    $env:KX_VERSION = 'v0.0.0-missing'
+    $env:KX_INSTALL_DIR = "$tmp\bin4"
+    $env:KX_BASE_URL = "$url/good"
+    $failed = $false
+    $lines = [System.Collections.Generic.List[string]]::new()
+    try { Install-Logged $lines } catch { $failed = $true; $err404 = "$_"; Write-Host $_ }
+    $log = $lines -join "`n"
+    if (-not $failed) { throw 'install-test: install.ps1 succeeded on a 404' }
+    if ($log -match 'retrying') { throw 'install-test: a 404 was retried' }
+    if ("$err404" -notmatch 'download failed: .*kx-v0\.0\.0-missing') { throw "install-test: unclear 404 error: $err404" }
     Write-Host 'install-test: ok'
 } finally {
     if ($server) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }

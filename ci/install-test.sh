@@ -30,7 +30,7 @@ ln -s "$(cd "$dist" && pwd)" "$tmp/good"
 i=0
 until grep -q '^serving' "$tmp/serve.log" 2>/dev/null; do
 	i=$((i + 1))
-	[ "$i" -lt 100 ] || { echo "install-test: fileserve did not start" >&2; exit 1; }
+	[ "$i" -lt 600 ] || { echo "install-test: fileserve did not start in 60 s" >&2; exit 1; }
 	sleep 0.1
 done
 url=$(sed -n 's/^serving .* on //p' "$tmp/serve.log")
@@ -50,4 +50,17 @@ if KX_VERSION=$version KX_BASE_URL=$url/bad sh ./install.sh --dir "$tmp/bin2" 2>
 fi
 grep -q 'checksum mismatch' "$tmp/err" || { cat "$tmp/err" >&2; exit 1; }
 [ ! -e "$tmp/bin2/kx" ] || { echo "install-test: tampered kx was installed" >&2; exit 1; }
+
+echo "install-test: a dropped connection must be retried"
+KX_VERSION=$version KX_BASE_URL=$url/flaky/good sh ./install.sh --dir "$tmp/bin3" 2>"$tmp/err" ||
+	{ cat "$tmp/err" >&2; echo "install-test: install.sh did not recover from a dropped connection" >&2; exit 1; }
+grep -q 'retrying' "$tmp/err" || { cat "$tmp/err" >&2; echo "install-test: no retry happened" >&2; exit 1; }
+"$tmp/bin3/kx" help >/dev/null
+
+echo "install-test: a missing release (404) must fail at once, without retrying"
+if KX_VERSION=v0.0.0-missing KX_BASE_URL=$url/good sh ./install.sh --dir "$tmp/bin4" 2>"$tmp/err"; then
+	echo "install-test: install.sh succeeded on a 404" >&2
+	exit 1
+fi
+if grep -q 'retrying' "$tmp/err"; then cat "$tmp/err" >&2; echo "install-test: a 404 was retried" >&2; exit 1; fi
 echo "install-test: ok"

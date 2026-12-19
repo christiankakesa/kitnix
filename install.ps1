@@ -26,6 +26,33 @@
 
     function Fail($msg) { throw "kx install: $msg" }
 
+    # Time limits, so a stalled download fails instead of hanging. PowerShell
+    # 7.4+ has separate connect and stall timeouts; older versions only have
+    # an overall one (5 minutes: 12 MB at about 40 KB/s).
+    $limits = if ((Get-Command Invoke-WebRequest).Parameters.ContainsKey('OperationTimeoutSeconds')) {
+        @{ ConnectionTimeoutSeconds = 15; OperationTimeoutSeconds = 30 }
+    } else {
+        @{ TimeoutSec = 300 }
+    }
+
+    # Download $uri to $out (or return its text), with up to 3 tries, 2 then
+    # 4 seconds apart. An HTTP 4xx answer, such as 404, is not retried.
+    function Get-Url($uri, $out) {
+        for ($try = 1; ; $try++) {
+            try {
+                if ($out) { Invoke-WebRequest -UseBasicParsing @limits -Uri $uri -OutFile $out; return }
+                return (Invoke-WebRequest -UseBasicParsing @limits -Uri $uri).Content
+            } catch {
+                $err = $_
+                $code = 0
+                try { $code = [int]$err.Exception.Response.StatusCode } catch { }
+                if ($try -ge 3 -or ($code -ge 400 -and $code -lt 500)) { Fail "download failed: $uri ($($err.Exception.Message))" }
+                Write-Host "kx install: download failed ($($err.Exception.Message)), retrying in $($try * 2) s"
+                Start-Sleep -Seconds ($try * 2)
+            }
+        }
+    }
+
     # The OS's CPU, not this process's: x64 PowerShell on an Arm PC still gets arm64.
     $cpu = $null
     try { $cpu = [string][System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture } catch { }
@@ -38,7 +65,7 @@
 
     if (-not $version) {
         if ($base) { Fail 'KX_BASE_URL needs KX_VERSION' }
-        $version = (Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/$repo/releases/latest").tag_name
+        $version = (Get-Url "https://api.github.com/repos/$repo/releases/latest" | ConvertFrom-Json).tag_name
         if ($version -notmatch '^v[0-9]') { Fail "could not find the latest release at https://github.com/$repo/releases" }
     }
     if (-not $base) { $base = "https://github.com/$repo/releases/download/$version" }
@@ -48,8 +75,8 @@
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
         Write-Host "kx install: downloading $name.zip"
-        Invoke-WebRequest -UseBasicParsing "$base/$name.zip" -OutFile (Join-Path $tmp "$name.zip")
-        Invoke-WebRequest -UseBasicParsing "$base/SHA256SUMS" -OutFile (Join-Path $tmp 'SHA256SUMS')
+        Get-Url "$base/$name.zip" (Join-Path $tmp "$name.zip")
+        Get-Url "$base/SHA256SUMS" (Join-Path $tmp 'SHA256SUMS')
 
         $want = $null
         foreach ($line in Get-Content (Join-Path $tmp 'SHA256SUMS')) {

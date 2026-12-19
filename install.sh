@@ -38,14 +38,34 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-# download URL FILE: curl or wget, failing on HTTP errors.
+# fetch URL FILE: one try with curl or wget, failing on HTTP errors. It gives
+# up on a connection that takes over 15 s, or a download that stalls for
+# 30 s (curl: under 1 KB/s; wget: no data), instead of hanging.
 if command -v curl >/dev/null 2>&1; then
-	download() { curl -fsSL --proto '=https,http' --retry 3 -o "$2" "$1"; }
+	fetch() { # sets $status to the HTTP status
+		status=$(curl -fsSL --proto '=https,http' --connect-timeout 15 \
+			--speed-limit 1024 --speed-time 30 -w '%{http_code}' -o "$2" "$1")
+	}
 elif command -v wget >/dev/null 2>&1; then
-	download() { wget -q -O "$2" "$1"; }
+	fetch() { # exit 8: the server answered with an HTTP error
+		if wget -q -T 30 -O "$2" "$1"; then status=200; else rc=$?; [ "$rc" != 8 ] || status=4xx; return "$rc"; fi
+	}
 else
 	die "needs curl or wget"
 fi
+
+# download URL FILE: fetch, with up to 3 tries, 2 then 4 seconds apart. An
+# HTTP 4xx answer, such as 404, is not retried.
+download() {
+	try=1
+	while status=; ! fetch "$1" "$2"; do
+		case $status in 4??) return 1 ;; esac
+		[ "$try" -lt 3 ] || return 1
+		echo "kx install: download failed, retrying in $((try * 2)) s ($1)" >&2
+		sleep $((try * 2))
+		try=$((try + 1))
+	done
+}
 
 if command -v sha256sum >/dev/null 2>&1; then
 	sha256() { sha256sum "$1" | cut -d ' ' -f 1; }
@@ -76,9 +96,10 @@ if [ -z "$version" ]; then
 	[ -z "$base" ] || die "KX_BASE_URL needs KX_VERSION"
 	# The latest release page redirects to .../releases/tag/<tag>.
 	if command -v curl >/dev/null 2>&1; then
-		url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")
+		url=$(curl -fsSLI --connect-timeout 15 --max-time 60 -o /dev/null -w '%{url_effective}' \
+			"https://github.com/$repo/releases/latest")
 	else
-		url=$(wget -q -S -O /dev/null "https://github.com/$repo/releases/latest" 2>&1 |
+		url=$(wget -q -T 30 -S -O /dev/null "https://github.com/$repo/releases/latest" 2>&1 |
 			sed -n 's/^ *[Ll]ocation: *//p' | tail -n 1 | tr -d '\r')
 	fi
 	version=${url##*/tag/}
