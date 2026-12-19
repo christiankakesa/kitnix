@@ -85,6 +85,28 @@ try {
     $log = $lines -join "`n"
     if (-not $failed) { throw 'install-test: install.ps1 succeeded on a 404' }
     if ($log -match 'retrying') { throw 'install-test: a 404 was retried' }
+
+    Write-Host 'install-test: another kx.exe earlier on the PATH must be reported'
+    $env:KX_VERSION = $version
+    $env:KX_BASE_URL = "$url/good"
+    $env:KX_INSTALL_DIR = "$tmp\bin5"
+    New-Item -ItemType Directory -Path "$tmp\other" | Out-Null
+    Copy-Item "$tmp\bin\kx.exe" "$tmp\other\kx.exe"
+    $savedPath = $env:Path
+    try {
+        $env:Path = "$tmp\other;$savedPath"
+        $lines = [System.Collections.Generic.List[string]]::new()
+        Install-Logged $lines
+        $log = $lines -join "`n"
+        if (-not $log.Contains("warning: ``kx`` on your PATH is $tmp\other\kx.exe (kx $version)")) { throw 'install-test: no warning about the other kx.exe' }
+        Write-Host 'install-test: no warning when the installed kx.exe comes first'
+        $env:Path = "$tmp\bin5;$tmp\other;$savedPath"
+        $lines = [System.Collections.Generic.List[string]]::new()
+        Install-Logged $lines
+        if (($lines -join "`n") -match 'warning') { throw 'install-test: needless warning' }
+    } finally {
+        $env:Path = $savedPath
+    }
     if ("$err404" -notmatch 'download failed: .*kx-v0\.0\.0-missing') { throw "install-test: unclear 404 error: $err404" }
     Write-Host 'install-test: ok'
 } finally {

@@ -120,5 +120,14 @@
         Write-Host "kx install: added $dir to your user PATH; open a new terminal (and restart your editor) to use it"
     }
     if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$env:Path;$dir" }
+    # Another kx.exe earlier on the PATH (e.g. from go install) would run instead.
+    $found = Get-Command kx -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($found -and [IO.Path]::GetFullPath($found.Source) -ne [IO.Path]::GetFullPath($exe)) {
+        $other = (& $found.Source help 2>$null | Select-Object -First 1) -split ':' | Select-Object -First 1
+        if (-not $other) { $other = 'unknown version' }
+        Write-Host "kx install: warning: ``kx`` on your PATH is $($found.Source) ($other), not this one;"
+        Write-Host "  remove it (if it is running, rename it first: Rename-Item '$($found.Source)' kx.exe.old),"
+        Write-Host "  or put $dir before $(Split-Path $found.Source) in your PATH"
+    }
     Write-Host "kx install: connect it to your coding agent: https://github.com/$repo/blob/main/docs/agents/README.md"
 }

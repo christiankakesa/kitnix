@@ -138,4 +138,15 @@ case :$PATH: in
 *) echo "kx install: $dir is not on your PATH; add it, e.g. in ~/.profile:"
    echo "  export PATH=\"$dir:\$PATH\"" ;;
 esac
+# Another kx earlier on the PATH (e.g. from go install) would run instead.
+found=$(command -v kx 2>/dev/null || true)
+case $found in
+/*) found_dir=$(cd "$(dirname "$found")" && pwd -P) ;;
+*) found_dir= ;; # an alias or function, not a file
+esac
+if [ -n "$found_dir" ] && [ "$found_dir" != "$(cd "$dir" && pwd -P)" ]; then
+	other=$("$found" help 2>/dev/null | head -n 1 | cut -d : -f 1)
+	echo "kx install: warning: \`kx\` on your PATH is $found (${other:-unknown version}), not this one;"
+	echo "  remove it, or put $dir before $(dirname "$found") in PATH"
+fi
 echo "kx install: connect it to your coding agent: https://github.com/$repo/blob/main/docs/agents/README.md"

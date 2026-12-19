@@ -63,4 +63,14 @@ if KX_VERSION=v0.0.0-missing KX_BASE_URL=$url/good sh ./install.sh --dir "$tmp/b
 	exit 1
 fi
 if grep -q 'retrying' "$tmp/err"; then cat "$tmp/err" >&2; echo "install-test: a 404 was retried" >&2; exit 1; fi
+
+echo "install-test: another kx earlier on the PATH must be reported"
+mkdir "$tmp/other"
+cp "$tmp/bin/kx" "$tmp/other/kx"
+PATH="$tmp/other:$PATH" KX_VERSION=$version KX_BASE_URL=$url/good sh ./install.sh --dir "$tmp/bin5" >"$tmp/out" 2>&1
+grep -q "warning: \`kx\` on your PATH is $tmp/other/kx (kx $version)" "$tmp/out" ||
+	{ cat "$tmp/out" >&2; echo "install-test: no warning about the other kx" >&2; exit 1; }
+echo "install-test: no warning when the installed kx comes first"
+PATH="$tmp/bin5:$tmp/other:$PATH" KX_VERSION=$version KX_BASE_URL=$url/good sh ./install.sh --dir "$tmp/bin5" >"$tmp/out" 2>&1
+if grep -q warning "$tmp/out"; then cat "$tmp/out" >&2; echo "install-test: needless warning" >&2; exit 1; fi
 echo "install-test: ok"
