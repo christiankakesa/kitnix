@@ -465,6 +465,10 @@ make dev-ci-run      # full CI in Docker: also -race, tidy check, darwin/windows
 make golden-update   # after an intended output change; review the diff
 ```
 
+The repository's `.mcp.json` registers kx's MCP server (`kx mcp`) for Claude
+Code and other MCP clients that read it. It runs the `kx` on your PATH, so
+install a release first (see Install) or point it at `./kx`.
+
 Every target runs on your machine. When a tool it needs is missing it stops
 and names both fixes: install the tool, or rerun the same command with
 `DOCKER=1`, which runs it in the development image (`ci/Dockerfile`, the

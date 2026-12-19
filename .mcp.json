@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "kx": {
+      "type": "stdio",
+      "command": "kx",
+      "args": [
+        "mcp"
+      ],
+      "env": {}
+    }
+  }
+}
