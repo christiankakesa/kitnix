@@ -44,11 +44,18 @@
       "type": "string"
     },
     "path": {
-      "description": "image file (info: files or directories)",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "image file (info: files or directories)"
     },
     "quality": {
       "description": "JPEG and lossy WebP quality 1-100 (default 85, WebP 80)",

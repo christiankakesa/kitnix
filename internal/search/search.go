@@ -346,10 +346,36 @@ func Compile(pattern string, fixed, icase, word bool) (*regexp.Regexp, error) {
 	return re, nil
 }
 
+// trimLineBreak removes line breaks from the end of a pattern: real ones, and
+// in a regular expression the escape \n too.
+func trimLineBreak(p string, fixed bool) string {
+	for {
+		q := strings.TrimRight(p, "\r\n")
+		if !fixed && strings.HasSuffix(q, `\n`) {
+			slashes := len(q[:len(q)-1]) - len(strings.TrimRight(q[:len(q)-1], `\`))
+			if slashes%2 == 1 { // not an escaped backslash followed by n
+				q = q[:len(q)-2]
+			}
+		}
+		if q == p {
+			return p
+		}
+		p = q
+	}
+}
+
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	re, err := Compile(in.Arg(0), in.Bool("fixed"), in.Bool("ignore-case"), in.Bool("word"))
 	if err != nil {
 		return nil, err
+	}
+	// Lines are matched without their line break, so a pattern that ends with
+	// one never matches, and "no matches" would be wrong. Drop it, unless what
+	// is left matches everything ("a|\n").
+	if p := trimLineBreak(in.Arg(0), in.Bool("fixed")); p != in.Arg(0) {
+		if r, err := Compile(p, in.Bool("fixed"), in.Bool("ignore-case"), in.Bool("word")); err == nil && !r.MatchString("") {
+			re = r
+		}
 	}
 	paths := in.Args[1:]
 	if len(paths) == 0 {
@@ -396,6 +422,9 @@ func nameHint(pattern string, names []string) string {
 			list += ", …"
 		}
 		return fmt.Sprintf("kx search looks inside files; the pattern does match %s: %s", plural(n, "file name"), list)
+	}
+	if p := trimLineBreak(pattern, false); strings.Contains(p, "\n") || strings.Contains(p, `\n`) {
+		return "kx search matches one line at a time; a pattern cannot span a line break"
 	}
 	if strings.Contains(pattern, "/") && !strings.Contains(pattern, "://") {
 		return "kx search looks inside files, not at file or directory names; for those use kx tree --depth 5 --hidden"

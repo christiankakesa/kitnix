@@ -93,6 +93,9 @@ func ParseParams(cmd *Command, params map[string]any) (*Input, error) {
 		if !ok || v == nil {
 			continue
 		}
+		if a.Variadic || a.Name == "path" || a.Name == "file" {
+			v = textList(v)
+		}
 		vals, err := toStrings(v)
 		if err != nil {
 			return nil, UsageErr(helpHint(cmd), "parameter %q: %v", a.Name, err)
@@ -110,7 +113,11 @@ func ParseParams(cmd *Command, params map[string]any) (*Input, error) {
 		if f == nil {
 			return nil, UsageErr(helpHint(cmd), "unknown parameter %q", k)
 		}
-		vals, err := toStrings(params[k])
+		v := params[k]
+		if f.Kind == Strings {
+			v = textList(v)
+		}
+		vals, err := toStrings(v)
 		if err != nil {
 			return nil, UsageErr(helpHint(cmd), "parameter %q: %v", k, err)
 		}
@@ -133,6 +140,25 @@ func isArgName(cmd *Command, k string) bool {
 		}
 	}
 	return false
+}
+
+// textList undoes a habit of small models: a list sent as its JSON text,
+// "[\"a\",\"b\"]" instead of ["a","b"]. Any other value is returned as it is,
+// so a file named [id].tsx stays one.
+func textList(v any) any {
+	s, ok := v.(string)
+	if !ok || !strings.HasPrefix(strings.TrimSpace(s), "[") {
+		return v
+	}
+	var items []string
+	if json.Unmarshal([]byte(s), &items) != nil {
+		return v
+	}
+	list := make([]any, len(items))
+	for i, it := range items {
+		list[i] = it
+	}
+	return list
 }
 
 func toStrings(v any) ([]string, error) {

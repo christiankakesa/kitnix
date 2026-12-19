@@ -79,7 +79,7 @@ func TestListTools(t *testing.T) {
 func TestSchemaGolden(t *testing.T) {
 	reg := app.Registry()
 	for _, name := range []string{"search", "img"} {
-		b, _ := json.MarshalIndent(mcpserver.Schema(reg.Get(name)), "", "  ")
+		b, _ := json.MarshalIndent(mcpserver.Schema(reg.Get(name), core.DefaultLimit), "", "  ")
 		testutil.Golden(t, name+"_schema", string(b)+"\n")
 	}
 }
@@ -379,7 +379,7 @@ func TestCoreToolsServed(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, ct := mcp.NewInMemoryTransports()
-	ss, err := mcpserver.ServerWith(reg, set).Connect(ctx, st, nil)
+	ss, err := mcpserver.ServerWith(reg, set, core.DefaultLimit).Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,5 +409,57 @@ func TestCoreToolsServed(t *testing.T) {
 	}
 	if ins := cs.InitializeResult().Instructions; !strings.Contains(ins, "only read, search, tree, edit, run") {
 		t.Errorf("instructions do not name the served tools: %s", ins)
+	}
+}
+
+// Calls a small model really sent (ZCode logs): a value without its list, and
+// a list as JSON text. The limit of the server holds unless a call has its own.
+func TestLenientListsAndLimit(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "src", "a.txt"), []byte(strings.Repeat("needle\n", 50)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	st, ct := mcp.NewInMemoryTransports()
+	ss, err := mcpserver.ServerWith(app.Registry(), nil, 10).Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ss.Close() })
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	if ins := cs.InitializeResult().Instructions; !strings.Contains(ins, "10 lines by default") {
+		t.Errorf("instructions do not give the limit: %s", ins)
+	}
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"search", map[string]any{"pattern": "needle", "path": "src", "files": true}, "src/a.txt"},
+		{"search", map[string]any{"pattern": "needle", "path": `["src"]`, "glob": "*.txt", "files": true}, "src/a.txt"},
+		{"search", map[string]any{"pattern": "needle", "glob": `["*.txt"]`, "files": true}, "src/a.txt"},
+		{"search", map[string]any{"pattern": "needle\n", "files": true}, "src/a.txt"},
+		{"tree", map[string]any{"path": `["."]`}, "a.txt"},
+		{"tree", map[string]any{"path": "[src]"}, "without the brackets"},
+		{"read", map[string]any{"file": "src/a.txt"}, "L1-10 of 50"},
+		{"read", map[string]any{"file": []any{"src/a.txt"}, "limit": 20}, "L1-20 of 50"},
+		{"run", map[string]any{"cmd": `["go","env","GOOS"]`}, "exit 0"},
+	} {
+		r, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: c.tool, Arguments: c.args})
+		if err != nil {
+			t.Errorf("%s %v: %v", c.tool, c.args, err)
+			continue
+		}
+		if !strings.Contains(text(r), c.want) {
+			t.Errorf("%s %v: no %q in:\n%s", c.tool, c.args, c.want, text(r))
+		}
 	}
 }

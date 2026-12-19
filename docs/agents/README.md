@@ -182,8 +182,8 @@ command is not part of Kimi Code.
 ### ZCode (Z.ai)
 
 In the app, open Settings → MCP and add a server: Name `kx`, Type "stdio
-(local command)", Command `kx`, Arguments `mcp` (or `mcp --tools core` for a
-small model), Scope "User" for all projects. Two fields matter:
+(local command)", Command `kx`, Arguments `mcp` (or `mcp --tools core --limit 60`
+for a small model), Scope "User" for all projects. Two fields matter:
 
 - **Command:** a desktop app may not see a PATH updated after it started,
   or may find an older kx first. The full path is safer, for example
@@ -237,12 +237,16 @@ backslashes in JSON).
 
 **Small or local models** (for example through Ollama). All 16 kx tools
 take about 20 KB of tool descriptions, 5,000 to 6,000 tokens, before the
-agent's own prompt. Three settings help:
+agent's own prompt. Four settings help:
 
 - Serve only the core tools (`read`, `search`, `tree`, `edit`, `run`, about
   5 KB): use `"args": ["mcp", "--tools", "core"]`, or add what the project
   needs, as in `"args": ["mcp", "--tools", "core,json,symbols"]`. The other
   commands still work through the shell.
+- Shorten kx's output with `"args": ["mcp", "--tools", "core", "--limit", "60"]`.
+  A call shows at most 60 lines instead of 200 and ends with the call for the
+  rest; the model can still ask for more with `limit`. Two broad searches at
+  the default took 7,000 tokens in one session.
 - Give the model a larger context window. Ollama's default is small: set
   `OLLAMA_CONTEXT_LENGTH=32768` (or more) for the Ollama server, or
   `PARAMETER num_ctx 32768` in a Modelfile. Otherwise the start of the prompt,

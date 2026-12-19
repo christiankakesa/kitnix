@@ -241,3 +241,24 @@ func TestParamsRepeatedFlag(t *testing.T) {
 		t.Errorf("glob array: %v %v", in, err)
 	}
 }
+
+// A list sent as its JSON text is a list; other text in brackets is a value.
+func TestParamsTextList(t *testing.T) {
+	for text, want := range map[string]string{
+		`["*.go","!x"]`: "*.go,!x",
+		`[ab]*.go`:      "[ab]*.go",
+		`[1]`:           "[1]",
+		`*.go`:          "*.go",
+	} {
+		in, err := core.ParseParams(testCmd(), map[string]any{"a": `["A"]`, "glob": text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(in.Strings("glob"), ","); got != want {
+			t.Errorf("glob %s: got %s, want %s", text, got, want)
+		}
+		if in.Arg(0) != `["A"]` {
+			t.Errorf("a plain argument was changed: %s", in.Arg(0))
+		}
+	}
+}

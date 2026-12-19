@@ -46,6 +46,8 @@ func PathErr(path string, err error) *Error {
 		next := "check the path; kx tree shows what exists"
 		if lostBackslashes(path) {
 			next = "a bash-like shell removes the backslashes of a Windows path; write it with /, as in C:/dir/file, or use a relative path"
+		} else if strings.HasPrefix(path, "[") && strings.HasSuffix(path, "]") {
+			next = "pass the path without the brackets, or a list as [\"a\", \"b\"]; kx tree shows what exists"
 		} else if near := nearPaths(path, osPath); len(near) > 0 {
 			next = "did you mean " + strings.Join(near, " or ") + "? kx tree shows what exists"
 		}

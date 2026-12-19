@@ -26,9 +26,10 @@ func Command(reg *core.Registry) *core.Command {
 	return &core.Command{
 		Name:     "mcp",
 		Summary:  "serve every command as an MCP tool over stdio",
-		Examples: []string{"claude mcp add kx -- kx mcp", "kx mcp --tools core,json   (small models: fewer tools, less context)"},
+		Examples: []string{"claude mcp add kx -- kx mcp", "kx mcp --tools core --limit 60   (small models: fewer tools, shorter output)"},
 		Flags: []core.Flag{
 			{Name: "tools", Kind: core.Strings, Usage: "serve only these tools, comma-separated or repeated; core = " + strings.Join(CoreTools, ", ") + "; default all"},
+			// --limit, a global flag, is the default limit of the served tools.
 		},
 		NoPaging: true,
 		Run: func(ctx context.Context, in *core.Input) (*core.Result, error) {
@@ -36,7 +37,7 @@ func Command(reg *core.Registry) *core.Command {
 			if err != nil {
 				return nil, err
 			}
-			if err := ServerWith(reg, set).Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
+			if err := ServerWith(reg, set, in.Limit).Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
 				return nil, core.Errf(core.ExitInternal, "check that the client speaks MCP over stdio", "mcp server stopped: %v", err)
 			}
 			return &core.Result{}, nil
@@ -82,15 +83,16 @@ func ToolSet(reg *core.Registry, specs []string) (map[string]bool, error) {
 }
 
 // Server builds the MCP server with one tool per command (except mcp itself).
-func Server(reg *core.Registry) *mcp.Server { return ServerWith(reg, nil) }
+func Server(reg *core.Registry) *mcp.Server { return ServerWith(reg, nil, core.DefaultLimit) }
 
 // ServerWith builds the MCP server with the tools in set, or every tool when
-// set is nil.
-func ServerWith(reg *core.Registry, set map[string]bool) *mcp.Server {
+// set is nil. limit is the number of lines or items a call shows when it has
+// no limit of its own.
+func ServerWith(reg *core.Registry, set map[string]bool, limit int) *mcp.Server {
 	instructions := "kx tools replace ad hoc scripts: read, search and edit files, outline code, " +
 		"query JSON/YAML/CSV, fetch URLs, run programs, and handle images, audio, video and SVG. " +
 		"eval runs Go code that calls the same tools. Parameters are the CLI flags, with _ for -. " +
-		"Output is bounded (200 lines by default); a cut output ends with the call for the next page, " +
+		fmt.Sprintf("Output is bounded (%d lines by default); ", limit) + "a cut output ends with the call for the next page, " +
 		"and an error ends with what to do next."
 	if set != nil {
 		var served []string
@@ -107,7 +109,7 @@ func ServerWith(reg *core.Registry, set map[string]bool) *mcp.Server {
 		if c.Name == "mcp" || (set != nil && !set[c.Name]) {
 			continue
 		}
-		s.AddTool(&mcp.Tool{Name: c.Name, Description: description(c), InputSchema: Schema(c)}, handler(c))
+		s.AddTool(&mcp.Tool{Name: c.Name, Description: description(c), InputSchema: Schema(c, limit)}, handler(c, limit))
 	}
 	return s
 }
@@ -124,8 +126,16 @@ func description(c *core.Command) string {
 	return d
 }
 
-// Schema builds the JSON Schema of a command's parameters.
-func Schema(c *core.Command) map[string]any {
+// listSchema accepts a list, or one value without the list: small models often
+// send "path": "src", and clients check calls against the schema before kx
+// sees them. anyOf rather than a list of types: more model APIs accept it.
+func listSchema(item map[string]any, usage string) map[string]any {
+	return map[string]any{"description": usage, "anyOf": []any{map[string]any{"type": "array", "items": item}, item}}
+}
+
+// Schema builds the JSON Schema of a command's parameters. limit is the
+// default limit it announces.
+func Schema(c *core.Command, limit int) map[string]any {
 	props := map[string]any{}
 	var required []string
 	for _, a := range c.Args {
@@ -134,7 +144,7 @@ func Schema(c *core.Command) map[string]any {
 			item["enum"] = a.Values
 		}
 		if a.Variadic {
-			props[a.Name] = map[string]any{"type": "array", "items": item, "description": a.Usage}
+			props[a.Name] = listSchema(item, a.Usage)
 		} else {
 			item["description"] = a.Usage
 			props[a.Name] = item
@@ -150,7 +160,7 @@ func Schema(c *core.Command) map[string]any {
 		props[strings.ReplaceAll(f.Name, "-", "_")] = flagSchema(f)
 	}
 	props["json"] = map[string]any{"type": "boolean", "description": "JSON output"}
-	props["limit"] = map[string]any{"type": "integer", "description": "max lines or items shown (default 200)"}
+	props["limit"] = map[string]any{"type": "integer", "description": fmt.Sprintf("max lines or items shown (default %d)", limit)}
 	if !c.NoPaging {
 		props["offset"] = map[string]any{"type": "integer", "description": "skip the first N lines or items"}
 	}
@@ -173,22 +183,21 @@ func flagSchema(f core.Flag) map[string]any {
 	case core.Int:
 		m["type"] = "integer"
 	case core.Strings:
-		m["type"] = "array"
-		m["items"] = map[string]any{"type": "string"}
+		item := map[string]any{"type": "string"}
+		if len(f.Values) > 0 {
+			item["enum"] = f.Values
+		}
+		return listSchema(item, d)
 	default:
 		m["type"] = "string"
 	}
 	if len(f.Values) > 0 {
-		if f.Kind == core.Strings {
-			m["items"] = map[string]any{"type": "string", "enum": f.Values}
-		} else {
-			m["enum"] = f.Values
-		}
+		m["enum"] = f.Values
 	}
 	return m
 }
 
-func handler(c *core.Command) mcp.ToolHandler {
+func handler(c *core.Command, limit int) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		params := map[string]any{}
 		if len(req.Params.Arguments) > 0 {
@@ -201,6 +210,9 @@ func handler(c *core.Command) mcp.ToolHandler {
 		in, err := core.ParseParams(c, params)
 		if err != nil {
 			return errResult(err), nil
+		}
+		if params["limit"] == nil {
+			in.Limit = limit
 		}
 		out := core.RunInput(ctx, in, core.Env{Mode: core.ModeMCP})
 		text := out.Stdout + out.Stderr

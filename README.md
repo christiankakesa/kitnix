@@ -95,7 +95,7 @@ Register the MCP server with Claude Code: `claude mcp add kx -- kx mcp`.
 For other agents, see [docs/agents](docs/agents/README.md). For small or
 local models, `kx mcp --tools core` serves only read, search, tree, edit and
 run (about 5 KB of tool descriptions instead of 20 KB); add others with
-commas (`--tools core,json`).
+commas (`--tools core,json`). `--limit 60` shortens the output of every call.
 
 ## Commands
 

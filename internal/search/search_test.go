@@ -3,6 +3,9 @@
 package search_test
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/christiankakesa/kx/internal/app"
@@ -45,4 +48,31 @@ func TestGolden(t *testing.T) {
 		{Name: "missing_path", Args: []string{"search", "x", "nope"}},
 		{Name: "json", Args: []string{"search", "Reverse", "--json", "-g", "*.go"}},
 	}, nil)
+}
+
+// A line break at the end of a pattern cannot match, so it is dropped: "no
+// matches" would be wrong. An inner one gets a hint.
+func TestPatternLineBreak(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("int main()\r\nback\\n\nother\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"main\\(\n"}, "1 match "},
+		{[]string{`main\(\n`}, "1 match "},
+		{[]string{"zzz|main\\(\r\n"}, "1 match "},
+		{[]string{"-F", "main()\n"}, "1 match "},
+		{[]string{"-F", `back\n`}, "1 match "},
+		{[]string{`back\\n`}, "1 match "},
+		{[]string{"zzz|\n"}, "no matches"},
+		{[]string{"main\nother"}, "cannot span a line break"},
+	} {
+		out := testutil.Exec(t, app.Registry(), dir, append([]string{"search"}, c.args...)...)
+		if !strings.Contains(out.Stdout, c.want) {
+			t.Errorf("%q: no %q in:\n%s%s", c.args, c.want, out.Stdout, out.Stderr)
+		}
+	}
 }

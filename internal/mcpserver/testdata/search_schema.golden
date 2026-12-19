@@ -26,11 +26,18 @@
       "type": "boolean"
     },
     "glob": {
-      "description": "only paths matching; !glob excludes; repeatable",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "only paths matching; !glob excludes; repeatable"
     },
     "hidden": {
       "description": "include dot files",
@@ -61,11 +68,18 @@
       "type": "integer"
     },
     "path": {
-      "description": "files or directories (default .)",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "files or directories (default .)"
     },
     "pattern": {
       "description": "RE2 regular expression",
