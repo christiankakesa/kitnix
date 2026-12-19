@@ -257,8 +257,20 @@ agent's own prompt. Four settings help:
   were kx's and 20 came from the document, PDF, presentation and spreadsheet
   plugins. Replies were then cut off in the middle.
 
-A small model also makes more mistakes when it changes things. Keep the
-agent's approval prompts on, or work on a copy or a clean git checkout.
+**A small model can run destructive commands.** In one test, a 4B model
+described a sensible plan to reorganise a project, got a "yes", and then
+proposed a command with `rm -rf Users`, run from `/`. Only the agent's
+approval prompt stopped it. So:
+
+- Keep approval prompts on, and read each command, not just the plan. Never
+  give a small model full access.
+- Use it to read, search and make small edits. Do large moves and deletions
+  yourself, or with a stronger model.
+- A copy of the project does not protect the rest of your disk: a command can
+  reach outside it. For unattended work, use a container or a virtual machine
+  that cannot see your files.
+- The rules in `AGENTS.md` help, but they are instructions, not a barrier. kx
+  is not one either: `kx run` runs whatever program it is given.
 
 Some agents also limit how long a tool call may run (ZCode: Timeout MS,
 30 seconds by default). Raise it, for example to 10 minutes, if you run
