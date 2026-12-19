@@ -3,6 +3,9 @@
 package tree_test
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/christiankakesa/kx/internal/app"
@@ -24,4 +27,24 @@ func TestGolden(t *testing.T) {
 		{Name: "missing", Args: []string{"tree", "nope"}},
 		{Name: "json", Args: []string{"tree", "util", "--json", "-d", "1"}},
 	}, nil)
+}
+
+// Version control directories are never walked, and the output must say so,
+// with --hidden too.
+func TestVCSReported(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{".svn", "src/.svn", "src/.git"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"tree"}, {"tree", "--hidden"}, {"tree", "--limit", "1"}} {
+		out := testutil.Exec(t, app.Registry(), dir, args...)
+		if want := "not shown: .git, .svn (in 2 directories)\n"; !strings.Contains(out.Stdout, want) {
+			t.Errorf("%v: no %q in:\n%s", args, want, out.Stdout)
+		}
+	}
+	if out := testutil.Exec(t, app.Registry(), dir, "tree", "--json"); !strings.Contains(out.Stdout, `"vcs_skipped":{".git":1,".svn":2}`) {
+		t.Errorf("--json does not report them: %s", out.Stdout)
+	}
 }

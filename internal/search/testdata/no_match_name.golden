@@ -1,0 +1,4 @@
+$ kx search strings_test
+no matches (10 files scanned, 1 binary skipped)
+kx search looks inside files; the pattern does match 1 file name: util/strings_test.go
+[exit 1]

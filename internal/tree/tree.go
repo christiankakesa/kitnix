@@ -195,6 +195,22 @@ func plural(n int, w string) string {
 	return strconv.Itoa(n) + " " + w + "s"
 }
 
+// vcsSummary names the version control directories the walk left out, so that
+// nobody concludes from the tree that they do not exist.
+func vcsSummary(vcs map[string]int) string {
+	names := make([]string, 0, len(vcs))
+	for name := range vcs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for i, name := range names {
+		if n := vcs[name]; n > 1 {
+			names[i] = fmt.Sprintf("%s (in %d directories)", name, n)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
 func run(_ context.Context, in *core.Input) (*core.Result, error) {
 	p := in.Arg(0)
 	if p == "" {
@@ -212,7 +228,9 @@ func run(_ context.Context, in *core.Input) (*core.Result, error) {
 	if !st.IsDir() {
 		return nil, core.Errf(core.ExitUsage, "kx read "+core.Quote(p), "%s is a file, not a directory", p)
 	}
-	root, truncated, err := Build(osPath, fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore")})
+	vcs := map[string]int{}
+	root, truncated, err := Build(osPath, fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"),
+		OnVCS: func(name string) { vcs[name]++ }})
 	if err != nil {
 		return nil, core.PathErr(p, err)
 	}
@@ -239,8 +257,13 @@ func run(_ context.Context, in *core.Input) (*core.Result, error) {
 	if truncated {
 		res.Footer = append(res.Footer, fmt.Sprintf("… stopped after %d entries; totals are partial. next: run kx tree on a subdirectory", MaxWalk))
 	}
-	res.Data = map[string]any{"root": filepath.ToSlash(p), "entries": all[start:end], "files": root.Files,
+	data := map[string]any{"root": filepath.ToSlash(p), "entries": all[start:end], "files": root.Files,
 		"dirs": root.Dirs, "size": root.Size, "partial": truncated}
+	if len(vcs) > 0 {
+		res.Footer = append([]string{"not shown: " + vcsSummary(vcs)}, res.Footer...)
+		data["vcs_skipped"] = vcs
+	}
+	res.Data = data
 	res.Page = core.OffsetPage("entries", start, end, len(all), 0)
 	res.Page.Items = "entries"
 	return res, nil

@@ -38,6 +38,8 @@ func TestGolden(t *testing.T) {
 		{Name: "one_missing", Args: []string{"search", "Greet", "main.go", "nope.go"}},
 		{Name: "anchored", Args: []string{"search", "^func", "-g", "*.go"}},
 		{Name: "no_match", Args: []string{"search", "zzzqqq"}},
+		{Name: "no_match_name", Args: []string{"search", "strings_test"}},
+		{Name: "no_match_path", Args: []string{"search", `\.svn/`}},
 		{Name: "bad_regex", Args: []string{"search", "(?<=x)y"}},
 		{Name: "bad_flag", Args: []string{"search", "x", "--glbo", "*.go"}},
 		{Name: "missing_path", Args: []string{"search", "x", "nope"}},

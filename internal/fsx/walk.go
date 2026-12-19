@@ -17,6 +17,8 @@ type WalkOptions struct {
 	Hidden   bool // visit dot files and dot directories (VCS directories are always skipped)
 	NoIgnore bool // do not read .gitignore, .ignore or .git/info/exclude
 	MaxDepth int  // 0 = unlimited; children of the root have depth 1
+	// OnVCS, if set, is called with the name of each VCS directory left out.
+	OnVCS func(name string)
 }
 
 // Entry is one visited path.
@@ -79,6 +81,9 @@ func (w *walker) dir(osPath, rel string, depth int, m *gitignore.Matcher) error 
 		name := d.Name()
 		isDir := d.IsDir()
 		if isDir && vcsDirs[name] {
+			if w.opt.OnVCS != nil {
+				w.opt.OnVCS(name)
+			}
 			continue
 		}
 		if !w.opt.Hidden && strings.HasPrefix(name, ".") {

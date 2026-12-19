@@ -28,6 +28,9 @@ than ad hoc scripts.
    If you find none, ask instead of guessing.
 9. On Windows, write paths with `/` (`C:/dir/file`) or relative to the project:
    bash-like shells remove unquoted backslashes.
+10. Ask before you install software, or delete, move or rename more than a
+    file or two. Say what will change, and check for a backup or a clean
+    version control state first.
 
 ## Commands
 

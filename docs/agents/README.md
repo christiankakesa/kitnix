@@ -237,7 +237,7 @@ backslashes in JSON).
 
 **Small or local models** (for example through Ollama). All 16 kx tools
 take about 20 KB of tool descriptions, 5,000 to 6,000 tokens, before the
-agent's own prompt. Two settings help:
+agent's own prompt. Three settings help:
 
 - Serve only the core tools (`read`, `search`, `tree`, `edit`, `run`, about
   5 KB): use `"args": ["mcp", "--tools", "core"]`, or add what the project
@@ -247,6 +247,14 @@ agent's own prompt. Two settings help:
   `OLLAMA_CONTEXT_LENGTH=32768` (or more) for the Ollama server, or
   `PARAMETER num_ctx 32768` in a Modelfile. Otherwise the start of the prompt,
   with the tool descriptions, can be dropped without a word.
+- Turn off the agent's own plugins and MCP servers that you do not use: their
+  tools are sent with every request too. In one ZCode session with a 32,768
+  token window, the first request took 29,000 tokens: 60 tools, of which 5
+  were kx's and 20 came from the document, PDF, presentation and spreadsheet
+  plugins. Replies were then cut off in the middle.
+
+A small model also makes more mistakes when it changes things. Keep the
+agent's approval prompts on, or work on a copy or a clean git checkout.
 
 Some agents also limit how long a tool call may run (ZCode: Timeout MS,
 30 seconds by default). Raise it, for example to 10 minutes, if you run

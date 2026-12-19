@@ -37,14 +37,17 @@ func UsageErr(next, format string, args ...any) *Error {
 // PathErr turns an I/O error on path into a user-facing Error with the right code.
 func PathErr(path string, err error) *Error {
 	var pe *fs.PathError
+	osPath := ""
 	if errors.As(err, &pe) {
-		err = pe.Err
+		err, osPath = pe.Err, pe.Path
 	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		next := "check the path; kx tree shows what exists"
 		if lostBackslashes(path) {
 			next = "a bash-like shell removes the backslashes of a Windows path; write it with /, as in C:/dir/file, or use a relative path"
+		} else if near := nearPaths(path, osPath); len(near) > 0 {
+			next = "did you mean " + strings.Join(near, " or ") + "? kx tree shows what exists"
 		}
 		return &Error{Code: ExitNotFound, Msg: path + ": no such file or directory", Next: next, Err: err}
 	case errors.Is(err, fs.ErrPermission):

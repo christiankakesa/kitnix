@@ -94,6 +94,7 @@ type Summary struct {
 	SkippedLarge  int
 	Total         int      // matching lines, all files
 	Missing       []string // paths that could not be read, when others could
+	Names         []string // without any match: files whose path matches the pattern
 }
 
 type job struct {
@@ -195,6 +196,13 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		if r != nil {
 			sum.Files = append(sum.Files, r)
 			sum.Total += r.Count
+		}
+	}
+	if sum.Total == 0 {
+		for _, j := range jobs {
+			if o.Pattern.MatchString(j.display) {
+				sum.Names = append(sum.Names, j.display)
+			}
 		}
 	}
 	return sum, nil
@@ -364,13 +372,35 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		return nil, err
 	}
 	if sum.Total == 0 {
-		return &core.Result{Exit: core.ExitNoMatch, Lines: []string{"no matches (" + scanned(sum) + ")"},
-			Data: map[string]any{"matches": []Match{}, "total": 0, "files": 0, "scanned": sum.Scanned}}, nil
+		res := &core.Result{Exit: core.ExitNoMatch, Lines: []string{"no matches (" + scanned(sum) + ")"}}
+		data := map[string]any{"matches": []Match{}, "total": 0, "files": 0, "scanned": sum.Scanned}
+		if hint := nameHint(in.Arg(0), sum.Names); hint != "" {
+			res.Lines = append(res.Lines, hint)
+			data["hint"] = hint
+		}
+		res.Data = data
+		return res, nil
 	}
 	if in.Bool("files") || in.Bool("count") {
 		return fileList(in, sum), nil
 	}
 	return matchList(in, sum), nil
+}
+
+// nameHint is the second line of an empty search that was probably meant for
+// file names: "no matches" alone reads as "there is no such file".
+func nameHint(pattern string, names []string) string {
+	if n := len(names); n > 0 {
+		list := strings.Join(names[:min(n, 3)], ", ")
+		if n > 3 {
+			list += ", …"
+		}
+		return fmt.Sprintf("kx search looks inside files; the pattern does match %s: %s", plural(n, "file name"), list)
+	}
+	if strings.Contains(pattern, "/") && !strings.Contains(pattern, "://") {
+		return "kx search looks inside files, not at file or directory names; for those use kx tree --depth 5 --hidden"
+	}
+	return ""
 }
 
 func scanned(s *Summary) string {
