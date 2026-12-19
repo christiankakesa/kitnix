@@ -48,3 +48,36 @@ func TestVCSReported(t *testing.T) {
 		t.Errorf("--json does not report them: %s", out.Stdout)
 	}
 }
+
+func TestGlob(t *testing.T) {
+	dir := t.TempDir()
+	for f, s := range map[string]string{"a/b/c/deep.mjs": "x", "empty.mjs": "", "a/main.go": "x", "a/x.go": "x", ".gitignore": "out/\n", "out/gen.mjs": "xy"} {
+		p := filepath.Join(dir, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"-g", "*.mjs"}, 0, "2 files, 1 B\na/b/c/deep.mjs 1 B\nempty.mjs 0 B\n"},
+		{[]string{"-g", "*.mjs", "--no-ignore"}, 0, "3 files, 3 B\na/b/c/deep.mjs 1 B\nempty.mjs 0 B\nout/gen.mjs 2 B\n"},
+		{[]string{"a", "-g", "*.mjs"}, 0, "1 file, 1 B\na/b/c/deep.mjs 1 B\n"},
+		{[]string{"-g", "*.mjs", "--depth", "1"}, 0, "1 file, 0 B\nempty.mjs 0 B\n"},
+		{[]string{"-g", "!*.mjs"}, 0, "2 files, 2 B\na/main.go 1 B\na/x.go 1 B\n"},
+		{[]string{"-g", "*.mjs", "--limit", "1"}, 0, "next: kx tree --glob '*.mjs' --limit 1 --offset 1"},
+		{[]string{"-g", "*.js"}, 1, "no file passes --glob *.js; files there: .go (2), .mjs (2)\n"},
+		{[]string{"-g", "[", "a"}, 2, "bad --glob"},
+		{[]string{"-g", "*.go", "--dirs"}, 2, "cannot be combined"},
+	} {
+		out := testutil.Exec(t, app.Registry(), dir, append([]string{"tree"}, c.args...)...)
+		if got := out.Stdout + out.Stderr; out.Code != c.code || !strings.Contains(got, c.want) {
+			t.Errorf("%q: exit %d, want %d with:\n%s\ngot:\n%s", c.args, out.Code, c.code, c.want, got)
+		}
+	}
+}

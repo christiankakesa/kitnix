@@ -49,7 +49,7 @@ version, use `sh -s -- --version v1.0.0` (Linux and macOS) or set
 - **With Go 1.27 or newer:**
   `CGO_ENABLED=0 go install github.com/christiankakesa/kx/cmd/kx@latest`.
 
-Check it: `kx help` prints the version on its first line, and `kx doctor`
+Check it: `kx --version` prints the version, and `kx doctor`
 shows the optional external tools (ffmpeg, whisper.cpp).
 
 **"kx: command not found" inside an editor.** Desktop apps started from the

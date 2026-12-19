@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/christiankakesa/kx/internal/core"
 )
@@ -35,6 +36,8 @@ func Command() *core.Command {
 			{Name: "tail", Kind: core.Int, Usage: "last lines shown (default the rest of limit)"},
 			{Name: "shell", Kind: core.Bool, Usage: "run through sh -c (cmd /C on Windows) for pipes"},
 			{Name: "cwd", Kind: core.String, Usage: "working directory"},
+			{Name: "width", Kind: core.Int, Default: "300", Usage: "characters shown per line"},
+			{Name: "ok-codes", Kind: core.String, Usage: "more exit codes that mean success: 1-7 or 1,3"},
 			{Name: "save", Kind: core.String, Usage: "also write the full output to this file"},
 		},
 		Examples: []string{"kx run --timeout 5m -- go test ./...", "kx run --shell -- 'make 2>&1 | grep -v warn'"},
@@ -53,6 +56,7 @@ type Options struct {
 	Head    int
 	Tail    int
 	Save    string // keep the full output here; "" = temp file, kept only if output was cut
+	Width   int    // lines longer than this will be cut, see core.Clipped
 }
 
 // Outcome of a run.
@@ -66,6 +70,26 @@ type Outcome struct {
 	Tail     []string      `json:"tail"`
 	Omitted  int           `json:"omitted"`
 	Log      string        `json:"log,omitempty"` // full output file, when kept
+
+	cut cutLines
+}
+
+// cutLines describes the shown lines that are too long to be shown whole.
+type cutLines struct {
+	n, first, last int // how many, and the line numbers of the first and last one
+	longest        int // in characters
+}
+
+func (c *cutLines) add(lines []string, from, width int) {
+	for i, l := range lines {
+		if !core.Clipped(l, width) {
+			continue
+		}
+		if c.n++; c.n == 1 {
+			c.first = from + i
+		}
+		c.last, c.longest = from+i, max(c.longest, utf8.RuneCountInString(l))
+	}
 }
 
 // Run runs the program and collects its combined stdout and stderr.
@@ -150,7 +174,11 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 	out := &Outcome{Duration: time.Since(start), Lines: col.n, Head: nonNil(col.headLines), Tail: nonNil(col.tailLines())}
 	out.Millis = out.Duration.Milliseconds()
 	out.Omitted = out.Lines - len(out.Head) - len(out.Tail)
-	if out.Omitted > 0 || o.Save != "" {
+	if o.Width > 0 {
+		out.cut.add(out.Head, 1, o.Width)
+		out.cut.add(out.Tail, out.Lines-len(out.Tail)+1, o.Width)
+	}
+	if out.Omitted > 0 || out.cut.n > 0 || o.Save != "" {
 		out.Log = logPath
 	} else {
 		os.Remove(logPath)
@@ -257,7 +285,14 @@ func FormatDuration(d time.Duration) string {
 }
 
 func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
-	o := Options{Args: in.Args, Shell: in.Bool("shell"), Timeout: in.Duration("timeout"), Save: in.String("save")}
+	o := Options{Args: in.Args, Shell: in.Bool("shell"), Timeout: in.Duration("timeout"), Save: in.String("save"), Width: in.Int("width")}
+	if o.Width < 1 {
+		return nil, core.UsageErr("use --width 1 or more", "--width must be positive")
+	}
+	okCode, err := parseCodes(in.String("ok-codes"))
+	if err != nil {
+		return nil, err
+	}
 	if o.Timeout < 0 {
 		return nil, core.UsageErr("use --timeout 0 for no timeout", "--timeout must not be negative")
 	}
@@ -284,14 +319,17 @@ func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	res := &core.Result{Data: out}
+	res := &core.Result{Data: out, Width: o.Width}
 	status := fmt.Sprintf("exit %d in %s", out.Exit, FormatDuration(out.Duration))
 	switch {
 	case out.TimedOut:
 		status = fmt.Sprintf("timeout after %s (killed)", FormatDuration(o.Timeout))
 		res.Exit = core.ExitTimeout
-	case out.Exit != 0:
+	case !okCode(out.Exit):
 		res.Exit = core.ExitFailed
+	}
+	if o.Shell && runtime.GOOS == "windows" {
+		status += " (cmd.exe)" // the errors of a command written for sh do not say so
 	}
 	if out.Lines == 0 {
 		status += ", no output"
@@ -309,17 +347,66 @@ func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
 			out.Omitted, core.Quote(out.Log), from, from+min(out.Omitted, in.Limit)-1))
 	}
 	res.Lines = append(res.Lines, out.Tail...)
-	if out.Log != "" && out.Omitted == 0 {
+	if o.Save != "" && out.Omitted == 0 {
 		res.Footer = []string{"full output: " + out.Log}
+	}
+	if c := out.cut; c.n > 0 {
+		lines := "1 line"
+		if c.n > 1 {
+			lines = strconv.Itoa(c.n) + " lines"
+		}
+		res.Footer = append(res.Footer, fmt.Sprintf("%s cut at %d characters. next: kx read %s --lines %d:%d --width %d",
+			lines, o.Width, core.Quote(out.Log), c.first, c.last, min(c.longest, maxWidthHint)))
 	}
 	if out.TimedOut {
 		res.Footer = append(res.Footer, "next: raise --timeout, or run a narrower command")
 	}
-	if o.Shell && out.Exit != 0 && runtime.GOOS == "windows" && unknownToCmd(out) {
-		res.Footer = append(res.Footer, "next: "+windowsHint)
+	if o.Shell && res.Exit == core.ExitFailed && runtime.GOOS == "windows" {
+		if unknownToCmd(out) {
+			res.Footer = append(res.Footer, "next: "+windowsHint)
+		} else if shSyntax.MatchString(strings.Join(o.Args, " ")) {
+			res.Footer = append(res.Footer, "next: "+cmdSyntaxHint)
+		}
 	}
 	return res, nil
 }
+
+// maxWidthHint keeps the suggested kx read below the cap on one output.
+const maxWidthHint = core.MaxBytes / 2
+
+// parseCodes reads --ok-codes ("1-7,16") as a test for success. 0 always is.
+func parseCodes(s string) (func(int) bool, error) {
+	type span struct{ from, to int }
+	spans := []span{{0, 0}}
+	if s != "" {
+		for _, part := range strings.Split(s, ",") {
+			from, to, isRange := strings.Cut(strings.TrimSpace(part), "-")
+			if !isRange {
+				to = from
+			}
+			a, errA := strconv.Atoi(from)
+			b, errB := strconv.Atoi(to)
+			if errA != nil || errB != nil || a < 0 || b < a {
+				return nil, core.UsageErr("use codes and ranges: --ok-codes 1-7 or --ok-codes 1,3", "bad --ok-codes %q", s)
+			}
+			spans = append(spans, span{a, b})
+		}
+	}
+	return func(code int) bool {
+		for _, sp := range spans {
+			if code >= sp.from && code <= sp.to {
+				return true
+			}
+		}
+		return false
+	}, nil
+}
+
+// shSyntax matches what sh understands and cmd.exe passes on to the program
+// as plain text: a ; list, $(…), and single quotes.
+var shSyntax = regexp.MustCompile(`;(\s|$)|\$\(|(^|[\s=])'`)
+
+const cmdSyntaxHint = "on Windows --shell runs cmd.exe, not sh: use & or && instead of ; and double quotes instead of single ones; $(...) does not work"
 
 // windowsHint is for commands written for a Unix shell.
 const windowsHint = "on Windows --shell runs cmd.exe, without Unix tools (where instead of which); for files use kx search, kx tree and kx read"

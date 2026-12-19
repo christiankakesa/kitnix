@@ -1,4 +1,4 @@
 $ kx search '\.svn/'
 no matches (10 files scanned, 1 binary skipped)
-kx search looks inside files, not at file or directory names; for those use kx tree --depth 5 --hidden
+kx search looks inside files, not at file or directory names; to find files by name use kx tree --glob '*name*'
 [exit 1]

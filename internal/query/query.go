@@ -20,7 +20,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/itchyny/gojq"
 
@@ -316,7 +315,7 @@ func (e *emitter) add(v any) {
 	if err != nil {
 		b = []byte(fmt.Sprint(v))
 	}
-	if utf8.RuneCount(b) > core.MaxLineRunes {
+	if core.Clipped(string(b), core.MaxLineRunes) {
 		e.long = true
 	}
 	e.lines = append(e.lines, string(b))

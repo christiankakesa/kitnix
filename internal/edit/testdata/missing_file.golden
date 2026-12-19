@@ -1,5 +1,5 @@
 $ kx edit nope.go --old a --new b
 [stderr]
 error: nope.go: no such file or directory
-next: kx edit changes existing files only; check the path with kx tree
+next: check the path with kx tree; to make a new file: kx edit FILE --create --new TEXT
 [exit 3]

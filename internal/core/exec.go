@@ -34,6 +34,13 @@ func Exec(ctx context.Context, reg *Registry, argv []string, env Env) Outcome {
 	if name == "help" || name == "--help" || name == "-h" {
 		return helpOutcome(reg, argv[1:])
 	}
+	switch name {
+	case "version", "--version", "-V", "-v":
+		if jsonOut {
+			return Outcome{Stdout: marshal(jsonOK{OK: true, Data: map[string]any{"version": Version}})}
+		}
+		return Outcome{Stdout: "kx " + Version + "\n"}
+	}
 	cmd := reg.Get(name)
 	if cmd == nil {
 		return errOutcome(jsonOut, unknownCommand(reg, name))

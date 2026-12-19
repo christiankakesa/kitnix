@@ -143,3 +143,56 @@ func TestEditThroughSymlink(t *testing.T) {
 		t.Fatalf("target = %q", b)
 	}
 }
+
+func TestCreate(t *testing.T) {
+	reg, dir := app.Registry(), t.TempDir()
+	for _, c := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"a/b/new.md", "--new", "# Note\ntext\n", "--dry-run"}, core.ExitOK, "ok (dry run, not written) a/b/new.md: new file, 2 lines"},
+		{[]string{"a/b/new.md", "--new", "# Note\ntext\n"}, core.ExitOK, "ok a/b/new.md: new file, 2 lines"},
+		{[]string{"a/b/new.md", "--new", "other"}, core.ExitPrecondition, "already exists"},
+		{[]string{"a/b/new.md", "--new", "other", "--dry-run"}, core.ExitPrecondition, "already exists"},
+		{[]string{"a", "--new", "x"}, core.ExitPrecondition, "already exists"},
+		{[]string{"empty", "--new", ""}, core.ExitOK, "0 lines"},
+		{[]string{"x", "--new", "x", "--old", "y"}, core.ExitUsage, "cannot be combined"},
+		{[]string{"x"}, core.ExitUsage, "missing --new"},
+	} {
+		out := testutil.Exec(t, reg, dir, append([]string{"edit", "--create"}, c.args...)...)
+		if out.Code != c.code || !strings.Contains(out.Stdout+out.Stderr, c.want) {
+			t.Errorf("%q: exit %d, want %d with %q:\n%s%s", c.args, out.Code, c.code, c.want, out.Stdout, out.Stderr)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "a/b/new.md")); err != nil || string(b) != "# Note\ntext\n" {
+		t.Errorf("content %q, %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "x")); err == nil {
+		t.Error("a refused call made a file")
+	}
+}
+
+// Of several agents making the same file at once, exactly one succeeds.
+func TestCreateConcurrent(t *testing.T) {
+	reg, dir := app.Registry(), t.TempDir()
+	codes := make(chan int)
+	for range 8 {
+		go func() {
+			codes <- core.Exec(context.Background(), reg, []string{"edit", "n.md", "--create", "--new", "x"}, core.Env{Dir: dir}).Code
+		}()
+	}
+	ok := 0
+	for range 8 {
+		switch c := <-codes; c {
+		case core.ExitOK:
+			ok++
+		case core.ExitPrecondition:
+		default:
+			t.Errorf("exit %d", c)
+		}
+	}
+	if ok != 1 {
+		t.Errorf("%d calls made the file, want 1", ok)
+	}
+}

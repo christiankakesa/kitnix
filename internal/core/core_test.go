@@ -262,3 +262,25 @@ func TestParamsTextList(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionCommand(t *testing.T) {
+	for _, a := range []string{"version", "--version", "-V", "-v"} {
+		out := core.Exec(t.Context(), core.NewRegistry(), []string{a}, core.Env{})
+		if out.Code != 0 || out.Stdout != "kx "+core.Version+"\n" {
+			t.Errorf("kx %s: exit %d, %q", a, out.Code, out.Stdout)
+		}
+	}
+	if out := core.Exec(t.Context(), core.NewRegistry(), []string{"version", "--json"}, core.Env{}); !strings.Contains(out.Stdout, `"version":"`+core.Version+`"`) {
+		t.Errorf("--json: %s", out.Stdout)
+	}
+}
+
+// A few characters too many are shown: the marker would be as long.
+func TestClipLineSlack(t *testing.T) {
+	for n, cut := range map[int]bool{300: false, 306: false, 330: false, 331: true} {
+		s := strings.Repeat("é", n)
+		if got := core.ClipLine(s, 300) != s; got != cut {
+			t.Errorf("%d characters at width 300: cut %v, want %v", n, got, cut)
+		}
+	}
+}

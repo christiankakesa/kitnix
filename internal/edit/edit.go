@@ -8,9 +8,12 @@ package edit
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
@@ -24,7 +27,7 @@ func Command() *core.Command {
 	return &core.Command{
 		Name:    "edit",
 		Summary: "exact text replacement; fails if --old is missing or not unique",
-		Args:    []core.Arg{{Name: "file", Usage: "file to change", Required: true}},
+		Args:    []core.Arg{{Name: "file", Usage: "file to change or create", Required: true}},
 		Flags: []core.Flag{
 			{Name: "old", Kind: core.String, Usage: "exact text to replace"},
 			{Name: "new", Kind: core.String, Usage: "replacement text (may be empty)"},
@@ -33,6 +36,7 @@ func Command() *core.Command {
 			{Name: "new-file", Kind: core.String, Usage: "read --new from a file"},
 			{Name: "edits", Kind: core.String, Usage: `JSON [{"old":…,"new":…,"all":false}], all-or-nothing`},
 			{Name: "stdin", Kind: core.Bool, Usage: "read the --edits JSON from stdin"},
+			{Name: "create", Kind: core.Bool, Usage: "make a new file from --new"},
 			{Name: "dry-run", Kind: core.Bool, Usage: "check and report, do not write"},
 			{Name: "show", Kind: core.Bool, Usage: "print the changed lines afterwards"},
 		},
@@ -217,7 +221,65 @@ func squash(s string) (string, []int) {
 	return b.String(), idx
 }
 
+// create makes a new file from --new or --new-file, and the folders it needs.
+// O_EXCL makes the check and the creation one step: of two agents that make
+// the same file at once, one gets the error.
+func create(in *core.Input) (*core.Result, error) {
+	for _, f := range []string{"old", "old-file", "edits", "stdin", "all"} {
+		if in.IsSet(f) {
+			return nil, core.UsageErr("kx edit FILE --create --new TEXT", "--create and --%s cannot be combined", f)
+		}
+	}
+	if !in.IsSet("new") && !in.IsSet("new-file") {
+		return nil, core.UsageErr("kx edit FILE --create --new TEXT (or --new-file F)", "missing --new")
+	}
+	text, err := textFlag(in, "new")
+	if err != nil {
+		return nil, err
+	}
+	name, dry := in.Arg(0), in.Bool("dry-run")
+	p := in.Path(name)
+	exists := core.Errf(core.ExitPrecondition, "choose another name, or change the file with --old and --new", "%s already exists", name)
+	if _, err := os.Lstat(p); err == nil {
+		return nil, exists
+	}
+	if !dry {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return nil, core.PathErr(name, err)
+		}
+		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			return nil, exists
+		}
+		if err != nil {
+			return nil, core.PathErr(name, err)
+		}
+		_, err = f.WriteString(text)
+		if err = errors.Join(err, f.Close()); err != nil {
+			os.Remove(p)
+			return nil, core.PathErr(name, err)
+		}
+	}
+	lines := strings.Count(text, "\n")
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		lines++
+	}
+	verb := "ok"
+	if dry {
+		verb = "ok (dry run, not written)"
+	}
+	res := &core.Result{Lines: []string{verb + " " + name + ": new file, " + plural(lines, "line")},
+		Data: map[string]any{"path": name, "created": !dry, "lines": lines}}
+	if in.Bool("show") && lines > 0 {
+		res.Lines = append(res.Lines, showLines(text, []Change{{Lines: []int{1}, NewLines: lines}})...)
+	}
+	return res, nil
+}
+
 func run(_ context.Context, in *core.Input) (*core.Result, error) {
+	if in.Bool("create") {
+		return create(in)
+	}
 	edits, err := gatherEdits(in)
 	if err != nil {
 		return nil, err
@@ -228,7 +290,7 @@ func run(_ context.Context, in *core.Input) (*core.Result, error) {
 	if err != nil {
 		e := core.PathErr(name, err)
 		if e.Code == core.ExitNotFound {
-			e.Next = "kx edit changes existing files only; check the path with kx tree"
+			e.Next = "check the path with kx tree; to make a new file: kx edit FILE --create --new TEXT"
 		}
 		return nil, e
 	}

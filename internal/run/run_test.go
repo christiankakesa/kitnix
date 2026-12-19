@@ -48,6 +48,11 @@ func helper(mode string) int {
 	case "sleep":
 		time.Sleep(time.Duration(n) * time.Second)
 		return 0
+	case "long": // line 2 has n characters, line 4 a few more than 300
+		fmt.Printf("a\n%s\nb\n%s\n", strings.Repeat("x", n-3)+"END", strings.Repeat("y", 303)+"END")
+		return 0
+	case "exit":
+		return n
 	case "silent":
 		return 0
 	}
@@ -161,6 +166,41 @@ func TestQuotedCommand(t *testing.T) {
 		out := core.Exec(t.Context(), reg, c.args, core.Env{Dir: t.TempDir(), Mode: core.ModeScript})
 		if out.Code != core.ExitNotFound || !strings.Contains(out.Stderr, c.next) {
 			t.Errorf("%v: exit %d, want %d with %q in:\n%s", c.args, out.Code, core.ExitNotFound, c.next, out.Stderr)
+		}
+	}
+}
+
+// A long line is cut with the command that shows it whole, and that command works.
+func TestLongLine(t *testing.T) {
+	t.Setenv("KX_TEST_HELPER", "long:1000")
+	reg, dir := app.Registry(), t.TempDir()
+	out := testutil.Exec(t, reg, dir, "run", os.Args[0])
+	_, next, ok := strings.Cut(out.Stdout, "1 line cut at 300 characters. next: kx ")
+	if !ok || !strings.Contains(out.Stdout, "yEND\n") || strings.Contains(out.Stdout, "xEND") {
+		t.Fatalf("want line 2 cut and line 4 whole:\n%s", out.Stdout)
+	}
+	args := strings.Fields(strings.ReplaceAll(next, "'", ""))
+	t.Cleanup(func() { os.Remove(args[1]) })
+	if out := testutil.Exec(t, reg, dir, args...); !strings.Contains(out.Stdout, "L2-2 of 4\n") || !strings.Contains(out.Stdout, "xEND\n") {
+		t.Errorf("%q does not show the whole line:\n%s%s", next, out.Stdout, out.Stderr)
+	}
+	if out := testutil.Exec(t, reg, dir, "run", "--width", "1000", os.Args[0]); !strings.Contains(out.Stdout, "xEND\n") || strings.Contains(out.Stdout, "next:") {
+		t.Errorf("--width 1000:\n%s", out.Stdout)
+	}
+	if out := testutil.Exec(t, reg, dir, "run", "--json", "--width", "1000", os.Args[0]); !strings.Contains(out.Stdout, "xEND") {
+		t.Errorf("--json --width 1000:\n%s", out.Stdout)
+	}
+}
+
+func TestOKCodes(t *testing.T) {
+	reg := app.Registry()
+	for _, c := range []struct{ exit, codes, want string }{
+		{"1", "1-7", "0"}, {"0", "1-7", "0"}, {"8", "1-7", "7"}, {"16", "1-7,16", "0"}, {"3", "1, 3", "0"}, {"1", "", "7"}, {"0", "7-1", "2"}, {"0", "x", "2"},
+	} {
+		t.Setenv("KX_TEST_HELPER", "exit:"+c.exit)
+		out := testutil.Exec(t, reg, t.TempDir(), "run", "--ok-codes", c.codes, os.Args[0])
+		if strconv.Itoa(out.Code) != c.want || c.want != "2" && !strings.HasPrefix(out.Stdout, "exit "+c.exit+" in ") {
+			t.Errorf("child exit %s, --ok-codes %q: exit %d, want %s:\n%s%s", c.exit, c.codes, out.Code, c.want, out.Stdout, out.Stderr)
 		}
 	}
 }

@@ -43,7 +43,9 @@ than ad hoc scripts.
 | Read lines 40-80 | `kx read path --lines 40:80` (`40:+20` = 20 lines; `-50:` = last 50; several files at once) |
 | Search | `kx search 'regex' [paths] -g '*.go' -g '!vendor/**' [-i] [-F] [-C 2 or -A/-B N] [-l]` (line numbers always shown) |
 | Directory overview | `kx tree [dir] --depth 2` (counts and sizes, respects .gitignore) |
+| Find files by name | `kx tree [dir] --glob '*.test.ts' [--no-ignore] [--hidden]` (any depth, one path per line) |
 | Exact replacement | `kx edit path --old 'exact text' --new 'replacement'` |
+| New text file | `kx edit path --create --new 'text'` (never overwrites; makes missing folders) |
 | Outline code | `kx symbols path [dir] [-k function -k method] [--name regex]` (then `kx read` the range) |
 | JSON / YAML | `kx json file` (outline), `kx json file 'jq query' [-r] [--csv]`; same for `kx yaml` |
 | CSV / TSV | `kx csv file` (columns, types, ranges), `kx csv file 'map(select(.x > 1)) \| length'` |
@@ -72,7 +74,10 @@ them: `v, _ := x.(T)` in a loop, and `case a, b:` in a switch with no tag.
 
 `kx run` exits 0 if the program succeeded, 7 if it failed (its exit code is on
 the first output line), 6 on timeout. When output is cut, the full log path is
-in the `next:` hint: read it with `kx read`.
+in the `next:` hint: read it with `kx read`. Lines are cut at 300 characters;
+`--width N` on `kx run` and `kx read` shows more. `--ok-codes 1-7` is for
+programs such as robocopy, whose success is not always 0. On Windows,
+`--shell` runs `cmd.exe`, not `sh`.
 
 ## Exit codes
 

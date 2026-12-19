@@ -35,7 +35,7 @@ func GeneralHelp(reg *Registry) string {
 	for _, c := range reg.Commands() {
 		fmt.Fprintf(&b, "  %-*s  %s\n", width, c.Name, c.Summary)
 	}
-	b.WriteString("\nglobal flags: --json  --limit N (default 200)  --offset N  -h\n")
+	b.WriteString("\nglobal flags: --json  --limit N (default 200)  --offset N  -h  --version\n")
 	b.WriteString("exit codes: 0 ok, 1 no match, 2 usage, 3 not found, 4 precondition failed,\n")
 	b.WriteString("  5 tool missing, 6 timeout, 7 failed, 8 limit, 10 internal (kx help exit-codes)\n")
 	return b.String()

@@ -27,10 +27,11 @@ func Command() *core.Command {
 			{Name: "depth", Short: "d", Kind: core.Int, Default: "2", Usage: "levels to expand"},
 			{Name: "dirs", Kind: core.Bool, Usage: "directories only"},
 			{Name: "max-entries", Kind: core.Int, Default: "30", Usage: "entries shown per directory"},
+			{Name: "glob", Short: "g", Kind: core.Strings, Usage: "list files matching, at any depth; !glob excludes"},
 			{Name: "hidden", Kind: core.Bool, Usage: "include dot files"},
 			{Name: "no-ignore", Kind: core.Bool, Usage: "do not read .gitignore/.ignore"},
 		},
-		Examples: []string{"kx tree", "kx tree internal --depth 3 --dirs"},
+		Examples: []string{"kx tree", "kx tree internal --depth 3 --dirs", "kx tree -g '*.test.ts'"},
 		Run:      run,
 	}
 }
@@ -211,6 +212,63 @@ func vcsSummary(vcs map[string]int) string {
 	return strings.Join(names, ", ")
 }
 
+// listFiles is the tree with --glob: the matching files, one path per line.
+func listFiles(in *core.Input, p, osPath string) (*core.Result, error) {
+	for _, f := range []string{"dirs", "max-entries"} {
+		if in.IsSet(f) {
+			return nil, core.UsageErr("--glob lists files; use --limit and --offset for more or fewer", "--glob and --%s cannot be combined", f)
+		}
+	}
+	globs, bad := fsx.ParseGlobs(in.Strings("glob"))
+	if globs == nil {
+		return nil, core.UsageErr(fsx.GlobHelp, "bad --glob %q", bad)
+	}
+	files, size, count, truncated := []Entry{}, int64(0), 0, false
+	err := fsx.Walk(osPath, fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore")}, func(e fsx.Entry) error {
+		if count++; count > MaxWalk {
+			truncated = true
+			return filepath.SkipAll
+		}
+		if e.Dir || in.IsSet("depth") && strings.Count(e.Rel, "/") >= in.Int("depth") || !globs.Match(e.Rel) {
+			return nil
+		}
+		f := Entry{Path: path.Join(filepath.ToSlash(p), e.Rel)}
+		f.text = f.Path + "@"
+		if e.D.Type()&os.ModeSymlink == 0 {
+			if info, err := e.D.Info(); err == nil {
+				f.Size = info.Size()
+			}
+			f.text = f.Path + " " + fsx.HumanSize(f.Size)
+		}
+		size += f.Size
+		files = append(files, f)
+		return nil
+	})
+	if err != nil {
+		return nil, core.PathErr(p, err)
+	}
+	start, end := in.Window(len(files))
+	res := &core.Result{Lines: []string{plural(len(files), "file") + ", " + fsx.HumanSize(size)}}
+	data := map[string]any{"root": filepath.ToSlash(p), "entries": files[start:end], "files": len(files), "size": size, "partial": truncated}
+	if len(files) == 0 {
+		res.Exit, res.Lines = core.ExitNoMatch, []string{"no files"}
+		if hint := globs.Hint(); hint != "" {
+			res.Lines = []string{hint}
+			data["hint"] = hint
+		}
+	}
+	for _, f := range files[start:end] {
+		res.Lines = append(res.Lines, f.text)
+	}
+	if truncated {
+		res.Footer = []string{fmt.Sprintf("… stopped after %d entries; the list is partial. next: run kx tree on a subdirectory", MaxWalk)}
+	}
+	res.Data = data
+	res.Page = core.OffsetPage("files", start, end, len(files), 1)
+	res.Page.Items = "entries"
+	return res, nil
+}
+
 func run(_ context.Context, in *core.Input) (*core.Result, error) {
 	p := in.Arg(0)
 	if p == "" {
@@ -227,6 +285,9 @@ func run(_ context.Context, in *core.Input) (*core.Result, error) {
 	}
 	if !st.IsDir() {
 		return nil, core.Errf(core.ExitUsage, "kx read "+core.Quote(p), "%s is a file, not a directory", p)
+	}
+	if in.IsSet("glob") {
+		return listFiles(in, p, osPath)
 	}
 	vcs := map[string]int{}
 	root, truncated, err := Build(osPath, fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"),

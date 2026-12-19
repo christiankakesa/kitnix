@@ -36,3 +36,29 @@ func TestUnknownToCmd(t *testing.T) {
 		t.Errorf("exit %d, no Windows hint in:\n%s%s", out.Code, out.Stdout, out.Stderr)
 	}
 }
+
+func TestShSyntax(t *testing.T) {
+	for s, want := range map[string]bool{
+		"git --version; git --version": true, "for w in a b; do x; done": true, "echo $(date)": true, "grep 'a b' f": true,
+		"git --version & git --version": false, `set PATH=C:\a;C:\b`: false, "echo don't": false, `findstr "a b" f`: false,
+	} {
+		if got := shSyntax.MatchString(s); got != want {
+			t.Errorf("%q: %v, want %v", s, got, want)
+		}
+	}
+}
+
+// cmd.exe hands a ; list to the program, whose error does not name the shell.
+func TestCmdSyntaxHint(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("needs cmd.exe")
+	}
+	in, err := core.ParseParams(Command(), map[string]any{"cmd": "git --version; git --version", "shell": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := core.RunInput(context.Background(), in, core.Env{Dir: t.TempDir(), Mode: core.ModeMCP})
+	if out.Code != core.ExitFailed || !strings.Contains(out.Stdout, "(cmd.exe)") || !strings.Contains(out.Stdout, cmdSyntaxHint) {
+		t.Errorf("exit %d, want the shell and a hint in:\n%s%s", out.Code, out.Stdout, out.Stderr)
+	}
+}

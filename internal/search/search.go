@@ -12,12 +12,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
-
-	"github.com/bmatcuk/doublestar/v4"
 
 	"github.com/christiankakesa/kx/internal/core"
 	"github.com/christiankakesa/kx/internal/fsx"
@@ -96,7 +93,7 @@ type Summary struct {
 	Total         int      // matching lines, all files
 	Missing       []string // paths that could not be read, when others could
 	Names         []string // without any match: files whose path matches the pattern
-	GlobbedOut    []string // when the globs left no file to search: the extensions there are, most frequent first
+	GlobHint      string   // when the globs left no file to search: which files there are
 }
 
 type job struct {
@@ -106,13 +103,12 @@ type job struct {
 
 // Search runs the search. It returns files with at least one match, in walk order.
 func Search(ctx context.Context, o Options) (*Summary, error) {
-	inc, exc, err := splitGlobs(o.Globs)
-	if err != nil {
-		return nil, err
+	globs, bad := fsx.ParseGlobs(o.Globs)
+	if globs == nil {
+		return nil, core.UsageErr(fsx.GlobHelp, "bad --glob %q", bad)
 	}
 	var jobs []job
 	var missing []string
-	globbed := map[string]int{} // files the globs left out, by extension
 	for _, p := range o.Paths {
 		osPath := p
 		if !filepath.IsAbs(p) && o.Dir != "" {
@@ -138,8 +134,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 			if e.Dir || !e.D.Type().IsRegular() && e.D.Type()&os.ModeSymlink == 0 {
 				return nil
 			}
-			if !globOK(e.Rel, inc, exc) {
-				globbed[extension(e.Rel)]++
+			if !globs.Match(e.Rel) {
 				return nil
 			}
 			disp := e.Rel
@@ -164,7 +159,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 	var mu sync.Mutex
 	sum := &Summary{Missing: missing}
 	if len(jobs) == 0 {
-		sum.GlobbedOut = byCount(globbed)
+		sum.GlobHint = globs.Hint()
 	}
 	work := make(chan job)
 	var wg sync.WaitGroup
@@ -276,90 +271,6 @@ func scanFile(j job, o Options, pre *regexp.Regexp) (*FileResult, scanStatus) {
 	return r, scanOK
 }
 
-// extension is the part of a file name a glob like *.go selects: ".go", or
-// the whole name when there is none (Makefile, .gitignore).
-func extension(rel string) string {
-	base := path.Base(rel)
-	if ext := path.Ext(base); ext != "" && ext != base {
-		return ext
-	}
-	return base
-}
-
-// byCount lists the keys as ".cpp (24)", the most frequent first.
-func byCount(m map[string]int) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		if m[keys[i]] != m[keys[j]] {
-			return m[keys[i]] > m[keys[j]]
-		}
-		return keys[i] < keys[j]
-	})
-	for i, k := range keys {
-		keys[i] = fmt.Sprintf("%s (%d)", k, m[k])
-	}
-	return keys
-}
-
-func splitGlobs(globs []string) (inc, exc []string, err error) {
-	for _, g := range globs {
-		neg := strings.HasPrefix(g, "!")
-		g = strings.TrimPrefix(g, "!")
-		g = strings.TrimPrefix(g, "./")
-		if !doublestar.ValidatePattern(g) {
-			return nil, nil, core.UsageErr("use shell-style globs: *.go, src/**/*.ts, !vendor/**", "bad --glob %q", g)
-		}
-		if neg {
-			exc = append(exc, g)
-		} else {
-			inc = append(inc, g)
-		}
-	}
-	return inc, exc, nil
-}
-
-// globOK applies include/exclude globs to a slash path. A glob without "/"
-// matches the base name; others match the whole relative path. An exclude
-// glob also excludes everything below a matching directory.
-func globOK(rel string, inc, exc []string) bool {
-	for _, g := range exc {
-		if globMatch(g, rel) {
-			return false
-		}
-		if strings.Contains(g, "/") {
-			// "vendor/**" style excludes are handled by globMatch; also treat
-			// "vendor" as a directory prefix.
-			continue
-		}
-		for dir := path.Dir(rel); dir != "." && dir != "/"; dir = path.Dir(dir) {
-			if ok, _ := doublestar.Match(g, path.Base(dir)); ok {
-				return false
-			}
-		}
-	}
-	if len(inc) == 0 {
-		return true
-	}
-	for _, g := range inc {
-		if globMatch(g, rel) {
-			return true
-		}
-	}
-	return false
-}
-
-func globMatch(g, rel string) bool {
-	if !strings.Contains(g, "/") {
-		ok, _ := doublestar.Match(g, path.Base(rel))
-		return ok
-	}
-	ok, _ := doublestar.Match(g, rel)
-	return ok
-}
-
 // Compile builds the regexp from the user's pattern and flags.
 func Compile(pattern string, fixed, icase, word bool) (*regexp.Regexp, error) {
 	p := pattern
@@ -436,11 +347,8 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		res := &core.Result{Exit: core.ExitNoMatch, Lines: []string{"no matches (" + scanned(sum) + ")"}}
 		data := map[string]any{"matches": []Match{}, "total": 0, "files": 0, "scanned": sum.Scanned}
 		hint := nameHint(in.Arg(0), sum.Names)
-		if n := len(sum.GlobbedOut); n > 0 {
-			hint = "no file passes --glob " + strings.Join(in.Strings("glob"), " ") + "; files there: " + strings.Join(sum.GlobbedOut[:min(n, 8)], ", ")
-			if n > 8 {
-				hint += ", …"
-			}
+		if sum.GlobHint != "" {
+			hint = sum.GlobHint
 		}
 		if hint != "" {
 			res.Lines = append(res.Lines, hint)
@@ -473,7 +381,7 @@ func nameHint(pattern string, names []string) string {
 		return "kx search matches one line at a time; a pattern cannot span a line break"
 	}
 	if strings.Contains(pattern, "/") && !strings.Contains(pattern, "//") && pathLike.MatchString(pattern) {
-		return "kx search looks inside files, not at file or directory names; for those use kx tree --depth 5 --hidden"
+		return "kx search looks inside files, not at file or directory names; to find files by name use kx tree --glob '*name*'"
 	}
 	return ""
 }

@@ -5,7 +5,7 @@
 Please report it privately through GitHub: the repository's **Security**
 tab, **Report a vulnerability**. Do not open a public issue for it.
 
-Include the kx version (`kx help`, first line), the OS and architecture,
+Include the kx version (`kx --version`), the OS and architecture,
 and the exact command or MCP call that shows the problem.
 
 ## What kx does on your machine

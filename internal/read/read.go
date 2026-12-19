@@ -26,6 +26,7 @@ func Command() *core.Command {
 		Args:    []core.Arg{{Name: "file", Usage: "files to read", Required: true, Variadic: true}},
 		Flags: []core.Flag{
 			{Name: "lines", Short: "n", Kind: core.String, Usage: "range a:b, a:+N (N lines), a:, :b, -N: (last N), or one line"},
+			{Name: "width", Kind: core.Int, Default: "300", Usage: "characters shown per line"},
 		},
 		Examples: []string{"kx read main.go --lines 40:80", "kx read app.log --lines -50:", "kx read a.go b.go"},
 		NoPaging: true,
@@ -211,6 +212,18 @@ func BinaryHint(path, contentType string) string {
 }
 
 func run(_ context.Context, in *core.Input) (*core.Result, error) {
+	width := in.Int("width")
+	if width < 1 {
+		return nil, core.UsageErr("use --width 1 or more", "--width must be positive")
+	}
+	res, err := show(in)
+	if res != nil {
+		res.Width = width
+	}
+	return res, err
+}
+
+func show(in *core.Input) (*core.Result, error) {
 	rng := Range{Start: 1}
 	if in.IsSet("lines") {
 		var err error

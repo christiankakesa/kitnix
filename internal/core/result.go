@@ -21,6 +21,7 @@ type Result struct {
 	Data   any      // payload for --json; if nil, Lines are used
 	Exit   int      // ExitOK, ExitNoMatch, or a failure code when there is still output to show
 	Page   *Page    // nil when the output is complete by nature
+	Width  int      // characters shown per line; 0 = MaxLineRunes
 }
 
 // Page describes which part of a larger output is shown.
@@ -54,10 +55,11 @@ func Render(in *Input, r *Result) string {
 	if in.JSON {
 		return renderJSON(in, r)
 	}
+	width := r.width()
 	var b strings.Builder
 	cut := 0
 	for i, l := range r.Lines {
-		l = ClipLine(l, MaxLineRunes)
+		l = ClipLine(l, width)
 		if b.Len()+len(l)+1 > MaxBytes {
 			cut = len(r.Lines) - i
 			break
@@ -88,7 +90,7 @@ func Render(in *Input, r *Result) string {
 		fmt.Fprintf(&b, "… output cut at %d KiB, %d more lines%s. next: lower --limit or narrow the request\n", MaxBytes/1024, cut, total)
 	}
 	for _, l := range r.Footer {
-		b.WriteString(ClipLine(l, MaxLineRunes))
+		b.WriteString(ClipLine(l, width))
 		b.WriteByte('\n')
 	}
 	if page.More() {
@@ -96,6 +98,13 @@ func Render(in *Input, r *Result) string {
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+func (r *Result) width() int {
+	if r.Width > 0 {
+		return r.Width
+	}
+	return MaxLineRunes
 }
 
 func truncationLine(in *Input, p *Page) string {
@@ -127,7 +136,7 @@ func renderJSON(in *Input, r *Result) string {
 	// kx eval) gets the whole payload: what it prints is capped anyway.
 	data, cut := r.Data, false
 	if in.Mode != ModeScript {
-		data, cut = boundJSON(r.Data)
+		data, cut = boundJSON(r.Data, r.width())
 	}
 	out := jsonOK{OK: true, Exit: r.Exit, Data: data}
 	if cut {
@@ -214,9 +223,18 @@ func RenderError(jsonOut bool, err error) string {
 	return s
 }
 
-// ClipLine shortens a line longer than max runes, saying how much was cut.
+// Clipped reports whether a line is long enough to be shortened to width
+// runes. A line up to a tenth longer is shown whole: cutting a few characters
+// saves nothing, as the marker is about as long, and loses the end.
+func Clipped(s string, width int) bool {
+	most := width + width/10
+	return len(s) > most && utf8.RuneCountInString(s) > most
+}
+
+// ClipLine shortens a line that is too long (see Clipped) to width runes,
+// saying how much was cut.
 func ClipLine(s string, width int) string {
-	if len(s) <= width || utf8.RuneCountInString(s) <= width {
+	if !Clipped(s, width) {
 		return s
 	}
 	n := 0
@@ -232,7 +250,7 @@ func ClipLine(s string, width int) string {
 // ClipAround shortens a long line to about max runes, keeping the byte range
 // [from,to) visible (used to keep a search match in view).
 func ClipAround(s string, from, to, width int) string {
-	if utf8.RuneCountInString(s) <= width {
+	if !Clipped(s, width) {
 		return s
 	}
 	runes := []rune(s)
@@ -263,11 +281,11 @@ func ClipAround(s string, from, to, width int) string {
 // spends bytes on quotes, keys and escapes.
 const MaxJSONBytes = 64 * 1024
 
-// boundJSON applies the output rules to a JSON payload: strings longer than
-// MaxLineRunes are clipped, and if the encoding still exceeds MaxJSONBytes the
+// boundJSON applies the output rules to a JSON payload: strings too long for
+// width are clipped, and if the encoding still exceeds MaxJSONBytes the
 // largest arrays are shortened. It reports whether arrays were shortened.
 // Object keys come out sorted.
-func boundJSON(v any) (any, bool) {
+func boundJSON(v any, width int) (any, bool) {
 	if v == nil {
 		return nil, false
 	}
@@ -281,7 +299,7 @@ func boundJSON(v any) (any, bool) {
 	if err := dec.Decode(&g); err != nil {
 		return v, false
 	}
-	g = clipStrings(g)
+	g = clipStrings(g, width)
 	cut := false
 	for range 20 {
 		size := len(marshal(g))
@@ -300,17 +318,17 @@ func boundJSON(v any) (any, bool) {
 	return g, cut
 }
 
-func clipStrings(v any) any {
+func clipStrings(v any, width int) any {
 	switch t := v.(type) {
 	case string:
-		return ClipLine(t, MaxLineRunes)
+		return ClipLine(t, width)
 	case []any:
 		for i := range t {
-			t[i] = clipStrings(t[i])
+			t[i] = clipStrings(t[i], width)
 		}
 	case map[string]any:
 		for k := range t {
-			t[k] = clipStrings(t[k])
+			t[k] = clipStrings(t[k], width)
 		}
 	}
 	return v
