@@ -227,7 +227,7 @@ func kxSymbols(ctx context.Context, reg *core.Registry, dir string) interp.Expor
 		return out.Stdout, nil
 	}
 	data := func(args ...string) (any, error) {
-		out, err := call(append(append([]string{}, args...), "--json"))
+		out, err := call(withJSON(args))
 		if err != nil {
 			return nil, err
 		}
@@ -426,4 +426,21 @@ func shiftLines(err error, n int) error {
 	}
 	line, _ := strconv.Atoi(m[2])
 	return fmt.Errorf("%d:%s:%s", max(1, line-n), m[3], err.Error()[len(m[0]):])
+}
+
+// withJSON adds --json right after the command name, where it is a flag even
+// when the arguments contain "--", unless the caller already passed it.
+func withJSON(args []string) []string {
+	if len(args) == 0 {
+		return []string{"--json"}
+	}
+	for _, a := range args[1:] {
+		if a == "--" {
+			break
+		}
+		if a == "--json" || a == "--json=true" {
+			return args
+		}
+	}
+	return append([]string{args[0], "--json"}, args[1:]...)
 }

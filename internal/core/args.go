@@ -169,13 +169,17 @@ func (in *Input) set(f *Flag, raw string) error {
 		want := map[Kind]string{Bool: "true or false", Int: "an integer", Duration: "a duration like 30s or 2m"}[f.Kind]
 		return UsageErr(helpHint(in.Cmd), "flag --%s: %q is not %s", f.Name, raw, want)
 	}
-	if f.Kind == Strings {
-		if prev, ok := in.vals[f.Name].([]string); ok {
-			prev = append(prev, raw)
-			v = prev
-		}
+	prev, seen := in.vals[f.Name]
+	if seen && f.Kind != Strings {
+		// Keeping only the last value would hide the first from the caller,
+		// who then acts on output it never asked for (issue #4).
+		return UsageErr(fmt.Sprintf("pass --%s once, or run kx %s once per value; %s", f.Name, in.Cmd.Name, helpHint(in.Cmd)),
+			"flag --%s given twice (%v, then %s); it takes one value", f.Name, prev, raw)
 	}
-	if _, seen := in.vals[f.Name]; !seen {
+	if f.Kind == Strings && seen {
+		v = append(prev.([]string), raw)
+	}
+	if !seen {
 		in.order = append(in.order, f.Name)
 	}
 	in.vals[f.Name] = v

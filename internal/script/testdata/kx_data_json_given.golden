@@ -1,0 +1,3 @@
+$ kx eval 'd, err := kx.Data("tree", "util", "-d", "1", "--json"); fmt.Println(d.(map[string]interface{})["files"], err)'
+3 <nil>
+[exit 0]

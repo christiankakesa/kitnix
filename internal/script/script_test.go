@@ -22,6 +22,8 @@ func TestGolden(t *testing.T) {
 		{Name: "kx_data_unbounded", Args: []string{"eval", `_ = os.WriteFile("huge.txt", []byte(strings.Repeat("0123456789012345678901234567890123456789\n", 4000)), 0o644)
 d, err := kx.Data("search", "0123", "huge.txt", "--limit", "5000", "--max-per-file", "5000")
 fmt.Println(len(d.(map[string]interface{})["matches"].([]interface{})), err)`}},
+		{Name: "kx_data_json_given", Args: []string{"eval", `d, err := kx.Data("tree", "util", "-d", "1", "--json"); fmt.Println(d.(map[string]interface{})["files"], err)`}},
+		{Name: "kx_do_repeated_flag", Args: []string{"eval", `_, err := kx.Do("read", "README.md", "--lines", "1:1", "--lines", "2:2"); fmt.Println(err)`}},
 		{Name: "kx_do_error", Args: []string{"eval", `_, err := kx.Do("read", "nope.txt"); fmt.Println(err)`}},
 		{Name: "read_file", Args: []string{"eval", `b, _ := os.ReadFile("README.md"); fmt.Println(len(strings.Split(string(b), "\n")))`}},
 		{Name: "json", Args: []string{"eval", `b, _ := json.Marshal(map[string]int{"a": 1}); fmt.Println(string(b))`}},

@@ -1,0 +1,4 @@
+$ kx eval '_, err := kx.Do("read", "README.md", "--lines", "1:1", "--lines", "2:2"); fmt.Println(err)'
+kx read: exit 2: error: flag --lines given twice (1:1, then 2:2); it takes one value
+next: pass --lines once, or run kx read once per value; kx help read
+[exit 0]

@@ -251,6 +251,10 @@ The output format is a contract, enforced by golden tests
 - Truncation is always announced on the last line:
   `… truncated: lines 1-200 of 1843 shown. next: kx read big.log --lines 201:400`.
 - Errors are two lines on stderr: `error: …` and `next: …`.
+- A flag that takes one value is given once: repeating it (`--lines 1:2
+  --lines 5:6`), or passing an array for it over MCP, is a usage error
+  (exit 2), so no value is silently dropped. Flags that collect values, such
+  as `-g`, repeat freely.
 - Writes are atomic (temp file, fsync, rename) and keep file modes.
 
 ### Exit codes

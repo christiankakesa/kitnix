@@ -73,6 +73,12 @@ func TestParseArgsErrors(t *testing.T) {
 		"is not an integer":    {"A", "--n", "x"},
 		"must be positive":     {"A", "--limit", "0"},
 		"takes no value":       {"A", "-xy"},
+		// Issue #4: a single-value flag given twice fails instead of keeping the last.
+		"flag --lines given twice (1:2, then 5:6)": {"A", "--lines", "1:2", "--lines", "5:6"},
+		"flag --n given twice (3, then 4)":         {"A", "--n=3", "--n", "4"},
+		"flag --x given twice":                     {"A", "-x", "--x"},
+		"flag --limit given twice":                 {"A", "--limit", "5", "--limit", "1"},
+		"run kx t once per value":                  {"A", "--timeout", "1s", "--timeout", "2s"},
 	}
 	for want, argv := range cases {
 		_, err := core.ParseArgs(testCmd(), argv)
@@ -220,5 +226,18 @@ func TestRenderCutDropsNext(t *testing.T) {
 	out := core.Render(in, r)
 	if strings.Contains(out, "--offset") || !strings.Contains(out, "900 matches in all") {
 		t.Errorf("tail=%q", out[len(out)-200:])
+	}
+}
+
+// Over MCP, an array for a single-value parameter is the same mistake as
+// repeating the flag (issue #4); a repeatable one still takes an array.
+func TestParamsRepeatedFlag(t *testing.T) {
+	_, err := core.ParseParams(testCmd(), map[string]any{"a": "A", "lines": []any{"1:2", "5:6"}})
+	if e := core.AsError(err); err == nil || e.Code != core.ExitUsage || !strings.Contains(e.Msg, "flag --lines given twice") {
+		t.Errorf("lines array: %v", err)
+	}
+	in, err := core.ParseParams(testCmd(), map[string]any{"a": "A", "glob": []any{"*.go", "!x"}})
+	if err != nil || strings.Join(in.Strings("glob"), ",") != "*.go,!x" {
+		t.Errorf("glob array: %v %v", in, err)
 	}
 }
