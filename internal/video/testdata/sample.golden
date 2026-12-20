@@ -1,0 +1,16 @@
+$ kx video sample flip.mkv --every 250ms --rect '0,0,32,48=#FF0000' --rect 31,0,3,48 --rect '30,0,4,48=#FFFFFF'
+flip.mkv 64x48: 8 samples every 0.25s, 0:00.000 to 0:01.750
+A 0,0,32,48: % of pixels like #FF0000 (hue ±15°)
+B 31,0,3,48: mean colour
+C 30,0,4,48: % of pixels like #FFFFFF (RGB ±32)
+time               A       B       C
+0:00.000        100% #FFAAAA     50%
+0:00.250        100% #FFAAAA     50%
+0:00.500        100% #FFAAAA     50%
+0:00.750        100% #FFAAAA     50%
+0:01.000          0% #AAAAFF     50%
+0:01.250          0% #AAAAFF     50%
+0:01.500          0% #AAAAFF     50%
+0:01.750          0% #AAAAFF     50%
+range: A 0% to 100%, B brightness 180 to 195, C 50% to 50%
+[exit 0]

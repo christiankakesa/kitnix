@@ -1,4 +1,5 @@
 $ kx video cut clip.mp4 --from 3 --to 2 -o y.mp4
 [stderr]
 error: --to must be after --from
+next: for one moment: kx video frames <file> --at T
 [exit 2]

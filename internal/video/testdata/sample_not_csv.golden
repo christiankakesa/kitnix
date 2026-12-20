@@ -1,0 +1,5 @@
+$ kx video sample flip.mkv --rect 0,0,8,8 -o s.txt
+[stderr]
+error: sample writes CSV: --out must end in .csv
+next: -o samples.csv
+[exit 2]
