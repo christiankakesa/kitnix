@@ -1,0 +1,95 @@
+# Programs and scripts
+
+`run`, `eval` and `doctor`.
+
+## run
+
+```sh
+kx run --timeout 5m -- go test ./...             # the head and tail of the output
+kx run --shell -- 'make 2>&1 | grep -v warn'     # pipes and shell syntax
+kx run --times 20 -- ./tool arg                  # median, fastest, slowest
+kx run --ok-codes 1-7 -- robocopy src dst        # these exit codes are fine too
+```
+
+```console
+$ kx run --limit 8 -- go test ./internal/core ./internal/gitignore -v
+exit 0 in 366ms, 74 lines
+=== RUN   TestHelpLengths
+--- PASS: TestHelpLengths (0.00s)
+… 66 lines omitted. next: kx read /tmp/kx-runs/run-20261218-023048-1040840137.log --lines 3:10
+    --- PASS: TestIgnored/crlf (0.00s)
+    --- PASS: TestIgnored/question_mark (0.00s)
+=== RUN   TestWithDoesNotMutate
+--- PASS: TestWithDoesNotMutate (0.00s)
+PASS
+ok  	github.com/christiankakesa/kx/internal/gitignore	0.002s
+```
+
+kx exits 0 if the program succeeded and 7 if it failed; the program's own exit
+code is on the first line. When lines are left out, the full output is in the
+log file named there; `--save FILE` puts it where you want.
+
+- `--shell` uses `sh -c`, and `cmd /C` on Windows.
+- `--times N` runs one after the other, up to 1000 times. `--timeout` is for each
+  run, and the first timeout stops the series. The output shown is that of the
+  first failed run, else of the last. Times include starting the program.
+- On Windows, a timeout stops the program itself, not the programs it started.
+
+## eval
+
+Go code without a file or a compiler, for logic that no single command covers:
+
+```sh
+kx eval 'for i, w := range strings.Fields("a b") { fmt.Println(i, w) }'
+kx eval 'out, _ := kx.Do("search", "TODO", "-c"); fmt.Print(out)'
+kx eval 'd, _ := kx.Data("tree"); fmt.Println(kx.Num(d, "files"))'
+kx eval -f script.go
+```
+
+- A snippet is the body of `main`; a final expression is printed.
+- `kx.Do` runs a kx command and returns its text. `kx.Data` returns its `--json`
+  data, not shortened.
+- `kx.Get`, `kx.Str`, `kx.Num` and `kx.List` walk that data by key and index:
+  `kx.Str(d, "files", 0, "path")`, or `kx.Str(d, "files.0.path")` when no key has
+  that exact name.
+- `kx help eval` lists the packages. There is no `os/exec`, `net` or `reflect`:
+  use `kx.Do("run", …)` and `kx.Do("http", …)`.
+
+The interpreter (yaegi v0.16.3) has its own limits:
+
+- The `min`, `max` and `clear` builtins are missing.
+- Where it crashes on code that Go rejects, such as `c["key"]` on a value of type
+  `any`, kx reports Go's own error and what to write instead.
+- Two of its bugs give wrong answers without an error, so kx refuses such scripts
+  (exit 2) and shows the rewrite. In a loop, `v, _ := x.(T)` keeps the previous
+  value when the assertion fails: name `ok` and check it, or use the accessors.
+  In a switch with no tag, `case a, b:` tests only `a`: write `a || b`.
+- `os.Stdout`, `os.Stderr` and `os.Stdin` are kx's captured streams, and stdin is
+  empty. Relative paths start from the process's working directory.
+- Paging with `--offset` runs the script again.
+
+## doctor
+
+```sh
+kx doctor                                # ffmpeg, ffprobe, whisper.cpp: found or not
+kx doctor --install ffmpeg               # shows what it would download
+kx doctor --install ffmpeg --yes         # downloads it into ~/.kx/bin
+```
+
+kx looks for each tool in its variable (`KX_FFMPEG`, `KX_FFPROBE`,
+`KX_WHISPER`), then `~/.kx/bin`, then the PATH.
+
+`--install` gets pinned static GPL builds of ffmpeg and ffprobe, checks their
+size and SHA-256 before unpacking, and extracts only those two programs:
+
+| System | Build | Version |
+|---|---|---|
+| Linux | ffmpeg-static b6.1.1 | 7.0.2 |
+| macOS on Intel, Windows x64 | ffmpeg-static b6.1.1 | 6.1.1 |
+| macOS on Apple silicon | ffmpeg-static b6.1.1 | 6.0 |
+| Windows arm64 | BtbN, November 2026 | 8.1.3 |
+
+All six downloads were checked on 2026-12-18, but only the Linux x64 one was
+run. All can encode x264, Opus, Vorbis and MP3; the Windows arm64 one has no VP8
+or VP9, so no `.webm`. They are older than most distributions' ffmpeg: set
+`KX_FFMPEG` and `KX_FFPROBE` to use another build.

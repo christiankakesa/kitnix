@@ -1,0 +1,127 @@
+# Files and code
+
+`read`, `search`, `tree`, `edit` and `symbols`. Directories are read with their
+`.gitignore`; `--no-ignore` and `--hidden` include the rest.
+
+## read
+
+```sh
+kx read main.go                          # numbered lines, 200 at most
+kx read main.go --lines 40:80            # also 40:+20, 40:, :20, -50: (the last 50)
+kx read a.go b.go
+kx read GUIDE.md --section 'Step 3'      # one part of a Markdown file
+```
+
+`--section` takes a heading: matched whole, else by its start, else anywhere in
+it, ignoring case. `'## Notes'` asks for that level. It shows the text up to the
+next heading of the same or a higher level. No match (exit 1) or several
+(exit 4) list the headings with their line ranges.
+
+## search
+
+```sh
+kx search 'func \w+Handler' internal -g '*.go'
+kx search 'TODO' -l -g '!vendor/**'      # file names only, without vendor
+kx search -F 'a.b(c)' -C 2               # literal text, 2 lines around
+kx search 'error' -i -c                  # count per file
+```
+
+```console
+$ kx search 'func Apply' -g '*.go'
+internal/edit/edit.go
+69: func Apply(path, content string, edits []Edit) (string, []Change, error) {
+1 match in 1 file (163 files scanned)
+```
+
+Patterns use Go's RE2 syntax: no lookaround, no backreferences.
+
+## tree
+
+```sh
+kx tree                                  # 2 levels, with file counts and sizes
+kx tree internal --depth 3 --dirs
+kx tree --glob '*.test.ts'               # find files by name, at any depth
+```
+
+## edit
+
+One exact replacement. If the text is missing or there more than once, nothing
+is written, and the error shows where to look:
+
+```console
+$ kx edit main.go --old 'fmt.Println' --new 'println'
+error: --old found 2 times in main.go (L24, L25)
+next: add surrounding lines to --old so it is unique, or pass --all to replace all 2
+```
+
+```sh
+kx edit main.go --old 'x := 1' --new 'x := 2'
+kx edit main.go --old 'foo' --new 'bar' --all --show
+kx edit notes/todo.md --create --new '# To do'     # never overwrites
+```
+
+### Several files, all or nothing
+
+```sh
+kx edit --stdin <<'EOF'
+@@@ file src/player.rs
+@@@ old
+    let speed = 1.0;
+@@@ new
+    let speed = config.speed;
+@@@ create src/config.rs
+pub struct Config { pub speed: f32 }
+EOF
+```
+
+- If any part fails, no file is changed, and the error lists every part to fix.
+- The texts are whole lines with their indentation. Nothing needs escaping, and
+  blank lines count.
+- A file can have several `@@@ old` / `@@@ new` pairs. `@@@ old all` replaces
+  every match; nothing under `@@@ new` deletes the lines.
+- If the text itself has such marker lines, start every marker with `@@@@`.
+- Over MCP, pass the same text in `edits`.
+- A crash or power cut in the middle of the final swap can leave some files
+  changed. Each file is then entirely old or entirely new.
+
+`--edits` also takes JSON, for one file:
+`kx edit main.go --edits '[{"old":"a","new":"b"}]'`.
+
+`--dry-run` checks without writing, and `--show` prints the changed lines. Files
+with Windows line endings keep them, even when the text you pass has none.
+
+## symbols
+
+```sh
+kx symbols main.go                       # functions and types, with line ranges
+kx symbols internal -k function -k method --name '^Run'
+```
+
+```console
+$ kx symbols internal/query --kind function --name '^(Run|outline)$'
+internal/query/outline.go go, 310 lines
+192-208 func outline(in *core.Input, name string, d *doc) *core.Result
+internal/query/query.go go, 514 lines
+220-263 func Run(ctx context.Context, values []any, o Options) (*Output, error)
+2 symbols in 2 files
+```
+
+Then `kx read` the range you need. Languages: Go, Python, Ruby, Rust,
+TypeScript, JavaScript, Java, C# and PHP.
+
+## Limits
+
+- `.gitignore` support follows gitignore(5), but ignores `core.excludesFile`.
+- `edit` is for text you own. Do not use it on files that a tool writes, such as
+  lockfiles or Unity scenes.
+- `symbols` is exact for Go (`go/parser`), and lists its top-level declarations
+  only. The other languages use tree-sitter.
+- Anonymous definitions (`export default function () {}`) and members of object
+  literals have no name to show.
+- When tree-sitter cannot parse part of a file, the header says
+  `unparsed code from line N`. That is a syntax error, or valid code its grammar
+  misses: `~` in Rust macros (0.8% of 14,566 crate files), or C# `#if`/`#else`
+  branches that split one declaration (4% of 1,007 Unity files, 37 of 43 next
+  to a directive).
+- Files are parsed in parallel (14,566 Rust files in 3.1 s on the development
+  machine). `--offset` parses them again.
