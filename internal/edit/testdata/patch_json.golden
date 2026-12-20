@@ -1,0 +1,3 @@
+$ kx edit --stdin --json
+{"ok":true,"data":{"files":[{"changed":true,"edits":[{"count":1,"lines":[18],"new_lines":3,"old_lines":2}],"path":"main.go","written":true},{"changed":true,"edits":[{"count":1,"lines":[5],"new_lines":0,"old_lines":1}],"path":"util/strings.go","written":true},{"created":true,"lines":3,"path":"docs/new/note.md"}]}}
+[exit 0]

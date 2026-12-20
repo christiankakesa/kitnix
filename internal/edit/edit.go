@@ -27,18 +27,21 @@ func Command() *core.Command {
 	return &core.Command{
 		Name:    "edit",
 		Summary: "exact text replacement; fails if --old is missing or not unique",
-		Args:    []core.Arg{{Name: "file", Usage: "file to change or create", Required: true}},
+		Args:    []core.Arg{{Name: "file", Usage: "file to change or create; none with @@@ text"}},
 		Flags: []core.Flag{
 			{Name: "old", Kind: core.String, Usage: "exact text to replace"},
 			{Name: "new", Kind: core.String, Usage: "replacement, may be empty"},
 			{Name: "all", Kind: core.Bool, Usage: "replace every occurrence"},
 			{Name: "old-file", Kind: core.String, Usage: "read --old from a file"},
 			{Name: "new-file", Kind: core.String, Usage: "read --new from a file"},
-			{Name: "edits", Kind: core.String, Usage: `JSON [{"old":…,"new":…,"all":false}], all-or-nothing`},
+			{Name: "edits", Kind: core.String, Usage: `JSON [{"old":…,"new":…,"all":false}], or @@@ text`},
 			{Name: "stdin", Kind: core.Bool, Usage: "read --edits from stdin"},
 			{Name: "create", Kind: core.Bool, Usage: "make a new file from --new"},
 			{Name: "dry-run", Kind: core.Bool, Usage: "check, do not write"},
-			{Name: "show", Kind: core.Bool, Usage: "print the changed lines"},
+			{Name: "show", Kind: core.Bool, Usage: "print changed lines"},
+		},
+		Notes: []string{
+			"several files, all or nothing: --edits (or --stdin) with plain whole lines under markers: @@@ file PATH, @@@ old (or old all), @@@ new; @@@ create PATH",
 		},
 		Examples: []string{"kx edit main.go --old 'x := 1' --new 'x := 2'"},
 		NoPaging: true,
@@ -260,6 +263,10 @@ func create(in *core.Input) (*core.Result, error) {
 			return nil, core.PathErr(name, err)
 		}
 	}
+	return createReport(in, name, text, dry), nil
+}
+
+func createReport(in *core.Input, name, text string, dry bool) *core.Result {
 	lines := strings.Count(text, "\n")
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		lines++
@@ -273,14 +280,24 @@ func create(in *core.Input) (*core.Result, error) {
 	if in.Bool("show") && lines > 0 {
 		res.Lines = append(res.Lines, showLines(text, []Change{{Lines: []int{1}, NewLines: lines}})...)
 	}
-	return res, nil
+	return res
 }
 
 func run(_ context.Context, in *core.Input) (*core.Result, error) {
+	raw, err := rawEdits(in)
+	if err != nil {
+		return nil, err
+	}
+	if isPatch(raw) {
+		return runPatch(in, raw)
+	}
+	if len(in.Args) == 0 {
+		return nil, core.UsageErr("kx edit FILE --old TEXT --new TEXT; see kx help edit", "missing argument <file>")
+	}
 	if in.Bool("create") {
 		return create(in)
 	}
-	edits, err := gatherEdits(in)
+	edits, err := gatherEdits(in, raw)
 	if err != nil {
 		return nil, err
 	}
@@ -325,7 +342,7 @@ func report(in *core.Input, name, out string, changes []Change, changed bool) *c
 	}
 	switch {
 	case !changed:
-		res.Lines = []string{verb + " " + name + ": no change (--new equals --old)"}
+		res.Lines = []string{verb + " " + name + ": no change (new text equals old)"}
 	case len(changes) == 1:
 		res.Lines = []string{verb + " " + name + ": " + describe(changes[0])}
 	default:
@@ -367,21 +384,32 @@ func plural(n int, w string) string {
 	return strconv.Itoa(n) + " " + w + "s"
 }
 
-func gatherEdits(in *core.Input) ([]Edit, error) {
+// rawEdits returns the text of --edits or stdin; "" if neither is used.
+func rawEdits(in *core.Input) (string, error) {
+	if !in.Bool("stdin") || in.Bool("create") {
+		return in.String("edits"), nil
+	}
+	if in.IsSet("edits") {
+		return "", core.UsageErr("use one of them", "--edits and --stdin cannot be combined")
+	}
+	if in.Stdin == nil {
+		return "", core.UsageErr("pass the text with --edits instead", "no stdin available")
+	}
+	const most = 16 << 20
+	b, err := io.ReadAll(io.LimitReader(in.Stdin, most+1))
+	if err != nil {
+		return "", core.UsageErr("pipe the edits to stdin", "cannot read stdin: %v", err)
+	}
+	if len(b) > most {
+		return "", core.Errf(core.ExitLimit, "split the edits over several calls", "the edits are over 16 MB")
+	}
+	return string(b), nil
+}
+
+func gatherEdits(in *core.Input, raw string) ([]Edit, error) {
 	if in.IsSet("edits") || in.Bool("stdin") {
 		if in.IsSet("old") || in.IsSet("old-file") {
 			return nil, core.UsageErr("use either --old/--new or --edits/--stdin", "--edits and --old cannot be combined")
-		}
-		raw := in.String("edits")
-		if in.Bool("stdin") {
-			if in.Stdin == nil {
-				return nil, core.UsageErr("pass the JSON with --edits instead", "no stdin available")
-			}
-			b, err := io.ReadAll(io.LimitReader(in.Stdin, 16<<20))
-			if err != nil {
-				return nil, core.UsageErr("pipe the edits JSON to stdin", "cannot read stdin: %v", err)
-			}
-			raw = string(b)
 		}
 		return parseEdits(raw)
 	}

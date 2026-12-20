@@ -1,5 +1,5 @@
 $ kx edit main.go --old shout --new shout --all
-ok main.go: no change (--new equals --old)
+ok main.go: no change (new text equals old)
 [exit 0]
 [main.go after]
 package main

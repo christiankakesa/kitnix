@@ -24,9 +24,9 @@ import (
 func Command() *core.Command {
 	return &core.Command{
 		Name:    "search",
-		Summary: "regex search in files; respects .gitignore, capped output",
+		Summary: "regex search in files; respects .gitignore",
 		Args: []core.Arg{
-			{Name: "pattern", Usage: "RE2 regular expression", Required: true},
+			{Name: "pattern", Usage: "RE2 regex", Required: true},
 			{Name: "path", Usage: "files or directories (default .)", Variadic: true},
 		},
 		Flags: []core.Flag{
@@ -34,9 +34,9 @@ func Command() *core.Command {
 			{Name: "ignore-case", Short: "i", Kind: core.Bool, Usage: "case-insensitive"},
 			{Name: "fixed", Short: "F", Kind: core.Bool, Usage: "literal text, not a regex"},
 			{Name: "word", Short: "w", Kind: core.Bool, Usage: "whole words only"},
-			{Name: "context", Short: "C", Kind: core.Int, Usage: "lines of context around matches (-A N after, -B N before)"},
-			{Name: "after", Short: "A", Kind: core.Int, Usage: "lines of context after matches", Hidden: true},
-			{Name: "before", Short: "B", Kind: core.Int, Usage: "lines of context before matches", Hidden: true},
+			{Name: "context", Short: "C", Kind: core.Int, Usage: "lines around matches (-A N after, -B N before)"},
+			{Name: "after", Short: "A", Kind: core.Int, Usage: "lines after matches", Hidden: true},
+			{Name: "before", Short: "B", Kind: core.Int, Usage: "lines before matches", Hidden: true},
 			// grep habit: kx always prints line numbers.
 			{Name: "line-number", Short: "n", Kind: core.Bool, Usage: "no effect: line numbers are always shown", Hidden: true, NoOp: true},
 			{Name: "files", Short: "l", Kind: core.Bool, Usage: "list files only"},

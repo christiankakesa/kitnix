@@ -1,0 +1,13 @@
+$ kx edit --stdin
+[stderr]
+error: 4 of 5 edits failed, nothing was written (lines are those of the edits)
+  line 6: old text is only part of the lines at L24 in main.go
+    next: kx read main.go --lines 24:24 and copy the lines whole, indentation included
+  line 10: old text found 4 times in main.go (L11, L16, L20, L26)
+    next: add surrounding lines so it is unique, or write old all to replace all 4
+  line 13: nope.go: no such file or directory
+    next: check the path; kx tree shows what exists
+  line 18: main.go already exists
+    next: choose another name, or change the file with @@@ file
+next: fix these parts and send all the edits again
+[exit 4]

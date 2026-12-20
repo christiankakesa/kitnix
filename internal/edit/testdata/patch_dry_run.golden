@@ -1,0 +1,6 @@
+$ kx edit --stdin --dry-run
+3 files: 2 edits, 1 new file (dry run, nothing written)
+ok (dry run, not written) main.go: 1 replacement at L18 (2 lines -> 3 lines)
+ok (dry run, not written) util/strings.go: 1 replacement at L5
+ok (dry run, not written) docs/new/note.md: new file, 3 lines
+[exit 0]

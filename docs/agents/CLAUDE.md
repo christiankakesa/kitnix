@@ -55,7 +55,8 @@ than ad hoc scripts.
 | Audio files | `kx audio info f.mp3`, `kx audio silence f.wav --min 1`, `kx audio wave f.opus` (levels as text; `-o w.png` for an image), `kx audio spectro f.flac -o s.png`, `kx audio transcribe f.m4a --model ggml-base.bin` |
 | SVG to an image | `kx svg render f.svg --width 1200` (writes `f.png`; `-o f.webp`, `--background white`), then look at the PNG |
 | Fetch a URL | `kx http get URL` (HTML as text, JSON indented), `--jq '.field'`, `-o file` for binaries |
-| Several edits, atomically | `kx edit path --edits '[{"old":"a","new":"b"}]'` or `--stdin` |
+| Several edits in one file | `kx edit path --edits '[{"old":"a","new":"b"}]'` or `--stdin` |
+| Edits in several files, all or nothing | `kx edit --stdin` with `@@@` text (below); no escaping |
 | Run a program | `kx run --timeout 5m -- make test` (one command, its words not quoted together; head + tail of output kept) |
 | Time a program | `kx run --times 20 -- ./tool arg` (median, fastest, slowest, exit codes) |
 | Pipes or shell syntax | `kx run --shell -- 'make 2>&1 \| grep -v warn'` |
@@ -69,6 +70,28 @@ Global flags: `--json` (structured output), `--limit N` (default 200),
 `kx edit` fails without touching the file if `--old` is missing (exit 4, with
 the closest match and the line to read) or not unique (exit 4, with every line
 number). Add context to `--old` or pass `--all`. Writes are atomic.
+
+Several files in one call: if any part fails, no file is changed, and the error
+lists every part to fix.
+
+```sh
+kx edit --stdin <<'EOF'
+@@@ file src/player.rs
+@@@ old
+    let speed = 1.0;
+@@@ new
+    let speed = config.speed;
+@@@ create src/config.rs
+pub struct Config { pub speed: f32 }
+EOF
+```
+
+Texts are whole lines with their indentation, blank lines included, and need no
+escaping. A file can have several `@@@ old` / `@@@ new` pairs; `@@@ old all`
+replaces every match; nothing under `@@@ new` deletes the lines. If the text
+itself has such marker lines, start every marker with `@@@@`. Over MCP, pass it
+all in `edits`. Do not pipe it from Windows PowerShell 5.1, which turns accented
+letters into `?`: use Git Bash or MCP.
 
 `kx eval` runs Go through an interpreter: no `min`/`max`/`clear`, `os/exec` or
 `net/http` (`kx help eval` lists the packages). It refuses

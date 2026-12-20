@@ -1,0 +1,64 @@
+$ kx edit --stdin --show
+3 files: 2 edits, 1 new file
+ok main.go: 1 replacement at L18 (2 lines -> 3 lines)
+17	
+18	func shout(s string) string {
+19		s = strings.Trim(s, "\"`\\")
+20		return strings.ToUpper(s)
+21	}
+ok util/strings.go: 1 replacement at L5
+4	
+5	func Reverse(s string) string {
+6		b := []byte(s)
+ok docs/new/note.md: new file, 3 lines
+1	# Note
+2	
+3	$HOME stays as it is.
+[exit 0]
+[main.go after]
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Greeter says hello.
+type Greeter struct {
+	Name string
+}
+
+// Greet returns a greeting.
+func (g Greeter) Greet() string {
+	return "Hello, " + g.Name // TODO: localize
+}
+
+func shout(s string) string {
+	s = strings.Trim(s, "\"`\\")
+	return strings.ToUpper(s)
+}
+
+func main() {
+	g := Greeter{Name: "kx"}
+	fmt.Println(g.Greet())
+	fmt.Println(shout(g.Greet()))
+}
+[util/strings.go after]
+package util
+
+import "strings"
+
+func Reverse(s string) string {
+	b := []byte(s)
+	for i, j := 0, len(b)-1; i < j; i, j = i+1, j-1 {
+		b[i], b[j] = b[j], b[i]
+	}
+	return string(b)
+}
+
+// Upper is strings.ToUpper.
+func Upper(s string) string { return strings.ToUpper(s) }
+[docs/new/note.md after]
+# Note
+
+$HOME stays as it is.

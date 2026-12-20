@@ -108,8 +108,8 @@ const (
 // Global flags accepted by every command.
 var globalFlags = []Flag{
 	{Name: "json", Kind: Bool, Usage: "JSON output"},
-	{Name: "limit", Kind: Int, Usage: "max lines or items shown (default 200)"},
-	{Name: "offset", Kind: Int, Usage: "skip the first N lines or items"},
+	{Name: "limit", Kind: Int, Usage: "max lines/items (default 200)"},
+	{Name: "offset", Kind: Int, Usage: "skip N lines/items"},
 	{Name: "help", Short: "h", Kind: Bool, Usage: "show help for this command"},
 }
 

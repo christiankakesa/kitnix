@@ -102,7 +102,7 @@ commas (`--tools core,json`). `--limit 60` shortens the output of every call.
 ```
 $ kx help
   read     numbered, bounded file reading
-  search   regex search in files; respects .gitignore, capped output
+  search   regex search in files; respects .gitignore
   tree     directory tree with file counts and sizes; respects .gitignore
   edit     exact text replacement; fails if --old is missing or not unique
   symbols  functions, types and classes of source files, with line ranges

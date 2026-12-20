@@ -160,9 +160,9 @@ func Schema(c *core.Command, limit int) map[string]any {
 		props[strings.ReplaceAll(f.Name, "-", "_")] = flagSchema(f)
 	}
 	props["json"] = map[string]any{"type": "boolean", "description": "JSON output"}
-	props["limit"] = map[string]any{"type": "integer", "description": fmt.Sprintf("max lines or items shown (default %d)", limit)}
+	props["limit"] = map[string]any{"type": "integer", "description": fmt.Sprintf("max lines/items (default %d)", limit)}
 	if !c.NoPaging {
-		props["offset"] = map[string]any{"type": "integer", "description": "skip the first N lines or items"}
+		props["offset"] = map[string]any{"type": "integer", "description": "skip N lines/items"}
 	}
 	s := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
 	if len(required) > 0 {

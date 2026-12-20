@@ -39,7 +39,7 @@ func Command() *core.Command {
 			{Name: "width", Kind: core.Int, Default: "300", Usage: "characters per line"},
 			{Name: "ok-codes", Kind: core.String, Usage: "also success: exit codes 1-7 or 1,3"},
 			{Name: "times", Kind: core.Int, Default: "1", Usage: "run N times; report timings"},
-			{Name: "save", Kind: core.String, Usage: "also save the full output here"},
+			{Name: "save", Kind: core.String, Usage: "save the full output here"},
 		},
 		Examples: []string{"kx run --timeout 5m -- go test ./...", "kx run --shell -- 'make 2>&1 | grep -v warn'"},
 		Raw:      true,

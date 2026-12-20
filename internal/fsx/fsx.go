@@ -10,9 +10,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"time"
 )
 
 // WriteFileAtomic replaces path with data so that readers see either the old
@@ -27,31 +30,58 @@ func WriteFileAtomic(path string, data []byte, perm fs.FileMode) (err error) {
 	if st, statErr := os.Stat(path); statErr == nil {
 		perm = st.Mode().Perm()
 	}
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".kx-*.tmp")
+	name, err := Stage(path, data, perm)
 	if err != nil {
 		return err
 	}
-	name := tmp.Name()
-	defer func() {
-		if err != nil {
-			tmp.Close()
-			os.Remove(name)
-		}
-	}()
-	if _, err = tmp.Write(data); err != nil {
-		return err
+	if err = os.Chmod(name, perm); err == nil {
+		err = Rename(name, path)
 	}
-	if err = tmp.Sync(); err != nil {
-		return err
+	if err != nil {
+		_ = Remove(name)
 	}
-	if err = tmp.Close(); err != nil {
-		return err
+	return err
+}
+
+// Stage writes data, synced, to a new temporary file next to path and returns
+// its name. perm, less the umask, holds from the start: the new content of a
+// private file is never readable by others.
+func Stage(path string, data []byte, perm fs.FileMode) (string, error) {
+	name := filepath.Join(filepath.Dir(path), fmt.Sprintf(".%s.kx-%016x.tmp", filepath.Base(path), rand.Uint64()))
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return "", err
 	}
-	if err = os.Chmod(name, perm); err != nil {
-		return err
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
 	}
-	return os.Rename(name, path)
+	if err = errors.Join(err, f.Close()); err != nil {
+		_ = Remove(name)
+		return "", err
+	}
+	return name, nil
+}
+
+// Rename renames from over to. On Windows an antivirus or an indexer can hold
+// a file for a moment after it was written, so a failure is retried for half
+// a second.
+func Rename(from, to string) error {
+	return retry(func() error { return os.Rename(from, to) })
+}
+
+// Remove deletes a file, with the same retries as Rename.
+func Remove(name string) error {
+	return retry(func() error { return os.Remove(name) })
+}
+
+func retry(op func() error) error {
+	err := op()
+	for i := 0; i < 10 && err != nil && runtime.GOOS == "windows" && !errors.Is(err, fs.ErrNotExist); i++ {
+		time.Sleep(50 * time.Millisecond)
+		err = op()
+	}
+	return err
 }
 
 // SniffLen is how many leading bytes binary detection looks at (same as git).

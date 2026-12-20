@@ -31,7 +31,7 @@ func Command() *core.Command {
 			{Name: "hidden", Kind: core.Bool, Usage: "include dot files"},
 			{Name: "no-ignore", Kind: core.Bool, Usage: "include ignored files"},
 		},
-		Examples: []string{"kx tree", "kx tree internal --depth 3 --dirs", "kx tree -g '*.test.ts'"},
+		Examples: []string{"kx tree internal --depth 3 --dirs", "kx tree -g '*.test.ts'"},
 		Run:      run,
 	}
 }

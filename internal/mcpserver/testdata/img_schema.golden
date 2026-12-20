@@ -29,7 +29,7 @@
       "type": "boolean"
     },
     "limit": {
-      "description": "max lines or items shown (default 200)",
+      "description": "max lines/items (default 200)",
       "type": "integer"
     },
     "lossless": {
@@ -41,7 +41,7 @@
       "type": "integer"
     },
     "offset": {
-      "description": "skip the first N lines or items",
+      "description": "skip N lines/items",
       "type": "integer"
     },
     "out": {

@@ -2,15 +2,15 @@
   "additionalProperties": false,
   "properties": {
     "after": {
-      "description": "lines of context after matches",
+      "description": "lines after matches",
       "type": "integer"
     },
     "before": {
-      "description": "lines of context before matches",
+      "description": "lines before matches",
       "type": "integer"
     },
     "context": {
-      "description": "lines of context around matches (-A N after, -B N before)",
+      "description": "lines around matches (-A N after, -B N before)",
       "type": "integer"
     },
     "count": {
@@ -52,7 +52,7 @@
       "type": "boolean"
     },
     "limit": {
-      "description": "max lines or items shown (default 200)",
+      "description": "max lines/items (default 200)",
       "type": "integer"
     },
     "max_per_file": {
@@ -64,7 +64,7 @@
       "type": "boolean"
     },
     "offset": {
-      "description": "skip the first N lines or items",
+      "description": "skip N lines/items",
       "type": "integer"
     },
     "path": {
@@ -82,7 +82,7 @@
       "description": "files or directories (default .)"
     },
     "pattern": {
-      "description": "RE2 regular expression",
+      "description": "RE2 regex",
       "type": "string"
     },
     "word": {
