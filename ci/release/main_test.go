@@ -12,14 +12,14 @@ import (
 	"testing"
 )
 
-// Every relative link of a packed page must lead to a file in the archive.
+// Every relative link and image of a packed page must be in the archive.
 func TestArchiveLinks(t *testing.T) {
 	root := filepath.Join("..", "..")
 	docs, err := archiveDocs(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	link := regexp.MustCompile(`\]\(([^)\s#]+)[^)\s]*\)`)
+	link := regexp.MustCompile(`(?:\]\(|src="|srcset=")([^)\s#"]+)`)
 	checked := 0
 	for _, d := range docs {
 		if !strings.HasSuffix(d, ".md") {
