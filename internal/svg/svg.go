@@ -17,9 +17,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/fsx"
-	"github.com/christiankakesa/kx/internal/img"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/img"
 )
 
 // maxInput bounds the SVG file read into memory.

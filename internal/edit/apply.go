@@ -12,8 +12,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // target is one file that a patch changes or creates.

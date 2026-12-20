@@ -19,7 +19,7 @@ import (
 
 	_ "golang.org/x/image/webp" // DecodeConfig only; pixels via img.DecodeWebP
 
-	"github.com/christiankakesa/kx/internal/img"
+	"github.com/christiankakesa/kitnix/internal/img"
 )
 
 // Limits on the work one render may do.

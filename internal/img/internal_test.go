@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 func runImg(t *testing.T, dir string, args ...string) core.Outcome {

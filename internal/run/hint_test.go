@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 func TestNotFoundHint(t *testing.T) {

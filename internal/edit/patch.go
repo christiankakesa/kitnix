@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 // A patch changes several files, all or nothing, with text that needs no

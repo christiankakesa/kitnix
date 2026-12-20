@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/image/webp"
 
-	"github.com/christiankakesa/kx/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // Info describes one image file.

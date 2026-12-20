@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/app"
-	"github.com/christiankakesa/kx/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 func TestTimes(t *testing.T) {

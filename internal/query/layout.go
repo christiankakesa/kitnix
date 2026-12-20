@@ -9,7 +9,7 @@ import (
 
 	"github.com/itchyny/gojq"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 // layout formats one result as JSON: on one line when it fits in width, else

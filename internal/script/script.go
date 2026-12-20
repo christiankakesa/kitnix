@@ -25,8 +25,8 @@ import (
 
 	"github.com/traefik/yaegi/interp"
 
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/script/symbols"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/script/symbols"
 )
 
 // Command returns `kx eval`. It needs the registry to expose kx.Do and kx.Data.

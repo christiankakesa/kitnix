@@ -5,14 +5,14 @@
 Linux and macOS, into `~/.local/bin`:
 
 ```sh
-curl -fsSL https://github.com/christiankakesa/kx/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/christiankakesa/kitnix/releases/latest/download/install.sh | sh
 ```
 
 Windows, in PowerShell 5.1 or newer, into `%LOCALAPPDATA%\Programs\kx`, which
 it adds to your user PATH:
 
 ```powershell
-irm https://github.com/christiankakesa/kx/releases/latest/download/install.ps1 | iex
+irm https://github.com/christiankakesa/kitnix/releases/latest/download/install.ps1 | iex
 ```
 
 Both check the download against the release's `SHA256SUMS`, and never need root
@@ -43,7 +43,7 @@ scoop install christiankakesa/kx
 
 ## From an archive
 
-The [releases page](https://github.com/christiankakesa/kx/releases) has one
+The [releases page](https://github.com/christiankakesa/kitnix/releases) has one
 archive each for Linux, macOS and Windows, on amd64 and arm64. It holds a single
 static binary: put it in a folder on your PATH. On macOS, a file downloaded
 with a browser is quarantined; clear it with
@@ -53,13 +53,13 @@ Each archive has a signed build provenance attestation:
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing         # shasum -a 256 -c on macOS
-gh attestation verify kx-<version>-<os>-<arch>.tar.gz -R christiankakesa/kx
+gh attestation verify kx-<version>-<os>-<arch>.tar.gz -R christiankakesa/kitnix
 ```
 
 ## With Go 1.27 or newer
 
 ```sh
-CGO_ENABLED=0 go install github.com/christiankakesa/kx/cmd/kx@latest
+CGO_ENABLED=0 go install github.com/christiankakesa/kitnix/cmd/kx@latest
 ```
 
 `CGO_ENABLED=0` keeps the binary static, like the release builds. This build

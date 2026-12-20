@@ -9,9 +9,9 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/app"
-	"github.com/christiankakesa/kx/internal/exttool"
-	"github.com/christiankakesa/kx/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 func mask(s string) string {

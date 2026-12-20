@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/app"
-	"github.com/christiankakesa/kx/internal/mcpserver"
-	"github.com/christiankakesa/kx/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/mcpserver"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 // docPages returns the text of every Markdown page of the repository's

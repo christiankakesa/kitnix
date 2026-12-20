@@ -22,7 +22,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")

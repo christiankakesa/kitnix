@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christiankakesa/kx/internal/app"
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/httpget"
-	"github.com/christiankakesa/kx/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/httpget"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 const page = `<!doctype html><html><head><title> Demo  page </title><style>body{}</style>

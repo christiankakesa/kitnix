@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christiankakesa/kx/internal/app"
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 func TestHelpLengths(t *testing.T) {

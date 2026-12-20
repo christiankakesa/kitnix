@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 func compileName(pattern string) (*regexp.Regexp, error) {

@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/exttool"
 )
 
 func needFFmpeg(t *testing.T) string {

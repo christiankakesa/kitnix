@@ -11,7 +11,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 // heading is a Markdown heading and the last line of its section: the one

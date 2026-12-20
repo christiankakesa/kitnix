@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 const maxTimes = 1000

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 // C:\Users\me\x unquoted in bash arrives as C:Usersmex: the hint must say so,

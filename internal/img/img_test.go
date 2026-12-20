@@ -10,9 +10,9 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/app"
-	"github.com/christiankakesa/kx/internal/img"
-	"github.com/christiankakesa/kx/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/img"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 // Encoded sizes can differ by platform (floating point in resampling), so

@@ -2,7 +2,7 @@
 #
 # Installs kx from a GitHub release on Windows (PowerShell 5.1 or 7+):
 #
-#   irm https://github.com/christiankakesa/kx/releases/latest/download/install.ps1 | iex
+#   irm https://github.com/christiankakesa/kitnix/releases/latest/download/install.ps1 | iex
 #
 # It downloads the zip for this CPU, checks it against the release's
 # SHA256SUMS, puts kx.exe in %LOCALAPPDATA%\Programs\kx and adds that folder
@@ -20,7 +20,7 @@
     $ProgressPreference = 'SilentlyContinue'  # the progress bar makes downloads slow in 5.1
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-    $repo = 'christiankakesa/kx'
+    $repo = 'christiankakesa/kitnix'
     $version = $env:KX_VERSION
     $dir = if ($env:KX_INSTALL_DIR) { $env:KX_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\kx' }
     $base = $env:KX_BASE_URL

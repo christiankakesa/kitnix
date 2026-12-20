@@ -5,9 +5,9 @@ package read_test
 import (
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/app"
-	"github.com/christiankakesa/kx/internal/read"
-	"github.com/christiankakesa/kx/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/read"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 func TestGolden(t *testing.T) {

@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christiankakesa/kx/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 // refLimits are the allowed shares of differing pixels against resvg,

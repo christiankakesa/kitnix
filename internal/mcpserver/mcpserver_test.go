@@ -17,10 +17,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/christiankakesa/kx/internal/app"
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/mcpserver"
-	"github.com/christiankakesa/kx/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/mcpserver"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 func connect(t *testing.T) *mcp.ClientSession {

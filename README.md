@@ -34,13 +34,13 @@ Status: pre-1.0, used daily in real projects.
 Linux and macOS:
 
 ```sh
-curl -fsSL https://github.com/christiankakesa/kx/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/christiankakesa/kitnix/releases/latest/download/install.sh | sh
 ```
 
 Windows, in PowerShell:
 
 ```powershell
-irm https://github.com/christiankakesa/kx/releases/latest/download/install.ps1 | iex
+irm https://github.com/christiankakesa/kitnix/releases/latest/download/install.ps1 | iex
 ```
 
 No root or administrator rights are needed. Homebrew, Scoop, Go, archives,
@@ -81,7 +81,7 @@ kx eval 'fmt.Println(1 + 1)'      # from a Go script
 
 All pages: [docs](docs/README.md). Something does not work:
 [troubleshooting](docs/troubleshooting.md), or
-[open an issue](https://github.com/christiankakesa/kx/issues). To build kx or
+[open an issue](https://github.com/christiankakesa/kitnix/issues). To build kx or
 change it: [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability:
 [SECURITY.md](SECURITY.md).
 

@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/christiankakesa/kx/internal/gitignore"
+	"github.com/christiankakesa/kitnix/internal/gitignore"
 )
 
 // WalkOptions selects what Walk visits.

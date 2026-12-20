@@ -9,7 +9,7 @@ import (
 	"go/token"
 	"strings"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 // Known yaegi v0.16.3 bugs (still on its master) that give silent wrong

@@ -5,7 +5,7 @@ package mcpserver
 import (
 	"strings"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 // ExampleCall rewrites one of a command's CLI examples ("kx img resize
