@@ -1,0 +1,6 @@
+$ kx read guide.md --section Notes
+2 headings match "Notes" in guide.md:
+30:33	## Notes
+36:38	## Notes
+next: kx read guide.md --lines a:b with one of the ranges above
+[exit 4]

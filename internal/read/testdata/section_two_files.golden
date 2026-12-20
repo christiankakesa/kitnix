@@ -1,0 +1,5 @@
+$ kx read guide.md main.go --section x
+[stderr]
+error: --section takes one file, got 2
+next: one file per call with --section
+[exit 2]

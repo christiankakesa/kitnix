@@ -1,0 +1,5 @@
+$ kx read nope.md --section x
+[stderr]
+error: nope.md: no such file or directory
+next: check the path; kx tree shows what exists
+[exit 3]

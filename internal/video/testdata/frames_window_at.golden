@@ -1,0 +1,5 @@
+$ kx video frames clip.mp4 --from 1 --at 2 -o x
+[stderr]
+error: --at gives exact times; --from and --to go with --every or --count
+next: drop --at, or --from and --to
+[exit 2]

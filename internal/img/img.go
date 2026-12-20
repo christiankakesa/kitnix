@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package img implements `kx img info|resize|crop|convert` for PNG, JPEG,
+// Package img implements `kx img info|resize|crop|convert|stack` for PNG, JPEG,
 // GIF and WebP. Decoding and encoding are pure Go: still WebP is written by
 // go-webp (lossy or lossless), animated WebP by nativewebp (lossless).
 package img
@@ -25,23 +25,24 @@ import (
 func Command() *core.Command {
 	return &core.Command{
 		Name:    "img",
-		Summary: "image info, resize, crop, convert (PNG, JPEG, GIF, WebP)",
+		Summary: "image info, resize, crop, convert, stack (PNG, JPEG, GIF, WebP)",
 		Args: []core.Arg{
-			{Name: "action", Usage: "info, resize, crop or convert", Required: true, Values: []string{"info", "resize", "crop", "convert"}},
-			{Name: "path", Usage: "image file (info: files or directories)", Required: true, Variadic: true},
+			{Name: "action", Usage: "info, resize, crop, convert or stack", Required: true, Values: []string{"info", "resize", "crop", "convert", "stack"}},
+			{Name: "path", Usage: "image file (stack: several; info: files or directories)", Required: true, Variadic: true},
 		},
 		Flags: []core.Flag{
 			{Name: "out", Short: "o", Kind: core.String, Usage: "output file; its extension picks the format"},
-			{Name: "max", Kind: core.Int, Usage: "resize: fit within NxN, never enlarge"},
+			{Name: "max", Kind: core.Int, Usage: "resize, stack: fit within NxN, never enlarge"},
 			{Name: "width", Kind: core.Int, Usage: "resize: width (with --height: fit inside the box)"},
 			{Name: "height", Kind: core.Int, Usage: "resize: height"},
 			{Name: "scale", Kind: core.String, Usage: "resize: factor, e.g. 0.5"},
 			{Name: "rect", Kind: core.String, Usage: "crop: x,y,width,height in displayed pixels"},
+			{Name: "cols", Kind: core.Int, Default: "1", Usage: "stack: images per row"},
 			{Name: "quality", Short: "q", Kind: core.Int, Usage: "JPEG and lossy WebP quality 1-100 (default 85, WebP 80)"},
 			{Name: "lossless", Kind: core.Bool, Usage: "WebP: lossless (animated WebP always is)"},
 			{Name: "force", Kind: core.Bool, Usage: "allow --out to be the input file"},
 		},
-		Examples: []string{"kx img info screenshots/", "kx img resize photo.jpg --max 1024 -o small.webp", "kx img crop shot.png --rect 0,0,800,600 -o top.png"},
+		Examples: []string{"kx img resize photo.jpg --max 1024 -o small.webp", "kx img stack a.jpg b.jpg c.jpg --cols 3 --max 1500 -o all.jpg"},
 		Run:      run,
 	}
 }
@@ -57,8 +58,10 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 			return nil, core.UsageErr("one input file per call: kx img "+action+" <file> -o <out>", "%s takes one input, got %d", action, len(paths))
 		}
 		return transform(ctx, in, action, paths[0])
+	case "stack":
+		return stack(ctx, in, paths)
 	}
-	return nil, core.UsageErr("actions: info, resize, crop, convert", "unknown action %q", action)
+	return nil, core.UsageErr("actions: info, resize, crop, convert, stack", "unknown action %q", action)
 }
 
 // imageExts are the files `img info` picks up when walking a directory.
@@ -147,17 +150,42 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 	return res, nil
 }
 
-func transform(ctx context.Context, in *core.Input, action, src string) (*core.Result, error) {
-	out := in.String("out")
-	if out == "" {
-		return nil, core.UsageErr("add -o <file>; its extension (.png .jpg .gif .webp) picks the format", "%s needs --out", action)
+// output checks --out against the inputs and returns it with its format.
+func output(in *core.Input, action string, srcs ...string) (out, format string, err error) {
+	if out = in.String("out"); out == "" {
+		return "", "", core.UsageErr("add -o <file>; its extension (.png .jpg .gif .webp) picks the format", "%s needs --out", action)
 	}
 	format, ok := outFormats[strings.ToLower(filepath.Ext(out))]
 	if !ok {
-		return nil, core.UsageErr("use .png, .jpg, .jpeg, .gif or .webp", "cannot write %q: unknown image extension", out)
+		return "", "", core.UsageErr("use .png, .jpg, .jpeg, .gif or .webp", "cannot write %q: unknown image extension", out)
 	}
-	if same(in.Path(src), in.Path(out)) && !in.Bool("force") {
-		return nil, core.UsageErr("write to another file, or pass --force to replace the input", "--out is the input file %s", src)
+	for _, src := range srcs {
+		if same(in.Path(src), in.Path(out)) && !in.Bool("force") {
+			return "", "", core.UsageErr("write to another file, or pass --force to replace the input", "--out is the input file %s", src)
+		}
+	}
+	return out, format, nil
+}
+
+// outQuality is --quality, or the default for the format.
+func outQuality(in *core.Input, format string) (int, error) {
+	if !in.IsSet("quality") {
+		if format == "WebP" {
+			return 80, nil
+		}
+		return 85, nil
+	}
+	q := in.Int("quality")
+	if q < 1 || q > 100 {
+		return 0, core.UsageErr("use 1 to 100", "bad --quality %d", q)
+	}
+	return q, nil
+}
+
+func transform(ctx context.Context, in *core.Input, action, src string) (*core.Result, error) {
+	out, format, err := output(in, action, src)
+	if err != nil {
+		return nil, err
 	}
 	data, err := os.ReadFile(in.Path(src))
 	if err != nil {
@@ -167,15 +195,9 @@ func transform(ctx context.Context, in *core.Input, action, src string) (*core.R
 	if err != nil {
 		return nil, core.Errf(core.ExitPrecondition, "", "%s: %v", src, err)
 	}
-	quality := 85
-	if format == "WebP" {
-		quality = 80
-	}
-	if in.IsSet("quality") {
-		quality = in.Int("quality")
-		if quality < 1 || quality > 100 {
-			return nil, core.UsageErr("use 1 to 100", "bad --quality %d", quality)
-		}
+	quality, err := outQuality(in, format)
+	if err != nil {
+		return nil, err
 	}
 
 	// Validate the request before the (possibly slow) decode.

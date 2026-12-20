@@ -1,0 +1,4 @@
+$ kx img stack red.png notes.txt -o x.png
+[stderr]
+error: notes.txt: not a PNG, JPEG, GIF or WebP image
+[exit 4]

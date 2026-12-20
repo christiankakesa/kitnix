@@ -1,0 +1,8 @@
+$ kx read guide.md --section Other
+guide.md L34-38 of 38
+34	# Other
+35	
+36	## Notes
+37	
+38	two
+[exit 0]

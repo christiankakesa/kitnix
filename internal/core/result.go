@@ -90,7 +90,7 @@ func Render(in *Input, r *Result) string {
 		fmt.Fprintf(&b, "… output cut at %d KiB, %d more lines%s. next: lower --limit or narrow the request\n", MaxBytes/1024, cut, total)
 	}
 	for _, l := range r.Footer {
-		b.WriteString(ClipLine(l, width))
+		b.WriteString(ClipLine(l, max(width, MaxLineRunes))) // a narrow --width must not cut a hint
 		b.WriteByte('\n')
 	}
 	if page.More() {

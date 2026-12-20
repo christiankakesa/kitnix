@@ -1,0 +1,5 @@
+$ kx read main.go --section x
+[stderr]
+error: main.go has no Markdown headings
+next: kx read main.go, or kx search for the text
+[exit 1]

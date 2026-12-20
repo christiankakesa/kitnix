@@ -25,10 +25,11 @@ func Command() *core.Command {
 		Summary: "numbered, bounded file reading",
 		Args:    []core.Arg{{Name: "file", Usage: "files to read", Required: true, Variadic: true}},
 		Flags: []core.Flag{
-			{Name: "lines", Short: "n", Kind: core.String, Usage: "range a:b, a:+N (N lines), a:, :b, -N: (last N), or one line"},
-			{Name: "width", Kind: core.Int, Default: "300", Usage: "characters shown per line"},
+			{Name: "lines", Short: "n", Kind: core.String, Usage: "a:b, a:+N (N lines), a:, :b, -N: (last N), or one line"},
+			{Name: "section", Kind: core.String, Usage: "Markdown: the part under a heading"},
+			{Name: "width", Kind: core.Int, Default: "300", Usage: "characters per line"},
 		},
-		Examples: []string{"kx read main.go --lines 40:80", "kx read app.log --lines -50:", "kx read a.go b.go"},
+		Examples: []string{"kx read main.go --lines 40:80", "kx read a.go b.go", "kx read GUIDE.md --section 'Step 3'"},
 		NoPaging: true,
 		Run:      run,
 	}
@@ -225,6 +226,9 @@ func run(_ context.Context, in *core.Input) (*core.Result, error) {
 
 func show(in *core.Input) (*core.Result, error) {
 	rng := Range{Start: 1}
+	if in.IsSet("section") {
+		return section(in)
+	}
 	if in.IsSet("lines") {
 		var err error
 		if rng, err = ParseRange(in.String("lines")); err != nil {
@@ -245,7 +249,6 @@ func single(in *core.Input, rng Range) (*core.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	f.Path = name
 	res := &core.Result{Data: f, Lines: block(f)}
 	if f.Total == 0 {
 		return res, nil
@@ -261,7 +264,7 @@ func single(in *core.Input, rng Range) (*core.Result, error) {
 	}
 	if rng.Last == 0 && f.End < want {
 		res.Page = &core.Page{Unit: "lines", Start: f.Start - 1, End: f.End, Total: want,
-			Next: map[string]string{"lines": fmt.Sprintf("%d:%d", f.End+1, min(f.End+in.Limit, want)), "offset": ""}}
+			Next: map[string]string{"lines": fmt.Sprintf("%d:%d", f.End+1, min(f.End+in.Limit, want)), "offset": "", "section": ""}}
 	}
 	return res, nil
 }

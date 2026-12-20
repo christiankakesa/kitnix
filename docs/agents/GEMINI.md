@@ -39,6 +39,7 @@ than ad hoc scripts.
 | Task | Command |
 |---|---|
 | Read lines 40-80 | `kx read path --lines 40:80` (`40:+20` = 20 lines; `-50:` = last 50; several files at once) |
+| Read a Markdown section | `kx read guide.md --section 'Step 3'` (the heading, or its start) |
 | Search | `kx search 'regex' [paths] -g '*.go' -g '!vendor/**' [-i] [-F] [-C 2 or -A/-B N] [-l]` (line numbers always shown) |
 | Directory overview | `kx tree [dir] --depth 2` (counts and sizes, respects .gitignore) |
 | Find files by name | `kx tree [dir] --glob '*.test.ts' [--no-ignore] [--hidden]` (any depth, one path per line) |
@@ -47,8 +48,8 @@ than ad hoc scripts.
 | Outline code | `kx symbols path [dir] [-k function -k method] [--name regex]` (then `kx read` the range) |
 | JSON / YAML | `kx json file` (outline), `kx json file 'jq query' [-r] [--csv]`; same for `kx yaml` |
 | CSV / TSV | `kx csv file` (columns, types, ranges), `kx csv file 'map(select(.x > 1)) \| length'` |
-| Images | `kx img info <files or dir>`, `kx img resize f.jpg --max 1024 -o small.webp`, `kx img crop f.png --rect x,y,w,h -o out.png`, `kx img convert f.png -o f.jpg` |
-| Video / audio files | `kx video probe f.mp4`, `kx video sheet f.mp4 -o sheet.jpg` (then look at it), `kx video frames f.mp4 --every 5s -o dir/`, `kx video cut f.mp4 --from 1:00 --to 2:00 -o part.mp4`, `kx video convert f.mov --max 720 -o f.mp4` (or `.gif`, `.mp3`, `.wav`), `kx video audio-extract f.mp4` (audio track copied as-is, e.g. `f.m4a`) |
+| Images | `kx img info <files or dir>`, `kx img resize f.jpg --max 1024 -o small.webp`, `kx img crop f.png --rect x,y,w,h -o out.png`, `kx img convert f.png -o f.jpg`, `kx img stack a.png b.png [--cols 2] [--max 1500] -o all.png` (several into one) |
+| Video / audio files | `kx video probe f.mp4`, `kx video sheet f.mp4 -o sheet.jpg` (then look at it; `--from 1:30 --to 1:35 --every 250ms` for a part), `kx video frames f.mp4 --every 5s -o dir/`, `kx video cut f.mp4 --from 1:00 --to 2:00 -o part.mp4`, `kx video convert f.mov --max 720 -o f.mp4` (or `.gif`, `.mp3`, `.wav`), `kx video audio-extract f.mp4` (audio track copied as-is, e.g. `f.m4a`) |
 | Audio files | `kx audio info f.mp3`, `kx audio silence f.wav --min 1`, `kx audio wave f.opus` (levels as text; `-o w.png` for an image), `kx audio spectro f.flac -o s.png`, `kx audio transcribe f.m4a --model ggml-base.bin` |
 | SVG to an image | `kx svg render f.svg --width 1200` (writes `f.png`; `-o f.webp`, `--background white`), then look at the PNG |
 | Fetch a URL | `kx http get URL` (HTML as text, JSON indented), `--jq '.field'`, `-o file` for binaries |
@@ -73,7 +74,7 @@ them: `v, _ := x.(T)` in a loop, and `case a, b:` in a switch with no tag.
 `kx run` exits 0 if the program succeeded, 7 if it failed (its exit code is on
 the first output line), 6 on timeout. When output is cut, the full log path is
 in the `next:` hint: read it with `kx read`. Lines are cut at 300 characters;
-`--width N` on `kx run` and `kx read` shows more. `--ok-codes 1-7` is for
+`--width N` on `kx run`, `kx read` and `kx json` shows more. `--ok-codes 1-7` is for
 programs such as robocopy, whose success is not always 0. On Windows,
 `--shell` runs `cmd.exe`, not `sh`.
 

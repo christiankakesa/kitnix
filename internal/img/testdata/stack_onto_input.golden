@@ -1,0 +1,5 @@
+$ kx img stack red.png blue.png -o blue.png
+[stderr]
+error: --out is the input file blue.png
+next: write to another file, or pass --force to replace the input
+[exit 2]

@@ -36,6 +36,11 @@ func server(t *testing.T) *httptest.Server {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"name":"kx","tags":["a","b"],"n":3}`)
 	})
+	mux.HandleFunc("/long", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		one := `"` + strings.Repeat("word ", 100) + `"`
+		fmt.Fprint(w, "["+strings.Repeat(one+",", 299)+one+"]")
+	})
 	mux.HandleFunc("/html", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, page)
@@ -96,6 +101,8 @@ func TestGolden(t *testing.T) {
 	cases := []testutil.Case{
 		{Name: "json", Args: []string{"http", "get", u + "/json"}},
 		{Name: "jq", Args: []string{"http", "get", u + "/json", "--jq", ".tags[]", "-r"}},
+		{Name: "jq_long", Args: []string{"http", "get", u + "/long", "--jq", ".[0]"}},
+		{Name: "jq_long_many", Args: []string{"http", "get", u + "/long", "--jq", ".[:8][]", "--limit", "2"}},
 		{Name: "jq_not_json", Args: []string{"http", "get", u + "/html", "--jq", "."}},
 		{Name: "html", Args: []string{"http", "get", u + "/html"}},
 		{Name: "html_source", Args: []string{"http", "get", u + "/html", "--html", "--limit", "3"}},
@@ -150,5 +157,20 @@ func TestParseSize(t *testing.T) {
 		if _, err := httpget.ParseSize(bad); err == nil {
 			t.Errorf("ParseSize(%q) accepted", bad)
 		}
+	}
+}
+
+// Following next: after the byte cap must show every result once, although
+// each page starts with the status line.
+func TestJQBytesCapSkipsNothing(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, "["+strings.Repeat(`"`+strings.Repeat("x", 250)+`",`, 199)+`"end"]`)
+	}))
+	defer srv.Close()
+	out := testutil.Exec(t, app.Registry(), t.TempDir(), "http", "get", srv.URL, "--jq", ".[]").Stdout
+	shown := strings.Count(out, `"xxx`)
+	if want := fmt.Sprintf("--offset %d", shown); !strings.Contains(out, "output cut at") || !strings.HasSuffix(strings.TrimSpace(out), want) {
+		t.Errorf("%d results shown, want a cut ending in %q; got the end %q", shown, want, out[max(0, len(out)-300):])
 	}
 }

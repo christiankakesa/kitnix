@@ -1,0 +1,5 @@
+$ kx read guide.md --section Notes --lines 1:2
+[stderr]
+error: --section already picks the lines; it does not go with --lines or --offset
+next: use one of them
+[exit 2]

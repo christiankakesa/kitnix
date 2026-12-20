@@ -1,0 +1,14 @@
+$ kx read guide.md --section 'step 3'
+guide.md L9-19 of 38
+9	## Step 3: build ##
+10	
+11	```sh
+12	# Step 3 in code
+13	make
+14	```
+15	
+16	### Details
+17	
+18	more
+19	
+[exit 0]

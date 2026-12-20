@@ -1,0 +1,5 @@
+$ kx img stack red.png blue.png --width 9 -o x.png
+[stderr]
+error: stack does not take --width
+next: use --max to fit the whole result
+[exit 2]

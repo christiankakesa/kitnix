@@ -1,0 +1,5 @@
+$ kx img stack red.png -o x.png
+[stderr]
+error: stack takes 2 to 200 images, got 1
+next: kx img stack a.png b.png -o out.png
+[exit 2]

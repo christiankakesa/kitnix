@@ -1,0 +1,4 @@
+$ kx http get $URL/long --jq '.[0]'
+200 OK, application/json, 147.4 KB in DUR
+"word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+[exit 0]

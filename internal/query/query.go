@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/itchyny/gojq"
 
@@ -31,6 +32,7 @@ import (
 const (
 	MaxInput   = 256 << 20 // bytes read from one file or stdin
 	MaxResults = 100_000   // jq results counted before giving up
+	smallBytes = 4 << 10   // query output up to this size is never clipped
 )
 
 func commonFlags() []core.Flag {
@@ -38,6 +40,7 @@ func commonFlags() []core.Flag {
 		{Name: "raw", Short: "r", Kind: core.Bool, Usage: "print strings without quotes"},
 		{Name: "csv", Kind: core.Bool, Usage: "print object results as CSV rows with a header"},
 		{Name: "arg", Kind: core.Strings, Usage: "name=value: bind $name to a string; repeatable"},
+		{Name: "width", Kind: core.Int, Default: "300", Usage: "characters shown per line; longer results take several lines"},
 		{Name: "timeout", Short: "t", Kind: core.Duration, Default: "30s", Usage: "stop the query after this long"},
 	}
 }
@@ -136,6 +139,10 @@ func readInput(in *core.Input, name string) ([]byte, error) {
 
 func run(ctx context.Context, in *core.Input, dec decoder) (*core.Result, error) {
 	name := in.Arg(0)
+	width := in.Int("width")
+	if width < 1 {
+		return nil, core.UsageErr("use --width 1 or more", "--width must be positive")
+	}
 	data, err := readInput(in, name)
 	if err != nil {
 		return nil, err
@@ -148,13 +155,21 @@ func run(ctx context.Context, in *core.Input, dec decoder) (*core.Result, error)
 	if d.csv == nil && in.Bool("slurp") {
 		d.values = []any{d.values}
 	}
-	if len(in.Args) < 2 {
-		if d.csv != nil {
-			return csvSummary(in, name, d), nil
+	var res *core.Result
+	switch {
+	case len(in.Args) > 1:
+		if res, err = runQuery(ctx, in, d, width); err != nil {
+			return nil, err
 		}
-		return outline(in, name, d), nil
+	case d.csv != nil:
+		res = csvSummary(in, name, d)
+	default:
+		res = outline(in, name, d)
 	}
-	return runQuery(ctx, in, d)
+	if res.Width == 0 {
+		res.Width = width
+	}
+	return res, nil
 }
 
 // Options configures one jq run.
@@ -165,6 +180,7 @@ type Options struct {
 	CSV     bool     // object results as CSV rows
 	Timeout time.Duration
 	Columns []string // preferred CSV column order
+	Width   int      // lay out longer results over several lines; 0 = one line each
 }
 
 // Output is everything a jq run produced.
@@ -172,7 +188,6 @@ type Output struct {
 	Lines  []string
 	Count  int
 	Capped bool  // stopped at MaxResults
-	Long   bool  // some result line is longer than the line cap
 	Err    error // runtime error after Count results
 	em     *emitter
 }
@@ -215,7 +230,7 @@ func Run(ctx context.Context, values []any, o Options) (*Output, error) {
 	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
 
-	em := &emitter{raw: o.Raw, asCSV: o.CSV, columns: o.Columns, seen: map[string]bool{}}
+	em := &emitter{raw: o.Raw, asCSV: o.CSV, columns: o.Columns, width: o.Width, seen: map[string]bool{}}
 	out := &Output{em: em}
 loop:
 	for _, v := range values {
@@ -246,7 +261,6 @@ loop:
 			"query timed out after %s (%s so far)", o.Timeout, plural(out.Count, "result"))
 	}
 	out.Lines = em.finish()
-	out.Long = em.long
 	return out, nil
 }
 
@@ -264,8 +278,9 @@ func (out *Output) Result(in *core.Input, hint string) (*core.Result, error) {
 	if out.Capped {
 		res.Footer = append(res.Footer, fmt.Sprintf("stopped after %d results", MaxResults))
 	}
-	if out.Long {
-		res.Footer = append(res.Footer, "hint: long results are clipped; iterate with .[] or pick fields")
+	var clipped string
+	if res.Width, clipped = lineWidth(in, res.Lines); clipped != "" {
+		res.Footer = append(res.Footer, clipped)
 	}
 	if out.Err != nil {
 		res.Footer = append(res.Footer, fmt.Sprintf("query error after %s: %v", plural(out.Count, "result"), out.Err))
@@ -276,8 +291,43 @@ func (out *Output) Result(in *core.Input, hint string) (*core.Result, error) {
 	return res, nil
 }
 
-func runQuery(ctx context.Context, in *core.Input, d *doc) (*core.Result, error) {
-	out, err := Run(ctx, d.values, Options{Query: in.Arg(1), Args: in.Strings("arg"), Raw: in.Bool("raw"),
+// lineWidth returns the characters to show per line of a query output, and,
+// if that clips some, a hint on how to see them. Unless --width is given, a
+// small output is shown whole: the query already picked what is wanted.
+func lineWidth(in *core.Input, lines []string) (int, string) {
+	width, hasWidth := core.MaxLineRunes, in.Cmd.Flag("width") != nil
+	if hasWidth {
+		width = in.Int("width")
+	}
+	longest, size := 0, 0
+	for _, l := range lines {
+		size += len(l) + 1
+		if core.Clipped(l, width) {
+			longest = max(longest, utf8.RuneCountInString(l))
+		}
+	}
+	switch {
+	case longest == 0:
+		return width, ""
+	case size <= smallBytes && (!hasWidth || !in.IsSet("width")):
+		return longest, ""
+	case !hasWidth || longest > core.MaxBytes/2:
+		return width, "hint: long lines are clipped; pick a smaller part with the query"
+	}
+	return width, fmt.Sprintf("hint: long lines are clipped; --width %d shows them whole", longest)
+}
+
+// LayoutWidth is the Options.Width for a call showing width characters per
+// line: --json keeps one element per result, so it lays nothing out.
+func LayoutWidth(in *core.Input, width int) int {
+	if in.JSON {
+		return 0
+	}
+	return width
+}
+
+func runQuery(ctx context.Context, in *core.Input, d *doc, width int) (*core.Result, error) {
+	out, err := Run(ctx, d.values, Options{Width: LayoutWidth(in, width), Query: in.Arg(1), Args: in.Strings("arg"), Raw: in.Bool("raw"),
 		CSV: in.Bool("csv"), Timeout: in.Duration("timeout"), Columns: d.columns})
 	if err != nil {
 		return nil, err
@@ -291,7 +341,7 @@ type emitter struct {
 	columns    []string
 	lines      []string
 	results    []any // kept for --json, bounded by the renderer
-	long       bool
+	width      int   // 0: one line per result
 
 	rows    [][]string       // --csv
 	pending []map[string]any // object rows, laid out once the header is known
@@ -311,14 +361,11 @@ func (e *emitter) add(v any) {
 		e.lines = append(e.lines, strings.Split(s, "\n")...)
 		return
 	}
-	b, err := gojq.Marshal(v)
-	if err != nil {
-		b = []byte(fmt.Sprint(v))
+	if e.width > 0 {
+		e.lines = append(e.lines, layout(v, e.width)...)
+		return
 	}
-	if core.Clipped(string(b), core.MaxLineRunes) {
-		e.long = true
-	}
-	e.lines = append(e.lines, string(b))
+	e.lines = append(e.lines, compact(v))
 }
 
 // addCSV: an object is a row; an array of objects is several rows; an array
@@ -367,11 +414,7 @@ func cell(v any) string {
 	case string:
 		return x
 	}
-	b, err := gojq.Marshal(v)
-	if err != nil {
-		return fmt.Sprint(v)
-	}
-	return string(b)
+	return compact(v)
 }
 
 func (e *emitter) finish() []string {

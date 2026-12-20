@@ -227,13 +227,16 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64) (*
 			}
 			vals = append(vals, v)
 		}
-		out, err := query.Run(ctx, vals, query.Options{Query: q, Raw: in.Bool("raw"), Timeout: in.Duration("timeout")})
+		out, err := query.Run(ctx, vals, query.Options{Query: q, Raw: in.Bool("raw"), Width: query.LayoutWidth(in, core.MaxLineRunes), Timeout: in.Duration("timeout")})
 		if err != nil {
 			return nil, err
 		}
 		res, err := out.Result(in, "kx http get "+core.Quote(in.Arg(1)))
 		if err != nil {
 			return nil, err
+		}
+		if res.Page != nil {
+			res.Page.Header += len(head) // else a byte-capped page skips as many results
 		}
 		res.Lines = append(head, res.Lines...)
 		res.Footer = append(res.Footer, footer...)

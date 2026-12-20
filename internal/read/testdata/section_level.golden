@@ -1,0 +1,7 @@
+$ kx read guide.md --section '### Details'
+guide.md L16-19 of 38
+16	### Details
+17	
+18	more
+19	
+[exit 0]

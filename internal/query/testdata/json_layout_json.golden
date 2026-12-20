@@ -1,0 +1,3 @@
+$ kx json - '.[]' --json --limit 1 --offset 1
+{"ok":true,"data":{"results":[{"second":true}]},"page":{"unit":"lines","start":1,"end":2,"total":3,"next":"kx json - '.[]' --json --limit 1 --offset 2"}}
+[exit 0]

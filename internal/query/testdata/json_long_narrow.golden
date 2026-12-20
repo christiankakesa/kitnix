@@ -1,0 +1,6 @@
+$ kx json - . --width 50
+{
+  "text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…(+361 chars)
+}
+hint: long lines are clipped; --width 411 shows them whole
+[exit 0]

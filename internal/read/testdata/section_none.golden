@@ -1,0 +1,12 @@
+$ kx read guide.md --section 'Step 4'
+no heading matches "Step 4" in guide.md; its headings:
+5:33	# Guide
+9:19	## Step 3: build
+16:19	### Details
+20:23	## Step 30
+24:29	## Old style
+30:33	## Notes
+34:38	# Other
+36:38	## Notes
+next: kx read guide.md --lines a:b with one of the ranges above
+[exit 1]

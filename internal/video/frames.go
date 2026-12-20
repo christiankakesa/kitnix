@@ -33,7 +33,8 @@ import (
 // MaxFrames bounds one frames or sheet call.
 const MaxFrames = 200
 
-// timestamps picks the times to grab from --at, --every or --count.
+// timestamps picks the times to grab from --at, or --every or --count within
+// --from and --to.
 func timestamps(in *core.Input, duration float64, defCount int) ([]float64, string, error) {
 	modes := 0
 	for _, f := range []string{"at", "every", "count"} {
@@ -46,6 +47,21 @@ func timestamps(in *core.Input, duration float64, defCount int) ([]float64, stri
 	}
 	if duration <= 0 {
 		return nil, "", core.Errf(core.ExitPrecondition, "", "the video has no known duration")
+	}
+	if in.IsSet("at") && (in.IsSet("from") || in.IsSet("to")) {
+		return nil, "", core.UsageErr("drop --at, or --from and --to", "--at gives exact times; --from and --to go with --every or --count")
+	}
+	from, to, err := span(in, duration)
+	if err != nil {
+		return nil, "", err
+	}
+	if to == 0 {
+		to = duration
+	}
+	length, lasts, window := to-from, "the video lasts "+clock(duration), ""
+	if length < duration {
+		lasts = "the part lasts " + clock(length)
+		window = fmt.Sprintf(", %s to %s", clock(from), clock(to))
 	}
 	var ts []float64
 	var how string
@@ -67,14 +83,14 @@ func timestamps(in *core.Input, duration float64, defCount int) ([]float64, stri
 		if err != nil || step <= 0 {
 			return nil, "", core.UsageErr("e.g. --every 2s or --every 0.5", "bad --every %q", in.String("every"))
 		}
-		if n := math.Ceil(duration / step); n > MaxFrames {
-			return nil, "", core.Errf(core.ExitLimit, fmt.Sprintf("the video lasts %s: use --every %s or more, or --count", clock(duration), secArg(duration/MaxFrames)),
+		if n := math.Ceil((length - 1e-6) / step); n > MaxFrames {
+			return nil, "", core.Errf(core.ExitLimit, fmt.Sprintf("%s: use --every %s or more, or --count", lasts, secArg(math.Ceil(length/MaxFrames*1000)/1000)),
 				"--every %s gives %d frames; the limit is %d", in.String("every"), int(n), MaxFrames)
 		}
-		for t := 0.0; t < duration-1e-6; t += step {
-			ts = append(ts, t)
+		for i := 0; float64(i)*step < length-1e-6; i++ {
+			ts = append(ts, from+float64(i)*step)
 		}
-		how = "every " + strconv.FormatFloat(step, 'f', -1, 64) + "s"
+		how = "every " + strconv.FormatFloat(step, 'f', -1, 64) + "s" + window
 	default:
 		n := defCount
 		if in.IsSet("count") {
@@ -84,9 +100,9 @@ func timestamps(in *core.Input, duration float64, defCount int) ([]float64, stri
 			return nil, "", core.Errf(core.ExitLimit, "", "--count must be 1 to %d", MaxFrames)
 		}
 		for i := range n {
-			ts = append(ts, duration*(float64(i)+0.5)/float64(n))
+			ts = append(ts, from+length*(float64(i)+0.5)/float64(n))
 		}
-		how = fmt.Sprintf("%d evenly spaced", n)
+		how = fmt.Sprintf("%d evenly spaced%s", n, window)
 	}
 	if len(ts) > MaxFrames {
 		return nil, "", core.Errf(core.ExitLimit, "", "%d frames requested; the limit is %d", len(ts), MaxFrames)

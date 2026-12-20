@@ -1,0 +1,6 @@
+$ kx http get $URL/long --jq '.[:8][]' --limit 2
+200 OK, application/json, 147.4 KB in DUR
+"word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+"word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+… truncated: lines 1-2 of 8 shown. next: kx http get $URL/long --jq '.[:8][]' --limit 2 --offset 2
+[exit 0]

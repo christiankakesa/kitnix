@@ -1,0 +1,5 @@
+$ kx video frames clip.mp4 --from 2 --count 2 -o late
+late/f0001-00002.500s.jpg  0:02.500
+late/f0002-00003.500s.jpg  0:03.500
+2 frames (2 evenly spaced, 0:02.000 to 0:04.000), 320x240 JPEG, SIZE in all, from clip.mp4 (0:04.000)
+[exit 0]

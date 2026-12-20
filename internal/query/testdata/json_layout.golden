@@ -1,0 +1,11 @@
+$ kx json - .
+{
+  "a":[
+    {"t":"one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one "},
+    {"t":"two two two two two two two two two two two two two two two two two two two two two two two two two two two two two two two two two two two two two two two two "}
+  ],
+  "b":{"id":1.50,"tags":["<a>","é"]},
+  "e":[],
+  "o":{}
+}
+[exit 0]

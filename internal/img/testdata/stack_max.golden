@@ -1,0 +1,5 @@
+$ kx img stack red.png blue.png --cols 9 --max 40 -o row.png
+ok row.png: PNG 40x10, SIZE
+stacked 2 images, 2 per row
+note: scaled down from 80x20
+[exit 0]

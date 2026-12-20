@@ -3,6 +3,7 @@
 package query_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/christiankakesa/kx/internal/app"
@@ -35,6 +36,15 @@ func TestGolden(t *testing.T) {
 		{Name: "json_missing", Args: []string{"json", "nope.json"}},
 		{Name: "json_timeout", Args: []string{"json", "package.json", "last(repeat(1))", "-t", "50ms"}},
 		{Name: "json_long", Args: []string{"json", "-", "."}, Stdin: `{"text": "` + longText() + `"}`},
+		{Name: "json_long_json", Args: []string{"json", "-", ".text", "--json"}, Stdin: `{"text": "` + longText() + `"}`},
+		{Name: "json_very_long", Args: []string{"json", "-", "."}, Stdin: `{"text": "` + strings.Repeat(longText(), 11) + `"}`},
+		{Name: "json_huge", Args: []string{"json", "-", "."}, Stdin: `{"text": "` + strings.Repeat(longText(), 50) + `"}`},
+		{Name: "json_long_narrow", Args: []string{"json", "-", ".", "--width", "50"}, Stdin: `{"text": "` + longText() + `"}`},
+		{Name: "json_long_width", Args: []string{"json", "-", ".", "--width", "420"}, Stdin: `{"text": "` + longText() + `"}`},
+		{Name: "json_layout", Args: []string{"json", "-", "."}, Stdin: nested},
+		{Name: "json_layout_paged", Args: []string{"json", "-", ".", "--limit", "3"}, Stdin: nested},
+		{Name: "json_layout_json", Args: []string{"json", "-", ".[]", "--json", "--limit", "1", "--offset", "1"}, Stdin: "[" + nested + `,{"second":true},3]`},
+		{Name: "json_bad_width", Args: []string{"json", "package.json", ".", "--width", "0"}},
 		{Name: "json_json", Args: []string{"json", "package.json", ".keywords", "--json"}},
 		// yaml
 		{Name: "yaml_outline", Args: []string{"yaml", "ci.yml"}},
@@ -57,6 +67,10 @@ func TestGolden(t *testing.T) {
 		return testutil.Mask(s, `timed out after 50ms \(\d+ results? so far\)`, "timed out after 50ms (N so far)")
 	})
 }
+
+// nested is an object too long for one line, as in the reports: short
+// members stay on one line, and 1.50 and < must come out as written.
+var nested = `{"b":{"id":1.50,"tags":["<a>","é"]},"a":[{"t":"` + strings.Repeat("one ", 40) + `"},{"t":"` + strings.Repeat("two ", 40) + `"}],"e":[],"o":{}}`
 
 func longText() string {
 	b := make([]byte, 400)

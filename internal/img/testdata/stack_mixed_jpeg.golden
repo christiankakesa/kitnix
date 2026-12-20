@@ -1,0 +1,5 @@
+$ kx img stack photo.jpg anim.gif -o mixed.jpg
+ok mixed.jpg: JPEG 40x90, quality 85, SIZE
+stacked 2 images, 1 per row
+note: anim.gif: first frame only (of 3)
+[exit 0]

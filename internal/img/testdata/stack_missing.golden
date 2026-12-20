@@ -1,0 +1,5 @@
+$ kx img stack red.png nope.png -o x.png
+[stderr]
+error: nope.png: no such file or directory
+next: check the path; kx tree shows what exists
+[exit 3]

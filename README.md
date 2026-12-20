@@ -110,7 +110,7 @@ $ kx help
   yaml     outline a YAML file, or run a jq query on it
   csv      summarize a CSV/TSV file, or run a jq query on its rows
   http     fetch a URL (get or head) with a size limit; HTML as text, JSON via jq
-  img      image info, resize, crop, convert (PNG, JPEG, GIF, WebP)
+  img      image info, resize, crop, convert, stack (PNG, JPEG, GIF, WebP)
   video    video and audio files via ffmpeg: probe, frames, sheet, cut, convert, audio-extract
   audio    audio files: info, silence, wave, spectro, transcribe (whisper.cpp)
   svg      render SVG to PNG, JPEG or WebP (pure Go; says what it could not draw)
@@ -239,7 +239,9 @@ ok fallback_fonts.png: 260x90, 4.3 KB (from fallback_fonts.svg, 260 x 90 px)
 `kx json`, `kx yaml` and `kx csv` without a query print a structure outline
 (paths, types, array lengths, value ranges); with a query they run jq
 (gojq). A CSV file is an array of row objects; numeric and boolean columns
-are typed, other columns stay strings (so `007` keeps its zeros).
+are typed, other columns stay strings (so `007` keeps its zeros). A result
+too long for one line is printed over several, and a query output up to 4 KB is
+shown whole. In a larger one long strings are clipped; `--width N` shows more.
 
 ## Output contract
 
@@ -249,7 +251,8 @@ The output format is a contract, enforced by golden tests
 - Text by default; `--json` gives `{"ok":true,"data":…,"page":{…}}` or
   `{"ok":false,"error":{"code","kind","message","next"}}`.
 - At most `--limit` lines or items (default 200) and 32 KiB per output; lines
-  over 300 characters are clipped with `…(+N chars)`. `--json` output clips
+  over 300 characters are clipped with `…(+N chars)`, except in query results
+  (`json`, `yaml`, `csv`, `http --jq`) of up to 4 KB in all. `--json` output clips
   strings the same way and is capped at 64 KiB (arrays shortened, with a note).
 - Truncation is always announced on the last line:
   `… truncated: lines 1-200 of 1843 shown. next: kx read big.log --lines 201:400`.
@@ -265,7 +268,7 @@ The output format is a contract, enforced by golden tests
 | Code | Meaning |
 |---|---|
 | 0 | success |
-| 1 | nothing found (search, symbols, json/yaml/csv query: no result) |
+| 1 | nothing found (search, symbols, json/yaml/csv query, `read --section`: no result) |
 | 2 | usage error: bad flag, argument, regex or range |
 | 3 | input not found or unreadable |
 | 4 | precondition failed (edit: `--old` missing or not unique; invalid JSON/YAML/CSV; binary file or body) |
@@ -307,6 +310,10 @@ The output format is a contract, enforced by golden tests
   branches that split one declaration: 4% of 1007 Unity files, 37 of 43 next to a directive) the
   header says `unparsed code from line N`. Files are parsed in parallel
   (14 566 Rust files in 3.1 s here); `--offset` parses them again.
+- `read --section` takes a Markdown heading, matched whole, else by its start,
+  else anywhere in it, ignoring case (`'## Notes'` asks for that level). It
+  shows up to the next heading of the same or a higher level. No match
+  (exit 1) or several (exit 4) list the headings with their line ranges.
 - `json`/`yaml` outlines list object keys sorted, not in file order. YAML
   dates become strings (`2026-12-01`). Queries stop after 100 000 results or
   `--timeout` (30 s).
@@ -335,11 +342,15 @@ The output format is a contract, enforced by golden tests
   2 s here. Limits: stills up to 100 megapixels; GIF input up to 400
   megapixels of frame data; animated WebP output up to 100 megapixels in all.
   `img info` reads headers and block structure only (no pixel decoding).
+  `img stack` joins images, `--cols` per row (default 1: downwards), at their
+  own size unless `--max` scales the whole result down; space beside smaller
+  images is transparent, or white in a JPEG.
 - `video` runs ffmpeg and ffprobe (exit 5 when missing; `kx doctor` says
   where they were looked for). `probe` reads ffprobe's JSON. `frames` and
   `sheet` seek to each time with one ffmpeg process per frame, in parallel,
   and take the first frame at or after it; at most 200 frames per call
-  (exit 8). `cut` copies streams: fast and lossless, but it starts at the
+  (exit 8). `--from` and `--to` limit `--every` and `--count` to a part of the
+  video. `cut` copies streams: fast and lossless, but it starts at the
   keyframe at or before `--from` (kx reports how much earlier);
   `convert --from --to` re-encodes for an exact cut. `convert` picks codecs
   from the output extension and the encoders this ffmpeg has (h264 via

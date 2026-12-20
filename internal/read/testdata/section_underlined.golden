@@ -1,0 +1,9 @@
+$ kx read guide.md --section 'old style'
+guide.md L24-29 of 38
+24	Old style
+25	---------
+26	
+27	- item
+28	---
+29	
+[exit 0]

@@ -1,0 +1,4 @@
+$ kx img stack red.png green.png blue.png -o down.png
+ok down.png: PNG 40x70, SIZE
+stacked 3 images, 1 per row
+[exit 0]

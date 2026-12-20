@@ -18,11 +18,11 @@
       "type": "boolean"
     },
     "files": {
-      "description": "list matching files only",
+      "description": "list files only",
       "type": "boolean"
     },
     "fixed": {
-      "description": "pattern is literal text, not a regex",
+      "description": "literal text, not a regex",
       "type": "boolean"
     },
     "glob": {
@@ -60,7 +60,7 @@
       "type": "integer"
     },
     "no_ignore": {
-      "description": "do not read .gitignore/.ignore",
+      "description": "include ignored files",
       "type": "boolean"
     },
     "offset": {
@@ -86,7 +86,7 @@
       "type": "string"
     },
     "word": {
-      "description": "match whole words only",
+      "description": "whole words only",
       "type": "boolean"
     }
   },

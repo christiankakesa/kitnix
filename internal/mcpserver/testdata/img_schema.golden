@@ -2,14 +2,19 @@
   "additionalProperties": false,
   "properties": {
     "action": {
-      "description": "info, resize, crop or convert",
+      "description": "info, resize, crop, convert or stack",
       "enum": [
         "info",
         "resize",
         "crop",
-        "convert"
+        "convert",
+        "stack"
       ],
       "type": "string"
+    },
+    "cols": {
+      "description": "stack: images per row (default 1)",
+      "type": "integer"
     },
     "force": {
       "description": "allow --out to be the input file",
@@ -32,7 +37,7 @@
       "type": "boolean"
     },
     "max": {
-      "description": "resize: fit within NxN, never enlarge",
+      "description": "resize, stack: fit within NxN, never enlarge",
       "type": "integer"
     },
     "offset": {
@@ -55,7 +60,7 @@
           "type": "string"
         }
       ],
-      "description": "image file (info: files or directories)"
+      "description": "image file (stack: several; info: files or directories)"
     },
     "quality": {
       "description": "JPEG and lossy WebP quality 1-100 (default 85, WebP 80)",

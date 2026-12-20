@@ -1,0 +1,5 @@
+$ kx img stack red.png blue.png --cols 0 -o x.png
+[stderr]
+error: bad --cols 0
+next: --cols 1 stacks downwards; --cols with the number of images puts them side by side
+[exit 2]

@@ -29,7 +29,7 @@ func Command() *core.Command {
 			{Name: "max-entries", Kind: core.Int, Default: "30", Usage: "entries shown per directory"},
 			{Name: "glob", Short: "g", Kind: core.Strings, Usage: "list files matching, at any depth; !glob excludes"},
 			{Name: "hidden", Kind: core.Bool, Usage: "include dot files"},
-			{Name: "no-ignore", Kind: core.Bool, Usage: "do not read .gitignore/.ignore"},
+			{Name: "no-ignore", Kind: core.Bool, Usage: "include ignored files"},
 		},
 		Examples: []string{"kx tree", "kx tree internal --depth 3 --dirs", "kx tree -g '*.test.ts'"},
 		Run:      run,
