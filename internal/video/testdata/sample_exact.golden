@@ -1,0 +1,7 @@
+$ kx video sample flip.mkv --from 1 --to 1.01 --rect '0,0,32,48=#0000FF'
+flip.mkv 64x48: 1 sample at 0:01.000
+A 0,0,32,48: % of pixels like #0000FF (hue ±15°)
+time               A
+0:01.000        100%
+range: A 100% to 100%
+[exit 0]

@@ -1,0 +1,5 @@
+$ kx video sample flip.mkv --rect 0,0,8,8=red
+[stderr]
+error: bad colour in --rect "0,0,8,8=red"
+next: a colour as #RRGGBB, e.g. =#1699B6
+[exit 2]

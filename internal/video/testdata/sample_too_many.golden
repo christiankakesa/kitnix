@@ -1,0 +1,5 @@
+$ kx video sample flip.mkv --every 0.00001 --rect 0,0,8,8
+[stderr]
+error: 200000 samples requested; the limit is 100000
+next: use --every 0.001s or more, or a part with --from and --to
+[exit 8]

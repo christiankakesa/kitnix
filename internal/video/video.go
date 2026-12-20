@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package video implements `kx video`: probe, frames, sheet, cut, convert and
-// audio-extract,
+// Package video implements `kx video`: probe, frames, sheet, sample, cut,
+// convert and audio-extract,
 // by running ffmpeg and ffprobe as subprocesses (never linked).
 package video
 
@@ -23,26 +23,26 @@ import (
 func Command() *core.Command {
 	return &core.Command{
 		Name:    "video",
-		Summary: "video and audio files via ffmpeg: probe, frames, sheet, cut, convert, audio-extract",
+		Summary: "video and audio files via ffmpeg: probe, frames, sheet, sample, cut, convert, audio-extract",
 		Args: []core.Arg{
-			{Name: "action", Usage: "probe, frames, sheet, cut, convert or audio-extract", Required: true,
-				Values: []string{"probe", "frames", "sheet", "cut", "convert", "audio-extract"}},
+			{Name: "action", Usage: "probe, frames, sheet, sample, cut, convert or audio-extract", Required: true,
+				Values: []string{"probe", "frames", "sheet", "sample", "cut", "convert", "audio-extract"}},
 			{Name: "path", Usage: "media file (probe: one or more)", Required: true, Variadic: true},
 		},
 		Flags: []core.Flag{
-			{Name: "out", Short: "o", Kind: core.String, Usage: "output file (frames: a directory); extension picks the format"},
+			{Name: "out", Short: "o", Kind: core.String, Usage: "output file (frames: a directory; sample: .csv); extension picks the format"},
 			{Name: "from", Kind: core.String, Usage: "start time (90, 1:30, 1m30s); all but probe"},
 			{Name: "to", Kind: core.String, Usage: "end time"},
 			{Name: "at", Kind: core.String, Usage: "frames, sheet: times, e.g. 0:05,1:30"},
-			{Name: "every", Kind: core.String, Usage: "frames, sheet: one frame per interval, e.g. 2s"},
-			{Name: "count", Kind: core.Int, Usage: "frames, sheet: N evenly spaced (default 10, sheet 12)"},
+			{Name: "every", Kind: core.String, Usage: "frames, sheet, sample: one per interval, e.g. 2s (sample: default 1s)"},
+			{Name: "count", Kind: core.Int, Usage: "frames, sheet, sample: N evenly spaced (default 10, sheet 12)"},
 			{Name: "max", Kind: core.Int, Usage: "fit within NxN, never enlarge (frames 640; sheet: its width, 1280)"},
+			{Name: "rect", Kind: core.Strings, Usage: "sample: region x,y,w,h, repeatable; x,y,w,h=#RRGGBB gives the % of that colour"},
 			{Name: "force", Kind: core.Bool, Usage: "replace existing output files"},
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "10m", Usage: "stop ffmpeg after this long; 0 = never"},
 		},
 		Examples: []string{"kx video sheet demo.mp4 -o sheet.jpg  (a part: --from 1:30 --to 1:35 --every 250ms)",
-			"kx video convert screen.mov --max 720 -o small.mp4  (.gif, .mp3, .wav too)",
-			"kx video audio-extract talk.mp4  (track copied as-is, e.g. talk.m4a)"},
+			"kx video convert screen.mov --max 720 -o small.mp4 (.gif, .mp3 too); audio-extract talk.mp4 copies the track"},
 		Run: run,
 	}
 }
@@ -52,9 +52,9 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	switch action {
 	case "probe", "info":
 		return probe(ctx, in, paths)
-	case "frames", "sheet", "cut", "convert", "audio-extract":
+	case "frames", "sheet", "sample", "cut", "convert", "audio-extract":
 	default:
-		return nil, core.UsageErr("actions: probe, frames, sheet, cut, convert, audio-extract", "unknown action %q", action)
+		return nil, core.UsageErr("actions: probe, frames, sheet, sample, cut, convert, audio-extract", "unknown action %q", action)
 	}
 	if len(paths) != 1 {
 		return nil, core.UsageErr("one input file per call: kx video "+action+" <file> -o <out>", "%s takes one input, got %d", action, len(paths))
@@ -68,6 +68,8 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		return frames(ctx, in, src)
 	case "sheet":
 		return sheet(ctx, in, src)
+	case "sample":
+		return sample(ctx, in, src)
 	}
 	return transcode(ctx, in, action, src)
 }
@@ -137,7 +139,7 @@ func span(in *core.Input, duration float64) (from, to float64, err error) {
 			return 0, 0, core.UsageErr("", "--to: %v", err)
 		}
 		if to <= from {
-			return 0, 0, core.UsageErr("", "--to must be after --from")
+			return 0, 0, core.UsageErr("for one moment: kx video frames <file> --at T", "--to must be after --from")
 		}
 	}
 	if duration > 0 && from >= duration {

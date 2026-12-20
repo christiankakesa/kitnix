@@ -1,0 +1,5 @@
+$ kx video sample flip.mkv --at 1 --rect 0,0,8,8
+[stderr]
+error: sample takes --every or --count, not --at
+next: kx video frames <file> --at T, or sample --from and --to
+[exit 2]

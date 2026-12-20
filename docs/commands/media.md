@@ -39,6 +39,7 @@ kx video probe talk.mp4                          # duration, streams, codecs
 kx video sheet talk.mp4 -o sheet.jpg             # labelled frames in one image
 kx video sheet talk.mp4 --from 1:30 --to 1:35 --every 250ms -o part.jpg
 kx video frames talk.mp4 --every 5s -o frames/
+kx video sample game.mp4 --every 250ms --rect 666,413,3,134=#1699B6 -o bar.csv
 kx video cut talk.mp4 --from 1:00 --to 2:00 -o part.mp4
 kx video convert screen.mov --max 720 -o small.mp4
 kx video audio-extract talk.mp4                  # the track as it is, here talk.m4a
@@ -58,6 +59,34 @@ An agent cannot watch a video, but it can look at a `sheet`.
   and says so. With several tracks, it names the one it took.
 - **frames** and **sheet** take the first frame at or after each time, 200 frames
   at most per call.
+
+### sample: a region over time
+
+`sample` measures parts of the picture at every step, in one pass, without
+writing frames: how full a bar is, when a light turns on, when a screen
+changes.
+
+```console
+$ kx video sample flip.mkv --every 250ms --rect '0,0,32,48=#FF0000' --rect 31,0,3,48
+flip.mkv 64x48: 8 samples every 0.25s, 0:00.000 to 0:01.750
+A 0,0,32,48: % of pixels like #FF0000 (hue ±15°)
+B 31,0,3,48: mean colour
+time               A       B
+0:00.000        100% #FFAAAA
+…
+0:01.000          0% #AAAAFF
+```
+
+- `--rect x,y,w,h` is in the video's own pixels, as displayed. A frame from
+  `frames --max` set to the video's width shows them; the default 640 px does not.
+- `=#RRGGBB` gives the share of pixels like that colour: the same hue within 15°
+  (`~N` changes it), and at least 60% of its saturation and brightness. A grey,
+  white or black colour is matched on its RGB values, within 32 (`~N`).
+  Without a colour, the region's mean colour is shown.
+- Each sample is the first frame at or after its time, as in `frames --at`.
+- Up to 100,000 samples and 26 regions per call. `-o samples.csv` writes every
+  row once; then query it with `kx csv`. Without `-o`, each page decodes the
+  video again.
 
 `video`, `audio` and `svg` replace an existing output file only with `--force`.
 

@@ -196,3 +196,42 @@ func TestTimeout(t *testing.T) {
 		t.Errorf("temporary files left: %v", left)
 	}
 }
+
+// sample reads regions of the picture over time. flip.mkv is red for 1 s
+// then blue for 1 s on its left half, white on its right half. It is made
+// and stored in RGB, losslessly, so every pixel and every value is exact.
+func TestSample(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	cmd := exec.Command(ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+		"-filter_complex", "color=c=red:s=32x48:r=25:d=1[r];color=c=blue:s=32x48:r=25:d=1[b];color=c=white:s=32x48:r=25:d=2[w];"+
+			"[r][b]concat=n=2:v=1:a=0[l];[l][w]hstack=inputs=2",
+		"-c:v", "ffv1", "-pix_fmt", "bgr0", "-bitexact", "flip.mkv")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg: %v\n%s", err, out)
+	}
+	testutil.RunGolden(t, app.Registry(), dir, []testutil.Case{
+		// Odd width and position: column 31 is red or blue, 32 and 33 white.
+		{Name: "sample", Args: []string{"video", "sample", "flip.mkv", "--every", "250ms", "--rect", "0,0,32,48=#FF0000", "--rect", "31,0,3,48", "--rect", "30,0,4,48=#FFFFFF"}},
+		// One sample, at the exact time of the change: the first frame at or
+		// after 1 s is blue, as with frames --at 1.
+		{Name: "sample_exact", Args: []string{"video", "sample", "flip.mkv", "--from", "1", "--to", "1.01", "--rect", "0,0,32,48=#0000FF"}},
+		{Name: "sample_csv", Args: []string{"video", "sample", "flip.mkv", "--count", "4", "--rect", "0,0,8,8=#FF0000~10", "-o", "s.csv"}},
+		{Name: "sample_json", Args: []string{"video", "sample", "flip.mkv", "--count", "2", "--rect", "0,0,8,8", "--json"}},
+		{Name: "sample_paged", Args: []string{"video", "sample", "flip.mkv", "--every", "100ms", "--rect", "0,0,8,8", "--limit", "3"}},
+		{Name: "sample_no_rect", Args: []string{"video", "sample", "flip.mkv"}},
+		{Name: "sample_outside", Args: []string{"video", "sample", "flip.mkv", "--rect", "60,0,8,8"}},
+		{Name: "sample_bad_colour", Args: []string{"video", "sample", "flip.mkv", "--rect", "0,0,8,8=red"}},
+		{Name: "sample_at", Args: []string{"video", "sample", "flip.mkv", "--at", "1", "--rect", "0,0,8,8"}},
+		{Name: "sample_not_csv", Args: []string{"video", "sample", "flip.mkv", "--rect", "0,0,8,8", "-o", "s.txt"}},
+		{Name: "sample_too_many", Args: []string{"video", "sample", "flip.mkv", "--every", "0.00001", "--rect", "0,0,8,8"}},
+	}, mask)
+	b, err := os.ReadFile(filepath.Join(dir, "s.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "time_s,A\n0,100\n0.5,100\n1,0\n1.5,0\n"; string(b) != want {
+		t.Errorf("s.csv:\n%s\nwant:\n%s", b, want)
+	}
+}

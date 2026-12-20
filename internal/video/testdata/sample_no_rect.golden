@@ -1,0 +1,5 @@
+$ kx video sample flip.mkv
+[stderr]
+error: sample needs --rect
+next: add --rect x,y,w,h (repeat for more regions); =#RRGGBB after it gives the % of that colour
+[exit 2]

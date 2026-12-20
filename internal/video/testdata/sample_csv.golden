@@ -1,0 +1,7 @@
+$ kx video sample flip.mkv --count 4 --rect '0,0,8,8=#FF0000~10' -o s.csv
+flip.mkv 64x48: 4 samples every 0.5s, 0:00.000 to 0:01.500
+A 0,0,8,8: % of pixels like #FF0000 (hue ±10°)
+ok s.csv: 4 rows (time_s, A), SIZE
+range: A 0% to 100%
+next: kx csv s.csv, with a jq query to find the moments you need
+[exit 0]

@@ -1,0 +1,3 @@
+$ kx video sample flip.mkv --count 2 --rect 0,0,8,8 --json
+{"ok":true,"data":{"duration_s":D,"every_s":1,"height":48,"regions":[{"measure":"mean colour","name":"A","rect":[0,0,8,8]}],"samples":[{"time_s":0,"values":["#FF0000"]},{"time_s":1,"values":["#0000FF"]}],"width":64},"page":{"unit":"samples","start":0,"end":2,"total":2}}
+[exit 0]
