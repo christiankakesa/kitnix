@@ -1,4 +1,9 @@
-# Kitnix
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kitnix-wordmark-dark.svg">
+    <img src="docs/assets/kitnix-wordmark-light.svg" alt="Kitnix" width="294" height="64">
+  </picture>
+</h1>
 
 [![CI](https://github.com/christiankakesa/kitnix/actions/workflows/ci.yml/badge.svg)](https://github.com/christiankakesa/kitnix/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/christiankakesa/kitnix)](https://github.com/christiankakesa/kitnix/releases)

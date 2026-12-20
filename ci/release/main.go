@@ -37,8 +37,8 @@ var rootDocs = []string{
 	"README.md", "CONTRIBUTING.md", "DEPENDENCIES.md", "SECURITY.md",
 }
 
-// archiveDocs returns rootDocs and every page under docs/, so the links of
-// the packed README work. Names are relative to root, with slashes, in a
+// archiveDocs returns rootDocs and every page and SVG under docs/, so the
+// links and the logo of the packed README work. Names are relative to root, with slashes, in a
 // fixed order.
 func archiveDocs(root string) ([]string, error) {
 	names := slices.Clone(rootDocs)
@@ -46,7 +46,8 @@ func archiveDocs(root string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if !d.IsDir() && strings.HasSuffix(p, ".md") && !strings.HasSuffix(p, ".local.md") {
+		page := strings.HasSuffix(p, ".md") && !strings.HasSuffix(p, ".local.md")
+		if !d.IsDir() && (page || strings.HasSuffix(p, ".svg")) {
 			names = append(names, p)
 		}
 		return nil
