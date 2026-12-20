@@ -16,8 +16,9 @@ Go 1.27 or newer is required. Binaries are built with `CGO_ENABLED=0`. Linux and
 Windows binaries have no dynamic dependencies; macOS binaries link only the
 system's libSystem, as every Go program there does.
 
-`make dist` also packs each binary with LICENSE, NOTICE, THIRD_PARTY_NOTICES and
-the README into `dist/kx-<version>-<os>-<arch>.tar.gz` (`.zip` for Windows) and
+`make dist` also packs each binary with the licenses, the README and the pages
+it links to (`docs/` and the other Markdown files) into
+`dist/kx-<version>-<os>-<arch>.tar.gz` (`.zip` for Windows) and
 writes `dist/SHA256SUMS`. The archives are reproducible: the same commit gives
 the same bytes. `make install-test` then runs `install.sh` against them, served
 on localhost.
@@ -38,7 +39,8 @@ tests), `install.sh` and `install.ps1`, `bench/`.
 
 ## Test
 
-Prerequisites: Go 1.27.5 (go.mod), GNU make and a POSIX shell. Everything
+Prerequisites: Go 1.27 or newer (the development image has 1.27.5), GNU make
+and a POSIX shell. Everything
 else is optional, and Docker can stand in for all of it:
 
 ```sh

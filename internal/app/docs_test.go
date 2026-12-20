@@ -153,3 +153,25 @@ func TestDocCommands(t *testing.T) {
 		t.Errorf("only %d commands checked", parsed)
 	}
 }
+
+// The instruction files differ only in their opening lines, which name the
+// agent; a rule changed in one must change in all.
+func TestAgentFilesMatch(t *testing.T) {
+	const start = "This project uses **kx**"
+	var want string
+	for _, name := range []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md"} {
+		b, err := os.ReadFile(filepath.Join(testutil.RepoRoot(), "docs", "agents", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, body, ok := strings.Cut(strings.ReplaceAll(string(b), "\r\n", "\n"), start)
+		switch {
+		case !ok:
+			t.Errorf("%s: no line with %q", name, start)
+		case want == "":
+			want = body
+		case body != want:
+			t.Errorf("%s: its rules differ from AGENTS.md", name)
+		}
+	}
+}

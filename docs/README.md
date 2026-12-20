@@ -1,4 +1,6 @@
-# kx documentation
+# Kitnix documentation
+
+Kitnix is the project; `kx` is the command it installs.
 
 | I want to… | Page |
 |---|---|
@@ -12,6 +14,9 @@
 | fix something that does not work | [troubleshooting.md](troubleshooting.md) |
 | see how fast kx is | [benchmarks.md](benchmarks.md) |
 | build, test or release kx | [development.md](development.md) |
+| contribute a change | [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| see why each dependency is there | [DEPENDENCIES.md](../DEPENDENCIES.md) |
+| know what kx can do to my machine, or report a vulnerability | [SECURITY.md](../SECURITY.md) |
 
 **Are you a coding agent?** Read [agents/AGENTS.md](agents/AGENTS.md): the
 rules and every command on one page. For one command, `kx help <command>` is

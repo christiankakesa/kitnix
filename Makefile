@@ -195,7 +195,7 @@ dist: ## Build the 6 targets into dist/, then release archives and SHA256SUMS
 	  echo "dist/$(BINARY)-$$os-$$arch$$ext"; \
 	done
 	@# Each archive holds the binary with LICENSE, NOTICE (kx is Apache-2.0),
-	@# THIRD_PARTY_NOTICES (its dependencies' licenses require it) and README.
+	@# THIRD_PARTY_NOTICES (its dependencies' licenses require it), README and docs.
 	@# Timestamps are the commit's, so the same commit gives the same bytes.
 	@# SHA256SUMS lists only this run's archives, whatever else is in dist/.
 	SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) go run ./ci/release -version $(VERSION) dist

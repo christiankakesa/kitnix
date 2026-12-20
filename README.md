@@ -1,33 +1,39 @@
-# kx
+# Kitnix
 
-Local tools for AI coding agents: Claude Code, Codex, Gemini CLI, OpenCode,
-Kimi Code, ZCode, Copilot, Cursor and others.
+[![CI](https://github.com/christiankakesa/kitnix/actions/workflows/ci.yml/badge.svg)](https://github.com/christiankakesa/kitnix/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/christiankakesa/kitnix)](https://github.com/christiankakesa/kitnix/releases)
 
-kx is one small program that reads, searches and edits code, queries JSON,
-YAML and CSV, runs programs, and handles images, audio, video and SVG: the
-jobs agents otherwise write throwaway Python, Ruby and Node scripts for.
+**The tools your coding agent keeps writing scripts for.**
 
-- **Fewer tokens.** Dense text, numbered lines, at most 200 lines by default.
-- **Fewer round trips.** A cut output ends with the exact command for the next
-  page. An error ends with what to do next.
-- **Fast.** One static Go binary, about 5 ms to start.
+Kitnix gives AI coding agents one command, `kx`, for video, audio, images, SVG,
+JSON, YAML and CSV, and for reading, searching and editing code. It runs on your
+machine, from the command line or as an MCP server, with Claude Code, Codex,
+Gemini CLI, OpenCode, Kimi Code, ZCode, Copilot, Cursor and others.
+
+- **Media and data without a script.** An agent cannot watch a video, but it
+  can look at a sheet of its frames. jq is built in.
+- **Bounded output.** At most 200 lines by default. A cut output ends with the
+  exact command for the next page, and an error with what to do next.
+- **Edits that stop when unsure.** If the text is missing, or there more than
+  once, nothing is written.
 
 ```console
-$ kx search 'func Apply' -g '*.go'
-internal/edit/edit.go
-69: func Apply(path, content string, edits []Edit) (string, []Change, error) {
-1 match in 1 file (163 files scanned)
+$ kx video sheet talk.mp4 --count 9 -o sheet.jpg
+ok sheet.jpg: 1279x724, 9 frames (9 evenly spaced) in 3x3, labelled with their time, 125.2 KB
+from talk.mp4: QuickTime / MOV, 20.00 s, 241.7 KB, 99 kb/s
+
+$ kx json package.json '.contributors[] | {name, commits}'
+{"commits":120,"name":"Ada"}
+{"commits":33,"name":"Linus"}
+{"commits":7,"name":"Grace"}
 
 $ kx edit main.go --old 'fmt.Println' --new 'println'
 error: --old found 2 times in main.go (L24, L25)
 next: add surrounding lines to --old so it is unique, or pass --all to replace all 2
-
-$ kx read big.log
-…
-… truncated: lines 1-200 of 1843 shown. next: kx read big.log --lines 201:400
 ```
 
-Status: pre-1.0, used daily in real projects.
+Status: pre-1.0, so commands and flags may still change. I use it daily on my
+own projects. It has no connection with the Nix package manager.
 
 ## Install
 
@@ -43,12 +49,22 @@ Windows, in PowerShell:
 irm https://github.com/christiankakesa/kitnix/releases/latest/download/install.ps1 | iex
 ```
 
-No root or administrator rights are needed. Homebrew, Scoop, Go, archives,
-updating and removing: [docs/install.md](docs/install.md).
+Then open a new terminal and check it:
+
+```sh
+kx --version
+kx doctor        # finds ffmpeg, which kx video needs, and whisper.cpp
+```
+
+It is one static binary, about 13 MB to download and 30 MB on disk, for amd64
+and arm64. No root or administrator rights are needed. If the shell does not
+find `kx`, see [troubleshooting](docs/troubleshooting.md). Homebrew, Scoop, Go,
+archives, updating and removing: [docs/install.md](docs/install.md).
 
 ## Connect your agent
 
-For Claude Code:
+MCP (Model Context Protocol) lets an agent call tools; `kx mcp` serves each
+command as one. For Claude Code:
 
 ```sh
 claude mcp add kx -- kx mcp
@@ -56,15 +72,16 @@ claude mcp add kx -- kx mcp
 
 [docs/agents](docs/agents/README.md) has the exact command or file for every
 other agent, and instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) to
-copy into your project, so the agent uses kx without being asked.
+copy into your project, so the agent uses kx without being asked. For a small or
+local model, `kx mcp --tools core` serves 5 tools instead of 16.
 
 ## Commands
 
 | Command | What it does | Guide |
 |---|---|---|
-| `read` `search` `tree` `edit` `symbols` | read, find, list, change and outline code | [files](docs/commands/files.md) |
-| `json` `yaml` `csv` `http` | outline and query data, fetch URLs | [data](docs/commands/data.md) |
 | `img` `video` `audio` `svg` | inspect, convert and look at media files | [media](docs/commands/media.md) |
+| `json` `yaml` `csv` `http` | outline and query data, fetch URLs | [data](docs/commands/data.md) |
+| `read` `search` `tree` `edit` `symbols` | read, find, list, change and outline code | [files](docs/commands/files.md) |
 | `run` `eval` `doctor` | run programs and small Go scripts, check tools | [run](docs/commands/run.md) |
 
 The same commands work three ways, with the same output:
@@ -75,7 +92,14 @@ kx mcp                            # as MCP tools, over stdio
 kx eval 'fmt.Println(1 + 1)'      # from a Go script
 ```
 
-`kx help` lists everything, and `kx help <command>` fits in 15 lines.
+`kx help` lists everything, and `kx help <command>` fits in 15 lines. Limits,
+`--json` and exit codes: [output](docs/output.md).
+
+## Safety
+
+kx is not a sandbox: `kx run` runs the command it is given, and `kx edit` changes
+the files it is pointed at, with your privileges. Keep your agent's approval
+prompts on. [SECURITY.md](SECURITY.md) lists what each command can do.
 
 ## Documentation
 

@@ -29,6 +29,8 @@ PNG, JPEG, GIF and WebP, both ways; the extension of `-o` picks the format.
   first one. Animated WebP is read too, and written lossless.
 - **stack:** images keep their own size, unless `--max` scales the whole result
   down. The space beside smaller images is transparent, or white in a JPEG.
+- **Existing output:** unlike the other media commands, `img` replaces an existing
+  `-o` file without asking. It needs `--force` only when `-o` is an input file.
 
 ## video
 
@@ -57,7 +59,7 @@ An agent cannot watch a video, but it can look at a `sheet`.
 - **frames** and **sheet** take the first frame at or after each time, 200 frames
   at most per call.
 
-Existing files are replaced only with `--force`.
+`video`, `audio` and `svg` replace an existing output file only with `--force`.
 
 ## audio
 

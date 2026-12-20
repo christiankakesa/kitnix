@@ -1,5 +1,8 @@
 # Benchmarks
 
+These compare kx with a short script, not with dedicated tools such as ripgrep,
+jq or ffmpeg.
+
 `make bench` compares kx with the Python script an agent would typically write
 for the same job (`bench/python`). Startup is the median of 100 runs, the rest
 of 20. Measured on one machine, Linux amd64 under WSL 2, in December 2026:
