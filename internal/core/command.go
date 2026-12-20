@@ -60,6 +60,7 @@ type Command struct {
 	Args     []Arg
 	Flags    []Flag
 	Examples []string // shown by `kx help <cmd>`
+	Notes    []string // facts to know before the first call: in the help and the MCP description
 	// Raw stops flag parsing at the first positional argument; everything
 	// after it is passed through verbatim (used by `kx run`).
 	Raw bool

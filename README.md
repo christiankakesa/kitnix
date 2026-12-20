@@ -252,7 +252,7 @@ The output format is a contract, enforced by golden tests
   `{"ok":false,"error":{"code","kind","message","next"}}`.
 - At most `--limit` lines or items (default 200) and 32 KiB per output; lines
   over 300 characters are clipped with `…(+N chars)`, except in query results
-  (`json`, `yaml`, `csv`, `http --jq`) of up to 4 KB in all. `--json` output clips
+  (`json`, `yaml`, `csv`, `http --jq`) and `eval` output of up to 4 KB in all. `--json` output clips
   strings the same way and is capped at 64 KiB (arrays shortened, with a note).
 - Truncation is always announced on the last line:
   `… truncated: lines 1-200 of 1843 shown. next: kx read big.log --lines 201:400`.
@@ -292,7 +292,9 @@ The output format is a contract, enforced by golden tests
   math and a few more). No os/exec, net or reflect: use `kx.Do("run", …)`.
   `os.Stdout`, `os.Stderr` and `os.Stdin` inside a script are kx's captured
   streams (stdin is empty). `kx.Get`, `kx.Str`, `kx.Num` and `kx.List` walk
-  `kx.Data` results by key and index (`kx.Str(d, "files", 0, "path")`).
+  `kx.Data` results by key and index (`kx.Str(d, "files", 0, "path")`, or
+  `kx.Str(d, "files.0.path")` when no key has that exact name). `kx help eval`
+  lists the packages.
   The interpreter (yaegi v0.16.3) lacks the `min`/`max`/`clear` builtins.
   Where it crashes on code Go rejects, such as `c["key"]` on a value of type
   `any`, kx reports Go's own error and what to write instead.

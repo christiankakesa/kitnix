@@ -18,6 +18,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,7 +37,13 @@ func Command(reg *core.Registry) *core.Command {
 		Args:    []core.Arg{{Name: "code", Usage: "Go statements or a package main; - reads stdin"}},
 		Flags: []core.Flag{
 			{Name: "file", Short: "f", Kind: core.String, Usage: "read the code from a file"},
+			{Name: "width", Kind: core.Int, Default: "300", Usage: "characters per printed line"},
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "30s", Usage: "stop after this long; 0 = never"},
+		},
+		Notes: []string{
+			"packages: " + strings.Join(shortPackages(), " "),
+			notThere,
+			`kx.Get, kx.Str, kx.Num, kx.List read a value by keys: kx.Str(d, "files", 0, "path") or kx.Str(d, "files.0.path")`,
 		},
 		Examples: []string{
 			`kx eval 'for _, l := range strings.Split("a,b", ",") { fmt.Println(l) }'`,
@@ -95,6 +102,9 @@ func run(ctx context.Context, in *core.Input, reg *core.Registry) (*core.Result,
 	if err != nil {
 		return nil, err
 	}
+	if _, err := in.Width(); err != nil {
+		return nil, err
+	}
 	if t := in.Duration("timeout"); t > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, t)
@@ -137,6 +147,14 @@ func run(ctx context.Context, in *core.Input, reg *core.Registry) (*core.Result,
 	res.Data = map[string]any{"output": res.Lines}
 	res.Page = core.OffsetPage("lines", start, end, len(lines), 0)
 	res.Page.Items = "output"
+	longest, clipped := 0, false
+	res.Width, longest, clipped = core.FitWidth(in, res.Lines)
+	switch {
+	case longest > 0:
+		res.Footer = append(res.Footer, core.WidthHint(longest)+" (it runs the script again)")
+	case clipped:
+		res.Footer = append(res.Footer, "hint: long lines are clipped; print a part of them, or write them to a file and use kx read")
+	}
 	if w.cut {
 		res.Footer = append(res.Footer, "… output cut at 8 MiB")
 	}
@@ -213,8 +231,12 @@ func notCompiled(msg, next string) error {
 	return core.UsageErr(next, "script does not compile: %s", msg)
 }
 
+// notThere names what scripts most often miss.
+const notThere = `not there: min, max, clear; os/exec (use kx.Do("run", …)), net/http (use kx.Do("http", …)), reflect, sync, context; slices and maps are incomplete`
+
+// shortPackages lists what a script can use.
 func shortPackages() []string {
-	return []string{"strings", "strconv", "fmt", "os", "path/filepath", "regexp", "sort", "encoding/json", "encoding/csv", "bufio", "bytes", "time", "math", "…", "kx"}
+	return append(slices.Sorted(slices.Values(Packages())), "kx")
 }
 
 func firstLine(s string) string {
@@ -301,23 +323,47 @@ func kxSymbols(ctx context.Context, reg *core.Registry, dir string) interp.Expor
 }
 
 // get walks decoded JSON (as kx.Data returns it) by object keys and list
-// indexes, returning nil when a step is missing. It is compiled, which
+// indexes, returning nil when a step is missing. A key that is not there is
+// also tried as a dotted path, "message.content" or "files.0.path". It is compiled, which
 // sidesteps yaegi's unreliable comma-ok assertions on nil interfaces.
 func get(v any, path ...any) any {
 	for _, p := range path {
 		switch k := p.(type) {
 		case string:
-			m, ok := v.(map[string]any)
-			if !ok {
-				return nil
+			m, _ := v.(map[string]any)
+			if next, ok := m[k]; ok {
+				v = next
+				continue
 			}
-			v = m[k]
+			v = dotted(v, k)
 		case int:
 			l, ok := v.([]any)
 			if !ok || k < 0 || k >= len(l) {
 				return nil
 			}
 			v = l[k]
+		default:
+			return nil
+		}
+	}
+	return v
+}
+
+// dotted follows a path such as "files.0.path", or returns nil.
+func dotted(v any, path string) any {
+	if !strings.Contains(path, ".") {
+		return nil
+	}
+	for _, k := range strings.Split(path, ".") {
+		switch t := v.(type) {
+		case map[string]any:
+			v = t[k]
+		case []any:
+			i, err := strconv.Atoi(k)
+			if err != nil || i < 0 || i >= len(t) {
+				return nil
+			}
+			v = t[i]
 		default:
 			return nil
 		}

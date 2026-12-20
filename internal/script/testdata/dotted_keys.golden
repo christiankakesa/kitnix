@@ -1,0 +1,5 @@
+$ kx eval 'var m any
+_ = json.Unmarshal([]byte(`{"a":{"l":[{"p":"x"}]},"a.l":"exact"}`), &m)
+fmt.Println(kx.Str(m, "a.l.0.p"), kx.Str(m, "a.l"), len(kx.List(kx.Get(m, "a"), "l")), kx.Get(m, "a.x") == nil, kx.Get(m, "a.l.9.p") == nil, kx.Str(m, "a", "l.0", "p"))'
+x exact 1 true true x
+[exit 0]

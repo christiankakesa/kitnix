@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/christiankakesa/kx/internal/app"
+	"github.com/christiankakesa/kx/internal/script"
 	"github.com/christiankakesa/kx/internal/testutil"
 )
 
@@ -51,6 +52,12 @@ fmt.Println(len(d.(map[string]interface{})["matches"].([]interface{})), err)`}},
 		{Name: "index_out_of_range", Args: []string{"eval", "var a []int\nfmt.Println(a[3])"}},
 		{Name: "no_min", Args: []string{"eval", "fmt.Println(min(1, 2))"}},
 		{Name: "no_exec_name", Args: []string{"eval", `exec.Command("ls")`}},
+		{Name: "dotted_keys", Args: []string{"eval", "var m any\n_ = json.Unmarshal([]byte(`{\"a\":{\"l\":[{\"p\":\"x\"}]},\"a.l\":\"exact\"}`), &m)\nfmt.Println(kx.Str(m, \"a.l.0.p\"), kx.Str(m, \"a.l\"), len(kx.List(kx.Get(m, \"a\"), \"l\")), kx.Get(m, \"a.x\") == nil, kx.Get(m, \"a.l.9.p\") == nil, kx.Str(m, \"a\", \"l.0\", \"p\"))"}},
+		{Name: "long_small", Args: []string{"eval", `fmt.Println(strings.Repeat("x", 400) + "END")`}},
+		{Name: "long_clipped", Args: []string{"eval", `fmt.Println(strings.Repeat("x", 5000) + "END")`}},
+		{Name: "long_huge", Args: []string{"eval", `fmt.Println(strings.Repeat("x", 20000) + "END")`}},
+		{Name: "long_width", Args: []string{"eval", "--width", "40", `fmt.Println(strings.Repeat("x", 60) + "END")`}},
+		{Name: "bad_width", Args: []string{"eval", "--width", "0", "1"}},
 		{Name: "no_start_process", Args: []string{"eval", `os.StartProcess("/bin/true", nil, nil)`}},
 	}, nil)
 }
@@ -81,6 +88,28 @@ func TestNotCompiledMeansNotRun(t *testing.T) {
 		_, err := os.Stat("ran")
 		if text := out.Stdout + out.Stderr; out.Code != c.exit || !strings.Contains(text, c.want) || (err == nil) != (c.exit == 7) {
 			t.Errorf("%s: exit %d, ran %v; want exit %d with %q:\n%s", c.code, out.Code, err == nil, c.exit, c.want, text)
+		}
+	}
+}
+
+// What the help says is missing must be missing, and what it lists must work.
+func TestHelpIsTrue(t *testing.T) {
+	dir := t.TempDir()
+	var uses []string
+	for _, p := range script.Packages() {
+		uses = append(uses, "_ \""+p+"\"")
+	}
+	if out := testutil.Exec(t, app.Registry(), dir, "eval", "package main\nimport (\n"+strings.Join(uses, "\n")+"\n)\nfunc main() {}"); out.Code != 0 {
+		t.Errorf("a listed package does not import:\n%s%s", out.Stdout, out.Stderr)
+	}
+	for _, p := range []string{"os/exec", "net/http", "reflect", "sync", "context"} {
+		if out := testutil.Exec(t, app.Registry(), dir, "eval", "package main\nimport _ \""+p+"\"\nfunc main() {}"); out.Code != 2 {
+			t.Errorf("%s: exit %d, want 2: the help says it is not there", p, out.Code)
+		}
+	}
+	for _, code := range []string{"fmt.Println(min(1, 2))", "fmt.Println(max(1, 2))", "clear(map[int]int{})"} {
+		if out := testutil.Exec(t, app.Registry(), dir, "eval", code); out.Code != 2 {
+			t.Errorf("%s: exit %d, want 2: the help says it is not there", code, out.Code)
 		}
 	}
 }

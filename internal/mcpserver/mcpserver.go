@@ -114,10 +114,10 @@ func ServerWith(reg *core.Registry, set map[string]bool, limit int) *mcp.Server 
 	return s
 }
 
-// description is the command's summary and its examples, written as MCP
+// description is the command's summary, its notes and its examples, written as MCP
 // calls. Flags are left to the schema, which describes each one.
 func description(c *core.Command) string {
-	d := c.Summary
+	d := strings.Join(append([]string{c.Summary}, c.Notes...), "\n")
 	for _, e := range c.Examples {
 		if call, ok := ExampleCall(c, e); ok {
 			d += "\ne.g. " + call

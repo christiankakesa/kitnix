@@ -35,13 +35,13 @@
         @{ TimeoutSec = 300 }
     }
 
-    # Download $uri to $out (or return its text), with up to 3 tries, 2 then
+    # Download $uri to $out, with up to 3 tries, 2 then
     # 4 seconds apart. An HTTP 4xx answer, such as 404, is not retried.
     function Get-Url($uri, $out) {
         for ($try = 1; ; $try++) {
             try {
-                if ($out) { Invoke-WebRequest -UseBasicParsing @limits -Uri $uri -OutFile $out; return }
-                return (Invoke-WebRequest -UseBasicParsing @limits -Uri $uri).Content
+                Invoke-WebRequest -UseBasicParsing @limits -Uri $uri -OutFile $out
+                return
             } catch {
                 $err = $_
                 $code = 0
@@ -65,7 +65,15 @@
 
     if (-not $version) {
         if ($base) { Fail 'KX_BASE_URL needs KX_VERSION' }
-        $version = (Get-Url "https://api.github.com/repos/$repo/releases/latest" | ConvertFrom-Json).tag_name
+        # The latest release's SHA256SUMS names its version. GitHub's API would
+        # too, but it refuses (403) when many people share one IP address.
+        $sums = [IO.Path]::GetTempFileName()
+        try {
+            Get-Url "https://github.com/$repo/releases/latest/download/SHA256SUMS" $sums
+            if ([IO.File]::ReadAllText($sums) -match "kx-(v[0-9]\S*)-windows-$arch\.zip") { $version = $Matches[1] }
+        } finally {
+            Remove-Item $sums -ErrorAction SilentlyContinue
+        }
         if ($version -notmatch '^v[0-9]') { Fail "could not find the latest release at https://github.com/$repo/releases" }
     }
     if (-not $base) { $base = "https://github.com/$repo/releases/download/$version" }

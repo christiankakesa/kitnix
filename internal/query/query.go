@@ -20,7 +20,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/itchyny/gojq"
 
@@ -32,7 +31,6 @@ import (
 const (
 	MaxInput   = 256 << 20 // bytes read from one file or stdin
 	MaxResults = 100_000   // jq results counted before giving up
-	smallBytes = 4 << 10   // query output up to this size is never clipped
 )
 
 func commonFlags() []core.Flag {
@@ -139,9 +137,9 @@ func readInput(in *core.Input, name string) ([]byte, error) {
 
 func run(ctx context.Context, in *core.Input, dec decoder) (*core.Result, error) {
 	name := in.Arg(0)
-	width := in.Int("width")
-	if width < 1 {
-		return nil, core.UsageErr("use --width 1 or more", "--width must be positive")
+	width, err := in.Width()
+	if err != nil {
+		return nil, err
 	}
 	data, err := readInput(in, name)
 	if err != nil {
@@ -292,29 +290,16 @@ func (out *Output) Result(in *core.Input, hint string) (*core.Result, error) {
 }
 
 // lineWidth returns the characters to show per line of a query output, and,
-// if that clips some, a hint on how to see them. Unless --width is given, a
-// small output is shown whole: the query already picked what is wanted.
+// if that clips some, a hint on how to see them.
 func lineWidth(in *core.Input, lines []string) (int, string) {
-	width, hasWidth := core.MaxLineRunes, in.Cmd.Flag("width") != nil
-	if hasWidth {
-		width = in.Int("width")
-	}
-	longest, size := 0, 0
-	for _, l := range lines {
-		size += len(l) + 1
-		if core.Clipped(l, width) {
-			longest = max(longest, utf8.RuneCountInString(l))
-		}
-	}
+	width, longest, clipped := core.FitWidth(in, lines)
 	switch {
-	case longest == 0:
+	case !clipped:
 		return width, ""
-	case size <= smallBytes && (!hasWidth || !in.IsSet("width")):
-		return longest, ""
-	case !hasWidth || longest > core.MaxBytes/2:
+	case longest == 0:
 		return width, "hint: long lines are clipped; pick a smaller part with the query"
 	}
-	return width, fmt.Sprintf("hint: long lines are clipped; --width %d shows them whole", longest)
+	return width, core.WidthHint(longest)
 }
 
 // LayoutWidth is the Options.Width for a call showing width characters per

@@ -1,0 +1,5 @@
+$ kx eval --width 0 1
+[stderr]
+error: --width must be positive
+next: use --width 1 or more
+[exit 2]

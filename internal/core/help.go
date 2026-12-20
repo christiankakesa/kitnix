@@ -90,6 +90,9 @@ func CommandHelp(c *Command) string {
 		}
 		fmt.Fprintf(&b, "  %-*s  %s\n", width, labels[i], u)
 	}
+	for _, n := range c.Notes {
+		b.WriteString("  " + n + "\n")
+	}
 	for _, e := range c.Examples {
 		b.WriteString("  e.g. " + e + "\n")
 	}

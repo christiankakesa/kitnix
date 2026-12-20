@@ -1,0 +1,4 @@
+$ kx eval --width 40 'fmt.Println(strings.Repeat("x", 60) + "END")'
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…(+23 chars)
+hint: long lines are clipped; --width 63 shows them whole (it runs the script again)
+[exit 0]

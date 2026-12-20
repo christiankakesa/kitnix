@@ -68,14 +68,15 @@ Global flags: `--json` (structured output), `--limit N` (default 200),
 the closest match and the line to read) or not unique (exit 4, with every line
 number). Add context to `--old` or pass `--all`. Writes are atomic.
 
-`kx eval` runs Go through an interpreter: no `min`/`max`/`clear`. It refuses
+`kx eval` runs Go through an interpreter: no `min`/`max`/`clear`, `os/exec` or
+`net/http` (`kx help eval` lists the packages). It refuses
 (exit 2) two patterns the interpreter gets wrong, and says how to rewrite
 them: `v, _ := x.(T)` in a loop, and `case a, b:` in a switch with no tag.
 
 `kx run` exits 0 if the program succeeded, 7 if it failed (its exit code is on
 the first output line), 6 on timeout. When output is cut, the full log path is
 in the `next:` hint: read it with `kx read`. Lines are cut at 300 characters;
-`--width N` on `kx run`, `kx read` and `kx json` shows more. `--ok-codes 1-7` is for
+`--width N` on `kx run`, `kx read`, `kx json` and `kx eval` shows more. `--ok-codes 1-7` is for
 programs such as robocopy, whose success is not always 0. On Windows,
 `--shell` runs `cmd.exe`, not `sh`.
 

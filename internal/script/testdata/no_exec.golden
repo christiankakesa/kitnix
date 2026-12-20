@@ -1,5 +1,5 @@
 $ kx eval 'import "os/exec"'
 [stderr]
 error: package os/exec is not available in kx eval
-next: for programs use kx.Do("run", …); available: strings strconv fmt os path/filepath regexp sort encoding/json encoding/csv bufio bytes time math … kx
+next: for programs use kx.Do("run", …); available: bufio bytes container/heap crypto/md5 crypto/sha256 encoding/base64 encoding/csv encoding/hex encoding/json errors fmt hash/crc32 io io/fs math math/bits os path path/filepath regexp sort strconv strings text/tabwriter time unicode unicode/utf8 kx
 [exit 2]
