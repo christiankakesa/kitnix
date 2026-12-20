@@ -1,0 +1,10 @@
+$ kx run --times 4 --limit 8 -- $HELPER
+4 runs: median $DUR, fastest $DUR, slowest $DUR (exit 0: 3, exit 5: 1)
+first failure, run 2: exit 5 in $DUR, 20 lines
+run 2 line 1
+… 15 lines omitted. next: kx read $LOG --lines 2:9
+run 2 line 17
+run 2 line 18
+run 2 line 19
+run 2 line 20
+[exit 7]

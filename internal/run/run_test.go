@@ -53,6 +53,17 @@ func helper(mode string) int {
 		return 0
 	case "exit":
 		return n
+	case "count": // prints how often it ran in this folder, and fails on run n
+		b, _ := os.ReadFile("count")
+		i := len(b) + 1
+		_ = os.WriteFile("count", append(b, '.'), 0o644)
+		for l := 1; l <= 20; l++ {
+			fmt.Printf("run %d line %d\n", i, l)
+		}
+		if i == n {
+			return 5
+		}
+		return 0
 	case "silent":
 		return 0
 	}

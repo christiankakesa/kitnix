@@ -1,0 +1,5 @@
+$ kx run --times 3 --timeout 300ms -- $HELPER
+1 run; stopped at the timeout of run 1 of 3
+first failure, run 1: timeout after 300ms (killed), no output
+next: raise --timeout, or run a narrower command
+[exit 6]

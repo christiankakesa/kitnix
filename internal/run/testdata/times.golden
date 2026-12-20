@@ -1,0 +1,24 @@
+$ kx run --times 5 -- $HELPER
+5 runs: median $DUR, fastest $DUR, slowest $DUR, all exit 0
+run 5: exit 0 in $DUR, 20 lines
+run 5 line 1
+run 5 line 2
+run 5 line 3
+run 5 line 4
+run 5 line 5
+run 5 line 6
+run 5 line 7
+run 5 line 8
+run 5 line 9
+run 5 line 10
+run 5 line 11
+run 5 line 12
+run 5 line 13
+run 5 line 14
+run 5 line 15
+run 5 line 16
+run 5 line 17
+run 5 line 18
+run 5 line 19
+run 5 line 20
+[exit 0]

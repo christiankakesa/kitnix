@@ -1,0 +1,5 @@
+$ kx run --times 2 --save x.log -- $HELPER
+[stderr]
+error: --save keeps the output of one run; it does not go with --times
+next: drop one of them
+[exit 2]

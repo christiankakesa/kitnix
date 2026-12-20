@@ -1,0 +1,8 @@
+$ kx eval 'func main() {
+	m := map[string]any{}
+	fmt.Println(m["a"]["b"])
+}'
+[stderr]
+error: script does not compile: 3:14: cannot index m["a"] (map index expression of interface type any)
+next: a value of type any (from kx.Data, kx.List or JSON) must be read through kx.Get(v, "key", 0), kx.Str, kx.Num or kx.List, or asserted first: m, ok := v.(map[string]any)
+[exit 2]

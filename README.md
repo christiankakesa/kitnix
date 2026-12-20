@@ -282,6 +282,10 @@ The output format is a contract, enforced by golden tests
 
 - `search` uses Go's RE2 syntax: no lookaround or backreferences.
 - `.gitignore` support follows gitignore(5) but ignores `core.excludesFile`.
+- `run --times N` runs one after the other, up to 1000 times, and reports the
+  median, fastest and slowest time and the exit codes. `--timeout` is for each
+  run, and the first timeout stops the series. The output shown is that of the
+  first failed run, else of the last one. Times include starting the program.
 - On Windows, a `run` timeout kills the direct child only, not its children.
 - `kx eval` imports a curated standard library (strings, strconv, fmt, os,
   path/filepath, regexp, sort, encoding/json, encoding/csv, bufio, bytes, time,
@@ -290,6 +294,8 @@ The output format is a contract, enforced by golden tests
   streams (stdin is empty). `kx.Get`, `kx.Str`, `kx.Num` and `kx.List` walk
   `kx.Data` results by key and index (`kx.Str(d, "files", 0, "path")`).
   The interpreter (yaegi v0.16.3) lacks the `min`/`max`/`clear` builtins.
+  Where it crashes on code Go rejects, such as `c["key"]` on a value of type
+  `any`, kx reports Go's own error and what to write instead.
   It also has two bugs that give wrong answers without an error, so kx
   refuses scripts that would hit them (exit 2, with the rewrite): in a loop,
   `v, _ := x.(T)` keeps the previous value when the assertion fails (name

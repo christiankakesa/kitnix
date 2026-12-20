@@ -1,0 +1,5 @@
+$ kx run --times 0 -- $HELPER
+[stderr]
+error: bad --times 0
+next: use --times 1 to 1000
+[exit 2]

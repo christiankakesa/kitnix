@@ -56,7 +56,7 @@
       "type": "integer"
     },
     "max_per_file": {
-      "description": "matches shown per file (default 50)",
+      "description": "matches per file (default 50)",
       "type": "integer"
     },
     "no_ignore": {

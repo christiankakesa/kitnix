@@ -26,8 +26,8 @@ func Command() *core.Command {
 		Flags: []core.Flag{
 			{Name: "depth", Short: "d", Kind: core.Int, Default: "2", Usage: "levels to expand"},
 			{Name: "dirs", Kind: core.Bool, Usage: "directories only"},
-			{Name: "max-entries", Kind: core.Int, Default: "30", Usage: "entries shown per directory"},
-			{Name: "glob", Short: "g", Kind: core.Strings, Usage: "list files matching, at any depth; !glob excludes"},
+			{Name: "max-entries", Kind: core.Int, Default: "30", Usage: "entries per directory"},
+			{Name: "glob", Short: "g", Kind: core.Strings, Usage: "list matching files, any depth; !glob excludes"},
 			{Name: "hidden", Kind: core.Bool, Usage: "include dot files"},
 			{Name: "no-ignore", Kind: core.Bool, Usage: "include ignored files"},
 		},

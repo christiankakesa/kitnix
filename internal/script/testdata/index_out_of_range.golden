@@ -1,0 +1,5 @@
+$ kx eval 'var a []int
+fmt.Println(a[3])'
+error: script panicked: reflect: slice index out of range
+next: fix the script; add prints to locate the failure
+[exit 7]

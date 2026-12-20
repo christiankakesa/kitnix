@@ -1,0 +1,9 @@
+$ kx eval 'var m any
+_ = json.Unmarshal([]byte(`{"l":[{"a":1}]}`), &m)
+for _, c := range kx.List(m, "l") {
+	fmt.Println(c["a"])
+}'
+[stderr]
+error: script does not compile: 4:14: cannot index c (variable of interface type any)
+next: a value of type any (from kx.Data, kx.List or JSON) must be read through kx.Get(v, "key", 0), kx.Str, kx.Num or kx.List, or asserted first: m, ok := v.(map[string]any)
+[exit 2]

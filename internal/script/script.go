@@ -8,6 +8,7 @@ package script
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -117,9 +118,7 @@ func run(ctx context.Context, in *core.Input, reg *core.Registry) (*core.Result,
 		if evalErr != nil && printed != body && isCompileErr(evalErr) {
 			_, out, w, evalErr = evalOnce(ctx, reg, in.Dir, body)
 		}
-		if isCompileErr(evalErr) {
-			evalErr = shiftLines(evalErr, 2) // positions as in the snippet
-		}
+		evalErr = shiftLines(evalErr, 2) // positions as in the snippet
 	} else {
 		val, out, w, evalErr = evalOnce(ctx, reg, in.Dir, src)
 	}
@@ -144,11 +143,11 @@ func run(ctx context.Context, in *core.Input, reg *core.Registry) (*core.Result,
 	if evalErr == nil {
 		return res, nil
 	}
-	return failure(ctx, res, evalErr)
+	return failure(ctx, res, src, evalErr)
 }
 
 // failure maps an interpreter error to an exit code, keeping the output printed so far.
-func failure(ctx context.Context, res *core.Result, err error) (*core.Result, error) {
+func failure(ctx context.Context, res *core.Result, src string, err error) (*core.Result, error) {
 	var p interp.Panic
 	var pp *interp.Panic
 	switch {
@@ -167,21 +166,51 @@ func failure(ctx context.Context, res *core.Result, err error) (*core.Result, er
 			res.Footer = append(res.Footer, fmt.Sprintf("script called os.Exit(%d)", int(code)))
 			return res, nil
 		}
+		what := fmt.Sprint(pp.Value)
+		if !started(pp) {
+			if msg, hint := explain(src); msg != "" {
+				return nil, notCompiled(msg, hint)
+			}
+			return nil, notCompiled(what, "the interpreter fails on this code; check the types on that line, or write it more simply")
+		}
+		next := "fix the script; add prints to locate the failure"
+		if m := wrongType.FindStringSubmatch(what); m != nil {
+			if msg, hint := explain(src); msg != "" {
+				what, next = msg, cmp.Or(hint, next)
+			} else if strings.Contains(what, "value of type error") {
+				// yaegi passes a run-time error on as if it were the value.
+				next = "look for an index out of range, or a value of type any used as " + m[1]
+			} else {
+				next = "type " + m[1] + " is needed there; assert a value of type any, v.(" + m[1] + "), or convert it: kx.Str(v), kx.Num(v), fmt.Sprint(v)"
+			}
+		}
 		res.Exit = core.ExitFailed
-		res.Footer = append(res.Footer, fmt.Sprintf("error: script panicked: %v", pp.Value), "next: fix the script; add prints to locate the failure")
+		res.Footer = append(res.Footer, "error: script panicked: "+what, "next: "+next)
 	default:
 		if m := missingPkg.FindStringSubmatch(err.Error()); m != nil {
 			return nil, core.UsageErr("for programs use kx.Do(\"run\", …); available: "+strings.Join(shortPackages(), " "),
 				"package %s is not available in kx eval", m[1])
 		}
 		if len(res.Lines) == 0 {
-			return nil, core.UsageErr("fix the code; scripts may use: "+strings.Join(shortPackages(), " "),
-				"script does not compile: %s", firstLine(err.Error()))
+			what := firstLine(err.Error())
+			hint := undefinedHint(what)
+			if msg, anyHint := explain(src); hint == "" && anyHint != "" && sameLine(msg, what) {
+				what, hint = msg, anyHint
+			}
+			return nil, notCompiled(what, hint)
 		}
 		res.Exit = core.ExitFailed
 		res.Footer = append(res.Footer, "error: "+firstLine(err.Error()))
 	}
 	return res, nil
+}
+
+// notCompiled is the error for code that did not run. next may be "".
+func notCompiled(msg, next string) error {
+	if next == "" {
+		next = "fix the code; scripts may use: " + strings.Join(shortPackages(), " ")
+	}
+	return core.UsageErr(next, "script does not compile: %s", msg)
 }
 
 func shortPackages() []string {
@@ -420,12 +449,45 @@ var errPos = regexp.MustCompile(`^(_\.go:)?(\d+):(\d+):`)
 // shiftLines reports an error's position n lines earlier: the snippet's own
 // numbering, without the main wrapper.
 func shiftLines(err error, n int) error {
-	m := errPos.FindStringSubmatch(err.Error())
-	if m == nil {
+	if err == nil {
+		return nil
+	}
+	var p interp.Panic
+	if errors.As(err, &p) {
+		if s, ok := p.Value.(string); ok && !started(&p) {
+			p.Value = shiftPos(s, n)
+		}
+		return p
+	}
+	if !isCompileErr(err) {
 		return err
 	}
+	if s := shiftPos(err.Error(), n); s != err.Error() {
+		return errors.New(s)
+	}
+	return err
+}
+
+// started reports whether the script was running when it panicked: yaegi's run
+// loop is on the stack. Otherwise yaegi failed on the code itself, and nothing
+// the script does has happened.
+func started(p *interp.Panic) bool {
+	return bytes.Contains(p.Stack, []byte("interp.runCfg("))
+}
+
+// sameLine reports whether two errors start with the same line number.
+func sameLine(a, b string) bool {
+	ma, mb := errPos.FindStringSubmatch(a), errPos.FindStringSubmatch(b)
+	return ma != nil && mb != nil && ma[2] == mb[2]
+}
+
+func shiftPos(s string, n int) string {
+	m := errPos.FindStringSubmatch(s)
+	if m == nil {
+		return s
+	}
 	line, _ := strconv.Atoi(m[2])
-	return fmt.Errorf("%d:%s:%s", max(1, line-n), m[3], err.Error()[len(m[0]):])
+	return fmt.Sprintf("%d:%s:%s", max(1, line-n), m[3], s[len(m[0]):])
 }
 
 // withJSON adds --json right after the command name, where it is a flag even

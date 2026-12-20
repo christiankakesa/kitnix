@@ -1,0 +1,15 @@
+$ kx eval 'package main
+
+import "fmt"
+
+func main() {
+	d, _ := kx.Data("tree")
+	for _, f := range d {
+		fmt.Println(f)
+	}
+}
+'
+[stderr]
+error: script does not compile: 7:20: cannot range over d (variable of interface type any)
+next: a value of type any (from kx.Data, kx.List or JSON) must be read through kx.Get(v, "key", 0), kx.Str, kx.Num or kx.List, or asserted first: m, ok := v.(map[string]any)
+[exit 2]

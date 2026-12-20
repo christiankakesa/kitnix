@@ -41,7 +41,7 @@ func Command() *core.Command {
 			{Name: "line-number", Short: "n", Kind: core.Bool, Usage: "no effect: line numbers are always shown", Hidden: true, NoOp: true},
 			{Name: "files", Short: "l", Kind: core.Bool, Usage: "list files only"},
 			{Name: "count", Short: "c", Kind: core.Bool, Usage: "match count per file"},
-			{Name: "max-per-file", Kind: core.Int, Default: "50", Usage: "matches shown per file"},
+			{Name: "max-per-file", Kind: core.Int, Default: "50", Usage: "matches per file"},
 			{Name: "hidden", Kind: core.Bool, Usage: "include dot files"},
 			{Name: "no-ignore", Kind: core.Bool, Usage: "include ignored files"},
 		},

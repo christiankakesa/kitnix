@@ -55,6 +55,7 @@ than ad hoc scripts.
 | Fetch a URL | `kx http get URL` (HTML as text, JSON indented), `--jq '.field'`, `-o file` for binaries |
 | Several edits, atomically | `kx edit path --edits '[{"old":"a","new":"b"}]'` or `--stdin` |
 | Run a program | `kx run --timeout 5m -- make test` (one command, its words not quoted together; head + tail of output kept) |
+| Time a program | `kx run --times 20 -- ./tool arg` (median, fastest, slowest, exit codes) |
 | Pipes or shell syntax | `kx run --shell -- 'make 2>&1 \| grep -v warn'` |
 | Ad hoc logic | `kx eval 'out, _ := kx.Do("tree", "--depth", "1"); fmt.Print(out)'`; `kx.Data(...)` gives the `--json` data, unbounded; walk it with `kx.Str(d, "files", 0, "path")`, `kx.Num`, `kx.List` |
 | External tools | `kx doctor`; missing ffmpeg: `kx doctor --install ffmpeg` shows what it would download, ask the user before adding `--yes` |

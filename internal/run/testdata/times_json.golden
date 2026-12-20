@@ -1,0 +1,3 @@
+$ kx run --times 2 --json -- $HELPER
+{"ok":true,"data":{"durations_ms":T,"exits":{"0":2},"max_ms":T,"median_ms":T,"min_ms":T,"runs":2,"shown":{"duration_ms":T,"exit":0,"head":[],"lines":0,"omitted":0,"tail":[],"timed_out":false},"shown_run":2,"timed_out":false}}
+[exit 0]

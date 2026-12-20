@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package run
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/christiankakesa/kx/internal/core"
+)
+
+const maxTimes = 1000
+
+// Series is the result of run --times.
+type Series struct {
+	Runs      int            `json:"runs"`  // runs done: fewer than asked after a timeout
+	Exits     map[string]int `json:"exits"` // how many runs per exit code
+	TimedOut  bool           `json:"timed_out"`
+	MedianMS  float64        `json:"median_ms"`
+	MinMS     float64        `json:"min_ms"`
+	MaxMS     float64        `json:"max_ms"`
+	Durations []float64      `json:"durations_ms"` // in run order
+	ShownRun  int            `json:"shown_run"`
+	Shown     *Outcome       `json:"shown"` // the first failed run, else the last
+}
+
+// repeat runs the program times times, one after the other, and reports how
+// long it took. The first timeout ends the series.
+func repeat(ctx context.Context, in *core.Input, o Options, okCode func(int) bool, times int) (*core.Result, error) {
+	s := Series{Exits: map[string]int{}}
+	var took []time.Duration
+	var codes []int // in the order seen
+	failed := false
+	for s.Runs < times && !s.TimedOut {
+		if err := ctx.Err(); err != nil {
+			return nil, core.Errf(core.ExitTimeout, "", "stopped after %d of %d runs: %v", s.Runs, times, err)
+		}
+		out, err := Run(ctx, o)
+		if err != nil {
+			return nil, err
+		}
+		s.Runs++
+		s.TimedOut = out.TimedOut
+		if !out.TimedOut {
+			took = append(took, out.Duration)
+			s.Durations = append(s.Durations, millis(out.Duration))
+			code := strconv.Itoa(out.Exit)
+			if s.Exits[code] == 0 {
+				codes = append(codes, out.Exit)
+			}
+			s.Exits[code]++
+		}
+		drop := out
+		if !failed {
+			drop, s.Shown, s.ShownRun = s.Shown, out, s.Runs
+		}
+		if drop != nil && drop.Log != "" {
+			os.Remove(drop.Log) // only the shown run's log is named in the output
+		}
+		failed = failed || out.TimedOut || !okCode(out.Exit)
+	}
+
+	res := show(in, o, okCode, s.Shown)
+	head := plural(s.Runs)
+	if len(took) > 0 {
+		sorted := slices.Sorted(slices.Values(took))
+		n := len(sorted)
+		median := (sorted[(n-1)/2] + sorted[n/2]) / 2
+		s.MedianMS, s.MinMS, s.MaxMS = millis(median), millis(sorted[0]), millis(sorted[n-1])
+		head += fmt.Sprintf(": median %s, fastest %s, slowest %s", precise(median), precise(sorted[0]), precise(sorted[n-1]))
+	}
+	slices.Sort(codes)
+	var exits []string
+	for _, c := range codes {
+		exits = append(exits, fmt.Sprintf("exit %d: %d", c, s.Exits[strconv.Itoa(c)]))
+	}
+	switch {
+	case len(codes) == 1 && !s.TimedOut:
+		head += fmt.Sprintf(", all exit %d", codes[0])
+	case len(codes) > 0:
+		head += " (" + strings.Join(exits, ", ") + ")"
+	}
+	if s.TimedOut {
+		head += fmt.Sprintf("; stopped at the timeout of run %d of %d", s.Runs, times)
+	}
+	label := fmt.Sprintf("run %d", s.ShownRun)
+	if failed {
+		label = fmt.Sprintf("first failure, run %d", s.ShownRun)
+	}
+	res.Lines[0] = label + ": " + res.Lines[0]
+	res.Lines = append([]string{head}, res.Lines...)
+	res.Data = s
+	return res, nil
+}
+
+func plural(runs int) string {
+	if runs == 1 {
+		return "1 run"
+	}
+	return strconv.Itoa(runs) + " runs"
+}
+
+func millis(d time.Duration) float64 {
+	return float64(d.Round(10*time.Microsecond)) / float64(time.Millisecond)
+}
+
+// precise is FormatDuration with the digits needed to compare timings.
+func precise(d time.Duration) string {
+	switch {
+	case d < time.Second:
+		return strconv.FormatFloat(d.Seconds()*1000, 'f', 1, 64) + "ms"
+	case d < time.Minute:
+		return strconv.FormatFloat(d.Seconds(), 'f', 2, 64) + "s"
+	}
+	return FormatDuration(d)
+}

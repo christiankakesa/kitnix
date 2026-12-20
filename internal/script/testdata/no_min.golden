@@ -1,0 +1,5 @@
+$ kx eval 'fmt.Println(min(1, 2))'
+[stderr]
+error: script does not compile: 1:13: undefined: min
+next: the interpreter has no min, max or clear: use an if, math.Min, math.Max, or delete in a loop
+[exit 2]

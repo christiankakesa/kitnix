@@ -1,0 +1,5 @@
+$ kx eval 'exec.Command("ls")'
+[stderr]
+error: script does not compile: 1:1: undefined: exec
+next: os/exec is not available: start programs with kx.Do("run", "--", "go", "version")
+[exit 2]

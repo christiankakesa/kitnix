@@ -32,12 +32,13 @@ func Command() *core.Command {
 		Args:    []core.Arg{{Name: "cmd", Usage: "program and its arguments", Required: true, Variadic: true}},
 		Flags: []core.Flag{
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "2m", Usage: "kill after this long; 0 = never"},
-			{Name: "head", Kind: core.Int, Usage: "first lines shown (default about limit/4)"},
-			{Name: "tail", Kind: core.Int, Usage: "last lines shown (default the rest of limit)"},
+			{Name: "head", Kind: core.Int, Usage: "first lines shown (default limit/4)"},
+			{Name: "tail", Kind: core.Int, Usage: "last lines shown"},
 			{Name: "shell", Kind: core.Bool, Usage: "run through sh -c (cmd /C on Windows) for pipes"},
 			{Name: "cwd", Kind: core.String, Usage: "working directory"},
 			{Name: "width", Kind: core.Int, Default: "300", Usage: "characters per line"},
-			{Name: "ok-codes", Kind: core.String, Usage: "more exit codes that mean success: 1-7 or 1,3"},
+			{Name: "ok-codes", Kind: core.String, Usage: "also success: exit codes 1-7 or 1,3"},
+			{Name: "times", Kind: core.Int, Default: "1", Usage: "run N times; report timings"},
 			{Name: "save", Kind: core.String, Usage: "also save the full output here"},
 		},
 		Examples: []string{"kx run --timeout 5m -- go test ./...", "kx run --shell -- 'make 2>&1 | grep -v warn'"},
@@ -297,7 +298,17 @@ func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
 		return nil, core.UsageErr("use --timeout 0 for no timeout", "--timeout must not be negative")
 	}
 	// The status line and the "omitted" line count against --limit too.
+	times := in.Int("times")
+	if times < 1 || times > maxTimes {
+		return nil, core.UsageErr(fmt.Sprintf("use --times 1 to %d", maxTimes), "bad --times %d", times)
+	}
+	if times > 1 && o.Save != "" {
+		return nil, core.UsageErr("drop one of them", "--save keeps the output of one run; it does not go with --times")
+	}
 	body := max(in.Limit-2, 2)
+	if times > 1 {
+		body = max(body-1, 2)
+	}
 	o.Head, o.Tail = body/4, body-body/4
 	if in.IsSet("head") {
 		o.Head = in.Int("head")
@@ -315,10 +326,18 @@ func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if o.Save != "" {
 		o.Save = in.Path(o.Save)
 	}
+	if times > 1 {
+		return repeat(ctx, in, o, okCode, times)
+	}
 	out, err := Run(ctx, o)
 	if err != nil {
 		return nil, err
 	}
+	return show(in, o, okCode, out), nil
+}
+
+// show formats the outcome of one run.
+func show(in *core.Input, o Options, okCode func(int) bool, out *Outcome) *core.Result {
 	res := &core.Result{Data: out, Width: o.Width}
 	status := fmt.Sprintf("exit %d in %s", out.Exit, FormatDuration(out.Duration))
 	switch {
@@ -368,7 +387,7 @@ func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
 			res.Footer = append(res.Footer, "next: "+cmdSyntaxHint)
 		}
 	}
-	return res, nil
+	return res
 }
 
 // maxWidthHint keeps the suggested kx read below the cap on one output.

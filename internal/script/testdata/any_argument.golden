@@ -1,0 +1,7 @@
+$ kx eval 'fmt.Println("before")
+l := []any{"x"}
+fmt.Println(strings.ToUpper(l[0]))'
+before
+error: script panicked: reflect: Call using interface {} as type string
+next: type string is needed there; assert a value of type any, v.(string), or convert it: kx.Str(v), kx.Num(v), fmt.Sprint(v)
+[exit 7]

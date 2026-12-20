@@ -3,6 +3,8 @@
 package script_test
 
 import (
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/christiankakesa/kx/internal/app"
@@ -41,6 +43,44 @@ fmt.Println(len(d.(map[string]interface{})["matches"].([]interface{})), err)`}},
 		{Name: "probe_allows_checked_ok", Args: []string{"eval", "vs := []interface{}{\"x\", nil}\nn := 0\nfor _, v := range vs {\n\te, ok := v.(string)\n\tif ok && (e == \"x\" || e == \"y\") {\n\t\tn++\n\t}\n}\nfmt.Println(n)"}},
 		{Name: "void_call_last", Args: []string{"eval", "f := func() { fmt.Println(\"called\") }\nf()"}},
 		{Name: "top_level_return", Args: []string{"eval", "if true {\n\tfmt.Println(\"early\")\n\treturn\n}\nfmt.Println(\"late\")"}},
+		{Name: "any_index", Args: []string{"eval", "var m any\n_ = json.Unmarshal([]byte(`{\"l\":[{\"a\":1}]}`), &m)\nfor _, c := range kx.List(m, \"l\") {\n\tfmt.Println(c[\"a\"])\n}"}},
+		{Name: "any_range_main", Args: []string{"eval", "package main\n\nimport \"fmt\"\n\nfunc main() {\n\td, _ := kx.Data(\"tree\")\n\tfor _, f := range d {\n\t\tfmt.Println(f)\n\t}\n}\n"}},
+		{Name: "any_func_main", Args: []string{"eval", "func main() {\n\tm := map[string]any{}\n\tfmt.Println(m[\"a\"][\"b\"])\n}"}},
+		{Name: "any_field", Args: []string{"eval", `d, _ := kx.Data("tree"); fmt.Println(d.files)`}},
+		{Name: "any_argument", Args: []string{"eval", "fmt.Println(\"before\")\nl := []any{\"x\"}\nfmt.Println(strings.ToUpper(l[0]))"}},
+		{Name: "index_out_of_range", Args: []string{"eval", "var a []int\nfmt.Println(a[3])"}},
+		{Name: "no_min", Args: []string{"eval", "fmt.Println(min(1, 2))"}},
+		{Name: "no_exec_name", Args: []string{"eval", `exec.Command("ls")`}},
 		{Name: "no_start_process", Args: []string{"eval", `os.StartProcess("/bin/true", nil, nil)`}},
 	}, nil)
+}
+
+// An error says "does not compile" (exit 2) only if nothing ran: an agent
+// runs such a script again after a fix, and must not repeat its effects.
+func TestNotCompiledMeansNotRun(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for _, c := range []struct {
+		code string
+		exit int
+		want string
+	}{
+		{`var m any; _ = m["a"]`, 2, "cannot index m"},
+		{`f := func() { var m any = 1; _ = m["a"] }; f()`, 2, "cannot index m"},
+		{`var m any; for _, f := range m { _ = f }`, 2, "cannot range over m"},
+		{`x := nil; _ = x`, 2, "use of untyped nil"},
+		{`l := []any{"x"}; _ = strings.ToUpper(l[0])`, 7, "value of type any used as string"},
+		{`var a any = "tree"; _, _ = kx.Do(a)`, 7, "need type assertion"},
+		{`var s string; var a any = 1; s = a; _ = s`, 7, "need type assertion"},
+		{`var a []int; _ = a[3]`, 7, "out of range"},
+		{`panic("nil type")`, 7, "script panicked: nil type\nnext: fix the script"},
+		{`panic("12:5: bad token")`, 7, "script panicked: 12:5: bad token"},
+	} {
+		_ = os.Remove("ran")
+		out := testutil.Exec(t, app.Registry(), dir, "eval", `_ = os.WriteFile("ran", nil, 0o644); `+c.code)
+		_, err := os.Stat("ran")
+		if text := out.Stdout + out.Stderr; out.Code != c.exit || !strings.Contains(text, c.want) || (err == nil) != (c.exit == 7) {
+			t.Errorf("%s: exit %d, ran %v; want exit %d with %q:\n%s", c.code, out.Code, err == nil, c.exit, c.want, text)
+		}
+	}
 }
