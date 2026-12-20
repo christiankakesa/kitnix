@@ -115,6 +115,39 @@ try {
     $left = @(Get-ChildItem "$tmp\bin6" | ForEach-Object { $_.Name })
     if (($left -join ' ') -ne 'kx.exe') { throw "install-test: old copies were not cleaned up: $left" }
 
+    Write-Host 'install-test: a kx.exe that an antivirus holds back'
+    New-Item -ItemType Directory -Path "$tmp\held\src\kx-v0.0.0-stub-windows-$arch" | Out-Null
+    go build -o "$tmp\held\src\kx-v0.0.0-stub-windows-$arch\kx.exe" ./ci/stubkx
+    if ($LASTEXITCODE -ne 0) { throw 'install-test: go build failed' }
+    $zip = "kx-v0.0.0-stub-windows-$arch.zip"
+    Compress-Archive -Path "$tmp\held\src\*" -DestinationPath "$tmp\held\$zip"
+    "$((Get-FileHash -Algorithm SHA256 "$tmp\held\$zip").Hash.ToLower())  $zip" | Set-Content "$tmp\held\SHA256SUMS"
+    $env:KX_VERSION = 'v0.0.0-stub'
+    $env:KX_BASE_URL = "$url/held"
+    $savedNoPath = $env:KX_NO_PATH
+    $env:KX_NO_PATH = '1'
+    try {
+        # It starts at the third launch: the installer must get there.
+        $env:KX_INSTALL_DIR = "$tmp\bin7"
+        $env:KX_STUB_FAILS = '2'
+        $env:KX_START_WAIT = '60'
+        $lines = [System.Collections.Generic.List[string]]::new()
+        Install-Logged $lines
+        $log = $lines -join "`n"
+        if ($log -notmatch 'does not start yet, trying again' -or $log -notmatch 'installed kx v0\.0\.0-stub at') { throw 'install-test: install.ps1 did not wait for kx.exe to start' }
+        # It never starts in time: a warning, and the rest is still done.
+        $env:KX_INSTALL_DIR = "$tmp\bin8"
+        $env:KX_STUB_FAILS = '1000'
+        $env:KX_START_WAIT = '1'
+        $lines = [System.Collections.Generic.List[string]]::new()
+        Install-Logged $lines
+        $log = $lines -join "`n"
+        if ($log -notmatch 'warning: kx v0\.0\.0-stub is at' -or $log -notmatch 'connect it to your coding agent' -or $log -match 'install: installed kx') { throw 'install-test: no clear warning about a kx.exe that does not start' }
+    } finally {
+        $env:KX_NO_PATH = $savedNoPath
+        Remove-Item Env:KX_STUB_FAILS, Env:KX_START_WAIT -ErrorAction SilentlyContinue
+    }
+
     Write-Host 'install-test: another kx.exe earlier on the PATH must be reported'
     $env:KX_VERSION = $version
     $env:KX_BASE_URL = "$url/good"

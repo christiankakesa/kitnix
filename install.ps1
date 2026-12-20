@@ -13,6 +13,7 @@
 #   KX_INSTALL_DIR  where to put kx.exe (default: %LOCALAPPDATA%\Programs\kx)
 #   KX_NO_PATH      set to 1 to leave your user PATH alone
 #   KX_BASE_URL     download from here instead of GitHub (tests)
+#   KX_START_WAIT   seconds to keep trying to start the new kx.exe (default: 180)
 
 & {
     $ErrorActionPreference = 'Stop'
@@ -119,9 +120,22 @@
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }
 
-    $installed = ((& $exe help | Select-Object -First 1) -split ':')[0]
-    if (-not $installed) { Fail "$exe was installed but does not run" }
-    Write-Host "kx install: installed $installed at $exe"
+    # An antivirus may hold a new program back for a scan: its first launches
+    # then take minutes, fail with "Access is denied", or get wrong arguments.
+    $wait = if ($env:KX_START_WAIT) { [int]$env:KX_START_WAIT } else { 180 }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $installed = $null
+    $told = $false
+    Write-Host 'kx install: starting kx.exe once; an antivirus scan of the new file can make this take a few minutes'
+    while ($true) {
+        $first = $null
+        try { $first = [string](& $exe help 2>$null | Select-Object -First 1) } catch { $startError = "$_" }
+        if ($first -match '^(kx \S+):') { $installed = $Matches[1]; break }
+        if ($clock.Elapsed.TotalSeconds -ge $wait) { break }
+        if (-not $told) { Write-Host "kx install: kx.exe does not start yet, trying again for up to $wait s"; $told = $true }
+        Start-Sleep -Seconds 3
+    }
+    if ($installed) { Write-Host "kx install: installed $installed at $exe" }
 
     # Read and write the raw registry value, so entries such as
     # %USERPROFILE%\bin stay unexpanded.
@@ -145,6 +159,10 @@
         Write-Host "kx install: warning: ``kx`` on your PATH is $($found.Source) ($other), not this one;"
         Write-Host "  remove it (if it is running, rename it first: Rename-Item '$($found.Source)' kx.exe.old),"
         Write-Host "  or put $dir before $(Split-Path $found.Source) in your PATH"
+    }
+    if (-not $installed) {
+        Write-Host "kx install: warning: kx $version is at $exe but does not start yet. $startError"
+        Write-Host "  If an antivirus is checking it, wait a few minutes, then run: & '$exe' --version"
     }
     Write-Host "kx install: connect it to your coding agent: https://github.com/$repo/blob/main/docs/agents/README.md"
 }
