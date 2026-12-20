@@ -214,6 +214,9 @@ func (in *Input) set(f *Flag, raw string) error {
 
 func (in *Input) setPositional(pos []string) error {
 	cmd := in.Cmd
+	if cmd.FixArgs != nil {
+		pos = cmd.FixArgs(pos)
+	}
 	req, max := 0, 0
 	for _, a := range cmd.Args {
 		if a.Required {
@@ -231,6 +234,12 @@ func (in *Input) setPositional(pos []string) error {
 	}
 	if len(pos) < req {
 		missing := cmd.Args[len(pos)].Name
+		for _, a := range cmd.Args[len(pos):] {
+			if a.Required {
+				missing = a.Name
+				break
+			}
+		}
 		return UsageErr(helpHint(cmd), "missing argument <%s>", missing)
 	}
 	if max >= 0 && len(pos) > max {

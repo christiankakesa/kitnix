@@ -61,6 +61,9 @@ type Command struct {
 	Flags    []Flag
 	Examples []string // shown by `kx help <cmd>`
 	Notes    []string // facts to know before the first call: in the help and the MCP description
+	// FixArgs, when set, completes the positional arguments before they are
+	// checked and named, so every mode and every next: hint sees them whole.
+	FixArgs func(pos []string) []string
 	// Raw stops flag parsing at the first positional argument; everything
 	// after it is passed through verbatim (used by `kx run`).
 	Raw bool

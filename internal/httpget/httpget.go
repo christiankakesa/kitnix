@@ -36,7 +36,7 @@ func Command() *core.Command {
 		Name:    "http",
 		Summary: "fetch a URL (get or head) with a size limit; HTML as text, JSON via jq",
 		Args: []core.Arg{
-			{Name: "method", Usage: "get or head", Required: true, Values: []string{"get", "head"}},
+			{Name: "method", Usage: "get (default) or head", Values: []string{"get", "head"}},
 			{Name: "url", Usage: "http or https URL", Required: true},
 		},
 		Flags: []core.Flag{
@@ -50,8 +50,17 @@ func Command() *core.Command {
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "30s", Usage: "whole request time limit"},
 		},
 		Examples: []string{"kx http get 'https://go.dev/dl/?mode=json' --jq '.[0].version' -r", "kx http get https://example.com", "kx http get https://example.com/logo.png -o logo.png"},
+		FixArgs:  defaultGet,
 		Run:      run,
 	}
+}
+
+// defaultGet adds the method when only a URL is given.
+func defaultGet(pos []string) []string {
+	if len(pos) == 1 && strings.Contains(pos[0], "://") {
+		return []string{"get", pos[0]}
+	}
+	return pos
 }
 
 // ParseSize reads sizes such as 512, 500KB, 10MB, 1GB (1024-based).
@@ -86,10 +95,16 @@ type response struct {
 
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	method := strings.ToUpper(in.Arg(0))
+	if strings.Contains(method, "://") {
+		return nil, core.UsageErr("kx http get <url>, one call per URL", "kx http takes one URL")
+	}
 	if method != "GET" && method != "HEAD" {
 		return nil, core.UsageErr("kx http only reads: kx http get <url> or kx http head <url>", "unsupported method %q", in.Arg(0))
 	}
 	raw := in.Arg(1)
+	if raw == "" {
+		return nil, core.UsageErr("kx http "+strings.ToLower(method)+" <url>", "missing argument <url>")
+	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, core.UsageErr("give a full URL, e.g. https://example.com/path", "bad URL %q", raw)

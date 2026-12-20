@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/christiankakesa/kx/internal/app"
+	"github.com/christiankakesa/kx/internal/core"
 	"github.com/christiankakesa/kx/internal/httpget"
 	"github.com/christiankakesa/kx/internal/testutil"
 )
@@ -172,5 +173,37 @@ func TestJQBytesCapSkipsNothing(t *testing.T) {
 	shown := strings.Count(out, `"xxx`)
 	if want := fmt.Sprintf("--offset %d", shown); !strings.Contains(out, "output cut at") || !strings.HasSuffix(strings.TrimSpace(out), want) {
 		t.Errorf("%d results shown, want a cut ending in %q; got the end %q", shown, want, out[max(0, len(out)-300):])
+	}
+}
+
+// The method is get when only a URL is given, in the CLI and over MCP.
+func TestDefaultMethod(t *testing.T) {
+	srv := server(t)
+	reg := app.Registry()
+	u := srv.URL + "/text"
+	for _, c := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{u, "--limit", "5"}, core.ExitOK, "next: kx http get " + u + " --limit 5 --offset 5"},
+		{[]string{"--limit", "5", u}, core.ExitOK, "line 1\n"},
+		{[]string{u, u}, core.ExitUsage, "takes one URL"},
+		{[]string{"get"}, core.ExitUsage, "missing argument <url>"},
+		{[]string{"example.com"}, core.ExitUsage, `unsupported method "example.com"`},
+		{nil, core.ExitUsage, "missing argument <url>"},
+		{[]string{"ftp://example.com/x"}, core.ExitUsage, "bad URL"},
+	} {
+		o := testutil.Exec(t, reg, t.TempDir(), append([]string{"http"}, c.args...)...)
+		if o.Code != c.code || !strings.Contains(o.Stdout+o.Stderr, c.want) {
+			t.Errorf("%q: exit %d, want %d with %q:\n%s%s", c.args, o.Code, c.code, c.want, o.Stdout, o.Stderr)
+		}
+	}
+	in, err := core.ParseParams(reg.Get("http"), map[string]any{"url": u})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(in.Args, " "); got != "get "+u {
+		t.Errorf("MCP arguments = %q", got)
 	}
 }
