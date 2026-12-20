@@ -11,7 +11,7 @@ machine, from the command line or as an MCP server, with Claude Code, Codex,
 Gemini CLI, OpenCode, Kimi Code, ZCode, Copilot, Cursor and others.
 
 - **Media and data without a script.** An agent cannot watch a video, but it
-  can look at a sheet of its frames. jq is built in.
+  can look at a sheet of its frames.
 - **Bounded output.** At most 200 lines by default. A cut output ends with the
   exact command for the next page, and an error with what to do next.
 - **Edits that stop when unsure.** If the text is missing, or there more than
@@ -31,9 +31,6 @@ $ kx edit main.go --old 'fmt.Println' --new 'println'
 error: --old found 2 times in main.go (L24, L25)
 next: add surrounding lines to --old so it is unique, or pass --all to replace all 2
 ```
-
-Status: pre-1.0, so commands and flags may still change. I use it daily on my
-own projects. It has no connection with the Nix package manager.
 
 ## Install
 
