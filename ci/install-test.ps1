@@ -135,6 +135,7 @@ try {
         Install-Logged $lines
         $log = $lines -join "`n"
         if ($log -notmatch 'does not start yet, trying again' -or $log -notmatch 'installed kx v0\.0\.0-stub at') { throw 'install-test: install.ps1 did not wait for kx.exe to start' }
+        if ($LASTEXITCODE -ne 0) { throw "install-test: a good install left exit code $LASTEXITCODE" }
         # It never starts in time: a warning, and the rest is still done.
         $env:KX_INSTALL_DIR = "$tmp\bin8"
         $env:KX_STUB_FAILS = '1000'

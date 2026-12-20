@@ -135,7 +135,12 @@
         if (-not $told) { Write-Host "kx install: kx.exe does not start yet, trying again for up to $wait s"; $told = $true }
         Start-Sleep -Seconds 3
     }
-    if ($installed) { Write-Host "kx install: installed $installed at $exe" }
+    if ($installed) {
+        Write-Host "kx install: installed $installed at $exe"
+        # PowerShell 7 keeps the exit code of an earlier failed launch, which
+        # would fail a CI step that ends with this script.
+        $global:LASTEXITCODE = 0
+    }
 
     # Read and write the raw registry value, so entries such as
     # %USERPROFILE%\bin stay unexpanded.
