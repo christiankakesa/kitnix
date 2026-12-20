@@ -3,7 +3,7 @@
 #
 # Installs kx from a GitHub release on Linux and macOS:
 #
-#   curl -fsSL https://github.com/christiankakesa/kx/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/christiankakesa/kitnix/releases/latest/download/install.sh | sh
 #
 # It downloads the archive for this OS and CPU, checks it against the
 # release's SHA256SUMS, and puts the kx binary in ~/.local/bin. Nothing
@@ -17,7 +17,7 @@
 # On Windows use install.ps1 instead.
 set -eu
 
-repo=christiankakesa/kx
+repo=christiankakesa/kitnix
 version=${KX_VERSION:-}
 dir=${KX_INSTALL_DIR:-${HOME:?HOME is not set}/.local/bin}
 base=${KX_BASE_URL:-}

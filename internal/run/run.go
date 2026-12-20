@@ -21,7 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 // Command returns the `kx run` command.

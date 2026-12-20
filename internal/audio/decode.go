@@ -21,9 +21,9 @@ import (
 	mp3 "github.com/tphakala/go-mp3"
 	"github.com/tphakala/go-opus/oggopus"
 
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/exttool"
-	"github.com/christiankakesa/kx/internal/video"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/video"
 )
 
 // errNotMine sends a file to ffmpeg after all.

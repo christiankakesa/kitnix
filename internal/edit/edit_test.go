@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/app"
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/edit"
-	"github.com/christiankakesa/kx/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/edit"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 // Each case gets a fresh sample tree; the golden file holds the transcript

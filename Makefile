@@ -23,7 +23,7 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 # Commit time, for reproducible archive timestamps (ci/release).
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null)
 # -s -w strips symbols (smaller binary); -X stamps the version shown by `kx help`.
-LDFLAGS  := -s -w -X github.com/christiankakesa/kx/internal/core.Version=$(VERSION)
+LDFLAGS  := -s -w -X github.com/christiankakesa/kitnix/internal/core.Version=$(VERSION)
 # The six release targets. CGO is off for all of them: a hard project rule.
 TARGETS  := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
 GOLANGCI ?= golangci-lint

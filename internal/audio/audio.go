@@ -16,10 +16,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/fsx"
-	"github.com/christiankakesa/kx/internal/img"
-	"github.com/christiankakesa/kx/internal/video"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/img"
+	"github.com/christiankakesa/kitnix/internal/video"
 )
 
 // Command returns `kx audio`.

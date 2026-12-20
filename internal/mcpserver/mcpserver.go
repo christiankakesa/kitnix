@@ -13,7 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 // CoreTools are the tools an agent uses all the time. `--tools core` serves

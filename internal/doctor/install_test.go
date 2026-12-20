@@ -17,8 +17,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/exttool"
 )
 
 func gz(b []byte) []byte {

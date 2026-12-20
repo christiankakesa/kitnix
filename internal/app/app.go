@@ -4,22 +4,22 @@
 package app
 
 import (
-	"github.com/christiankakesa/kx/internal/audio"
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/doctor"
-	"github.com/christiankakesa/kx/internal/edit"
-	"github.com/christiankakesa/kx/internal/httpget"
-	"github.com/christiankakesa/kx/internal/img"
-	"github.com/christiankakesa/kx/internal/mcpserver"
-	"github.com/christiankakesa/kx/internal/query"
-	"github.com/christiankakesa/kx/internal/read"
-	"github.com/christiankakesa/kx/internal/run"
-	"github.com/christiankakesa/kx/internal/script"
-	"github.com/christiankakesa/kx/internal/search"
-	"github.com/christiankakesa/kx/internal/svg"
-	"github.com/christiankakesa/kx/internal/symbols"
-	"github.com/christiankakesa/kx/internal/tree"
-	"github.com/christiankakesa/kx/internal/video"
+	"github.com/christiankakesa/kitnix/internal/audio"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/doctor"
+	"github.com/christiankakesa/kitnix/internal/edit"
+	"github.com/christiankakesa/kitnix/internal/httpget"
+	"github.com/christiankakesa/kitnix/internal/img"
+	"github.com/christiankakesa/kitnix/internal/mcpserver"
+	"github.com/christiankakesa/kitnix/internal/query"
+	"github.com/christiankakesa/kitnix/internal/read"
+	"github.com/christiankakesa/kitnix/internal/run"
+	"github.com/christiankakesa/kitnix/internal/script"
+	"github.com/christiankakesa/kitnix/internal/search"
+	"github.com/christiankakesa/kitnix/internal/svg"
+	"github.com/christiankakesa/kitnix/internal/symbols"
+	"github.com/christiankakesa/kitnix/internal/tree"
+	"github.com/christiankakesa/kitnix/internal/video"
 )
 
 // Registry returns every kx command, in help order.

@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/exttool"
 )
 
 // findTool returns a tool's path, or exit 5 with how to get it.

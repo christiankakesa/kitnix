@@ -22,14 +22,14 @@ fix this page.
 Linux and macOS. This puts `kx` in `~/.local/bin`:
 
 ```sh
-curl -fsSL https://github.com/christiankakesa/kx/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/christiankakesa/kitnix/releases/latest/download/install.sh | sh
 ```
 
 Windows (PowerShell). This puts `kx.exe` in `%LOCALAPPDATA%\Programs\kx` and
 adds that folder to your user PATH:
 
 ```powershell
-irm https://github.com/christiankakesa/kx/releases/latest/download/install.ps1 | iex
+irm https://github.com/christiankakesa/kitnix/releases/latest/download/install.ps1 | iex
 ```
 
 Homebrew, Scoop, Go, archives and options: [install.md](../install.md).

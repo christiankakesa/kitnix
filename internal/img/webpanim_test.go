@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 // The animations in testdata/libwebp were written by libwebp 1.3.2's

@@ -24,10 +24,10 @@ import (
 	"golang.org/x/image/font/basicfont"
 	"golang.org/x/image/math/fixed"
 
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/exttool"
-	"github.com/christiankakesa/kx/internal/fsx"
-	"github.com/christiankakesa/kx/internal/img"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/img"
 )
 
 // MaxFrames bounds one frames or sheet call.

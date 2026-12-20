@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/exttool"
-	"github.com/christiankakesa/kx/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // Command returns `kx video`.

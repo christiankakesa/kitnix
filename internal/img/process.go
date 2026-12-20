@@ -23,7 +23,7 @@ import (
 	webpenc "github.com/kolesa-team/go-webp/v2/encoder"
 	xdraw "golang.org/x/image/draw"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 // MaxPixels bounds a still image's decode (about 400 MB of RGBA). Animated

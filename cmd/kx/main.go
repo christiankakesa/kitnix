@@ -7,8 +7,8 @@ package main
 import (
 	"os"
 
-	"github.com/christiankakesa/kx/internal/app"
-	"github.com/christiankakesa/kx/internal/cli"
+	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/cli"
 )
 
 func main() {

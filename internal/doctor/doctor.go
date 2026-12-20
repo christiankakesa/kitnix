@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/exttool"
 )
 
 // Command returns the `kx doctor` command.

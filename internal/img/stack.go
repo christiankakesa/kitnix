@@ -15,8 +15,8 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // maxStack bounds the images of one stack call.

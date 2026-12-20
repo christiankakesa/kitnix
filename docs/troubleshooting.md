@@ -54,5 +54,5 @@ shorter output: `kx mcp --tools core --limit 60`. More in
 
 ## Something else
 
-Open an [issue](https://github.com/christiankakesa/kx/issues) with the exact
+Open an [issue](https://github.com/christiankakesa/kitnix/issues) with the exact
 command, what happened, what you expected, and the output of `kx doctor`.

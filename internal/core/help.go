@@ -8,9 +8,9 @@ import (
 	"strings"
 )
 
-// Version is set at build time with -ldflags "-X github.com/christiankakesa/kx/internal/core.Version=…"
+// Version is set at build time with -ldflags "-X github.com/christiankakesa/kitnix/internal/core.Version=…"
 // (make build, make dist). Without it, as after
-// `go install github.com/christiankakesa/kx/cmd/kx@v0.1.0`, it is the
+// `go install github.com/christiankakesa/kitnix/cmd/kx@v0.1.0`, it is the
 // module version Go recorded in the binary.
 var Version = "dev"
 

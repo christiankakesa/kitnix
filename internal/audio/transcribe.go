@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/exttool"
 )
 
 // Segment is one piece of a transcript.

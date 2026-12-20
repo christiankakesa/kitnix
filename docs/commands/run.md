@@ -22,7 +22,7 @@ exit 0 in 366ms, 74 lines
 === RUN   TestWithDoesNotMutate
 --- PASS: TestWithDoesNotMutate (0.00s)
 PASS
-ok  	github.com/christiankakesa/kx/internal/gitignore	0.002s
+ok  	github.com/christiankakesa/kitnix/internal/gitignore	0.002s
 ```
 
 kx exits 0 if the program succeeded and 7 if it failed; the program's own exit

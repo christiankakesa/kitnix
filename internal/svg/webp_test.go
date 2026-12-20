@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 // A WebP in a data: URI is decoded with libwebp's colors (img.DecodeWebP):

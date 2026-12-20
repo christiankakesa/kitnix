@@ -9,7 +9,7 @@ import (
 	"image"
 	"image/draw"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/kolesa-team/go-webp/v2/decoder"
 )
 

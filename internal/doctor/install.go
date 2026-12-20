@@ -19,9 +19,9 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/christiankakesa/kx/internal/core"
-	"github.com/christiankakesa/kx/internal/exttool"
-	"github.com/christiankakesa/kx/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // asset is one pinned download. Kind "gz" is a single gzipped executable

@@ -9,7 +9,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/christiankakesa/kx/internal/core"
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 // Main runs kx with args (without the program name) and returns the exit code.

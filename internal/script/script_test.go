@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christiankakesa/kx/internal/app"
-	"github.com/christiankakesa/kx/internal/script"
-	"github.com/christiankakesa/kx/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/script"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 func TestGolden(t *testing.T) {

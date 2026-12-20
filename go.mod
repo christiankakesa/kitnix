@@ -1,4 +1,4 @@
-module github.com/christiankakesa/kx
+module github.com/christiankakesa/kitnix
 
 go 1.27
 

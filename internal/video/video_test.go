@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christiankakesa/kx/internal/app"
-	"github.com/christiankakesa/kx/internal/exttool"
-	"github.com/christiankakesa/kx/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 // needFFmpeg skips when ffmpeg or ffprobe is missing, except where
