@@ -1,0 +1,56 @@
+# Output and exit codes
+
+The output of kx is made for agents: short, predictable, and always saying what
+to do next. It is a contract, held by golden tests
+(`internal/*/testdata/*.golden`).
+
+## Text
+
+- At most `--limit` lines or items (200 by default) and 32 KiB per output.
+- Lines over 300 characters are clipped with `…(+N chars)`. `--width N`, on the
+  commands that have it, shows more. Query results (`json`, `yaml`, `csv`,
+  `http --jq`) and `eval` output are never clipped up to 4 KB in all.
+- When something is cut, the last line says so and gives the next call:
+  `… truncated: lines 1-200 of 1843 shown. next: kx read big.log --lines 201:400`.
+- Errors are two lines on stderr: `error: …` and `next: …`.
+
+## JSON
+
+`--json` works with every command:
+
+| Result | Shape |
+|---|---|
+| success | `{"ok":true,"data":…,"page":{…}}` |
+| failure | `{"ok":false,"error":{"code","kind","message","next"}}` |
+
+Long strings are clipped as in text, and the whole is capped at 64 KiB: arrays
+are shortened, with a note. A command that failed but still has output (HTTP
+404, a query error after some results) gives `"ok":true` with `"exit":N`, and
+the reason in `"notes"`.
+
+## Flags
+
+A flag that takes one value is given once. Repeating it
+(`--lines 1:2 --lines 5:6`), or passing a list for it over MCP, is a usage error
+(exit 2), so no value is silently dropped. Flags that collect values, such as
+`-g`, repeat freely.
+
+## Writing files
+
+Writes are atomic: a temporary file, synced, then renamed. The file's mode is
+kept.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | success |
+| 1 | nothing found (search, symbols, a query, `read --section`) |
+| 2 | usage error: bad flag, argument, regex or range |
+| 3 | input not found or unreadable |
+| 4 | precondition failed (edit: `--old` missing or not unique; invalid JSON, YAML or CSV; binary file or body) |
+| 5 | external tool missing |
+| 6 | timeout |
+| 7 | child process, script or jq query failed; HTTP status 400 or more |
+| 8 | size limit hit |
+| 10 | internal error (a kx bug) |

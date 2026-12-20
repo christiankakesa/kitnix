@@ -32,34 +32,11 @@ adds that folder to your user PATH:
 irm https://github.com/christiankakesa/kx/releases/latest/download/install.ps1 | iex
 ```
 
-Or with a package manager: `brew install christiankakesa/tap/kx` (macOS,
-Linux), or on Windows
-`scoop bucket add christiankakesa https://github.com/christiankakesa/scoop-bucket`
-then `scoop install christiankakesa/kx`.
+Homebrew, Scoop, Go, archives and options: [install.md](../install.md).
 
-Both scripts check the archive against the release's `SHA256SUMS` before
-installing anything, and never need root or administrator rights. To pick a
-version, use `sh -s -- --version v1.0.0` (Linux and macOS) or set
-`$env:KX_VERSION = 'v1.0.0'` first (Windows). Other ways to install:
-
-- **Archives.** Download one from the
-  [releases page](https://github.com/christiankakesa/kx/releases). Each holds
-  a single static binary. On macOS, a file downloaded with a browser is
-  quarantined; clear it with `xattr -d com.apple.quarantine kx`.
-- **With Go 1.27 or newer:**
-  `CGO_ENABLED=0 go install github.com/christiankakesa/kx/cmd/kx@latest`.
-
-Check it: `kx --version` prints the version, and `kx doctor`
-shows the optional external tools (ffmpeg, whisper.cpp).
-
-**"kx: command not found" inside an editor.** Desktop apps started from the
-Dock, Start menu or a launcher often do not read your shell profile, so they
-miss `~/.local/bin`. Restart the app after installing. On Windows, the
-installer adds kx to your user PATH, but programs already running keep the
-old one, including an agent's background runtime that outlives its window
-(signing out and back in refreshes everything). If that is not
-enough, put the full path in the MCP configuration: run `command -v kx` (or
-`(Get-Command kx).Source` in PowerShell) and use the result as `command`.
+Check it: `kx --version` prints the version, and `kx doctor` shows the optional
+external tools (ffmpeg, whisper.cpp). If your agent does not find kx afterwards,
+see [troubleshooting](../troubleshooting.md#the-agent-does-not-find-kx).
 
 ## 2. Register the MCP server
 
@@ -87,9 +64,9 @@ above. Claude Code asks once before using a project server. Check it with
 Docs: [code.claude.com/docs/en/mcp](https://code.claude.com/docs/en/mcp).
 
 **Instructions:** copy [`CLAUDE.md`](CLAUDE.md) into your project, or append
-it to your `CLAUDE.md`. Claude Code reads `AGENTS.md` only when the project
-has no `CLAUDE.md`; if you keep both, add the line `@AGENTS.md` to
-`CLAUDE.md`.
+it to your `CLAUDE.md`. Claude Code reads `AGENTS.md` only when the project has
+neither `CLAUDE.md` nor `CLAUDE.local.md`; if you keep one of them too, add the
+line `@AGENTS.md` to it.
 
 ### OpenAI Codex CLI
 
@@ -222,20 +199,26 @@ Docs: [zai-org/ZCode](https://github.com/zai-org/ZCode) (`apps/zcode-cli/docs/us
 | Goose | `goose configure` → Add Extension → Command-line Extension, command `kx mcp` ([docs](https://goose-docs.ai/docs/getting-started/using-extensions)) | `AGENTS.md` or `.goosehints` |
 | Aider | no MCP: use kx through `/run`, or let it read the instructions | `--read AGENTS.md`, or `read: AGENTS.md` in `.aider.conf.yml` |
 
-**One setup for several tools.** Commit two files at the repository root:
+### One setup for several tools
+
+Commit two files at the repository root:
 
 - `.mcp.json` with the common entry. Claude Code (project scope) and both
   GitHub Copilot clients read it, and ZCode can import it.
 - `AGENTS.md`, a copy of [`AGENTS.md`](AGENTS.md). Almost every tool reads
   it. Gemini CLI and Qwen Code read it only once `context.fileName` lists
-  it, and Claude Code only when there is no `CLAUDE.md`.
+  it, and Claude Code only when there is no `CLAUDE.md` or `CLAUDE.local.md`.
 
-**Windows.** `kx.exe` is a real program, so no tool needs the `cmd /c`
+### Windows
+
+`kx.exe` is a real program, so no tool needs the `cmd /c`
 wrapper that `npx` servers need. Use `"command": "kx"`, or the full path
 such as `C:\\Users\\you\\AppData\\Local\\Programs\\kx\\kx.exe` (with doubled
 backslashes in JSON).
 
-**Small or local models** (for example through Ollama). All 16 kx tools
+### Small or local models
+
+For example through Ollama. All 16 kx tools
 take about 20 KB of tool descriptions, 5,000 to 6,000 tokens, before the
 agent's own prompt. Four settings help:
 

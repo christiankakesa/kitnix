@@ -2,7 +2,7 @@
 # The kx development image: the CI checks (`make dev-ci-run`) and any make
 # target on request (`make <target> DOCKER=1`) run in it, so a developer
 # needs only Docker. Tool versions are pinned to the ones the committed
-# files were made with; keep them in step with README.md (Development) and
+# files were made with; keep them in step with docs/development.md and
 # ci/dev-tools.sh. Keep Go in step with go.mod, the lint version with CI.
 
 # resvg: the reference renderer for the SVG corpus comparison

@@ -1,0 +1,183 @@
+# Images, video, audio and SVG
+
+`img`, `svg` and most of `audio` need nothing else installed. `video` needs
+ffmpeg: see [doctor](run.md#doctor).
+
+## img
+
+```sh
+kx img info photo.jpg assets/                    # size, format, animation
+kx img resize photo.jpg --max 1024 -o small.webp
+kx img crop shot.png --rect 100,50,640,360 -o part.png
+kx img convert logo.png -o logo.jpg
+kx img stack a.png b.png c.png --cols 3 --max 1500 -o all.png
+```
+
+```console
+$ kx img resize photo.jpg --max 30 -o small.png
+ok small.png: PNG 20x30, 755 B
+resized from photo.jpg: JPEG 60x40, YCbCr, EXIF orientation 6 (shown rotated 90° CW: 40x60), 1.0 KB
+note: auto-rotated (EXIF orientation 6)
+```
+
+PNG, JPEG, GIF and WebP, both ways; the extension of `-o` picks the format.
+
+- **JPEG:** the EXIF orientation is applied. Outputs carry no metadata (EXIF, ICC
+  profiles).
+- **WebP:** lossy by default (`-q`, transparency kept), or `--lossless`.
+- **Animations:** a GIF keeps all its frames as GIF or WebP; PNG and JPEG get the
+  first one. Animated WebP is read too, and written lossless.
+- **stack:** images keep their own size, unless `--max` scales the whole result
+  down. The space beside smaller images is transparent, or white in a JPEG.
+
+## video
+
+```sh
+kx video probe talk.mp4                          # duration, streams, codecs
+kx video sheet talk.mp4 -o sheet.jpg             # labelled frames in one image
+kx video sheet talk.mp4 --from 1:30 --to 1:35 --every 250ms -o part.jpg
+kx video frames talk.mp4 --every 5s -o frames/
+kx video cut talk.mp4 --from 1:00 --to 2:00 -o part.mp4
+kx video convert screen.mov --max 720 -o small.mp4
+kx video audio-extract talk.mp4                  # the track as it is, here talk.m4a
+```
+
+An agent cannot watch a video, but it can look at a `sheet`.
+
+- **cut** copies the streams: fast and lossless, but it starts at the keyframe at
+  or before `--from`, and says how much earlier. For an exact start, use
+  `convert --from --to`, which encodes again.
+- **convert** picks the codecs from the extension and from what your ffmpeg has:
+  h264 through libx264, else mpeg4; VP9 or VP8 for `.webm`; one palette per GIF;
+  audio to `.mp3`, `.wav`, `.flac`, `.ogg`, `.opus` or `.m4a`.
+- **audio-extract** copies the first audio track into the format that holds it:
+  AAC and ALAC in `.m4a`, MP3, Opus, Vorbis in `.ogg`, FLAC, PCM in `.wav`, the
+  rest in `.mka`. If the format of `-o` cannot hold the track, it encodes again
+  and says so. With several tracks, it names the one it took.
+- **frames** and **sheet** take the first frame at or after each time, 200 frames
+  at most per call.
+
+Existing files are replaced only with `--force`.
+
+## audio
+
+```sh
+kx audio info memo.mp3                           # format, duration, loudness
+kx audio silence memo.mp3 --min 0.2
+kx audio wave memo.mp3                           # levels as text
+kx audio wave memo.mp3 -o wave.png               # or as an image
+kx audio spectro memo.mp3 -o spectro.png
+kx audio transcribe memo.mp3 --model ggml-base.bin --lang en
+```
+
+```console
+$ kx audio wave memo.mp3 --size 48x2
+memo.mp3: MP3, 129 kb/s, 44100 Hz, mono, 5.80 s, 91.9 KB
+peak -6.5 dBFS, RMS -11.1 dBFS, loudness -10.8 LUFS
+0:00.000 █████████████████························███████
+0:02.900 ███████████████████████████····█████████████████
+each mark is 60.4 ms of peak level: ▁ -60 dBFS to █ 0 dBFS, · quieter
+```
+
+- **Formats:** WAV, MP3, FLAC, Ogg Vorbis and Ogg Opus are decoded by kx. The
+  others (AAC, M4A, WMA, audio in video files) go through ffmpeg, and the output
+  says so.
+- **transcribe** runs whisper.cpp (`whisper-cli`), from any input. kx does not
+  download models: pass `--model` or set `KX_WHISPER_MODEL`. For a long
+  recording use `--from` and `--to`, because `--offset` runs whisper again.
+
+## svg
+
+```sh
+kx svg render graph.svg --width 1200             # writes graph.png
+kx svg render chart.svg -o chart.webp --background white
+```
+
+```console
+$ kx svg render graph.svg --width 1200
+ok graph.png: 1200x2973, 203.3 KB (from graph.svg, 150.67 x 373.33 px, scale 7.96)
+```
+
+kx draws SVG itself, with embedded fonts, so the result is the same on every
+machine. What it could not draw is named in a `note:` line.
+
+## Limits in detail
+
+### Images
+
+- Stills up to 100 megapixels, GIF input up to 400 megapixels of frames,
+  animated WebP output up to 100 megapixels in all.
+- `img info` reads only headers and block structure. It does not decode pixels.
+- GIF output stores only what changed between frames, with each frame's exact
+  colors when it has at most 255: GIF to GIF without resizing is pixel-exact
+  (checked on 496 real GIFs). Files can still be larger than the source, because
+  Go's LZW encoder is plain.
+- Past 255 colors (after resizing), pixels map to the nearest color of the
+  source palette, or, from a true-color image, to a fixed palette with dithering.
+- WebP pictures, also those inside SVGs, are decoded with go-webp, whose colors
+  match libwebp exactly. Animated WebP is pixel-identical to libwebp's decoder
+  on the test files, partial transparency included.
+- Frames are streamed and resized on all cores. On the development machine, a
+  1200x700 recording of 628 frames takes 2 s, and a 640x360 animated WebP of 200
+  frames becomes a GIF in 3.7 s.
+
+### Video
+
+- Each frame is one ffmpeg process, run in parallel. More than 200 frames is
+  exit 8; a missing ffmpeg is exit 5.
+- 10 minutes of AAC take 0.3 s with `audio-extract`, and 1.5 s with
+  `convert -o x.mp3`.
+- Paths go to ffmpeg as `file:` URLs, so names with `-`, `:` or `%` are plain
+  files. Outputs are written under a temporary name, then renamed.
+
+### Audio
+
+- WAV can be PCM of 8, 16, 24 or 32 bits, float, or extensible.
+- The Opus decoder is a port of libopus's fixed-point one; all 12 RFC conformance
+  vectors pass. Surround up to 7.1 is read, ambisonics with a demixing matrix is
+  not.
+- MP3 times are exact when the file has a LAME or Xing header. Without one, the
+  duration is an estimate from the bit rate ("about").
+- Files are streamed, so length is not limited by memory. MP3 files are read
+  whole, up to 1 GB.
+- `silence` works on 10 ms windows: one is silent when its peak is under
+  `--threshold`. Results match ffmpeg's silencedetect within 10 ms.
+- Loudness is BS.1770-4 integrated (LUFS) and equals ffmpeg's ebur128 to the
+  0.1 LU it prints. A full-scale 1 kHz sine reads -3.01 LUFS at any sample rate.
+- The spectrogram has a logarithmic frequency axis and a 90 dB range.
+- On the development machine, a 30-minute MP3 takes 1.4 s for `silence`, 2.1 s for
+  `wave`, 2.8 s for `spectro`, and 2.7 s to prepare whisper's input. A 2-hour
+  Opus file takes 10 s for `silence`.
+- `transcribe` was checked with whisper.cpp 1.9.6 and ggml-base.bin: an 11 s
+  sample takes about 1 s.
+
+### SVG
+
+- **Drawn:** paths, shapes, strokes (joins, caps, dashes, `vector-effect`),
+  transforms, nested viewports, `use` and `symbol`, markers, linear and radial
+  gradients, patterns, clip paths, masks, opacity groups, `data:` images.
+- **CSS:** `<style>` with type, class, id, attribute, `:first-child` and
+  `:last-child` selectors, combinators and `!important`.
+- **Text:** `tspan`, `textPath`, `text-anchor`, baselines, `textLength`, kerning,
+  decorations, letter and word spacing.
+- **Filters:** blur, offset, flood, merge, composite, blend, color matrix and drop
+  shadow.
+- **Not drawn, and named in a `note:`:** `feTurbulence`, lighting and other filter
+  primitives (the filter is skipped), CSS `filter:` functions, external images
+  and files, SVG inside `<image>`, animation (the static frame is drawn), marker
+  clipping. HTML in `foreignObject` becomes centered plain text, enough for
+  Mermaid labels, else it is skipped.
+- **Fonts:** three embedded families (serif, sans, mono, from Liberation Fonts),
+  regular and bold; italic is slanted. Scripts beyond Latin, Greek and Cyrillic,
+  right-to-left text and complex shaping are not supported: missing characters
+  are drawn as boxes and counted.
+- **Accuracy:** Graphviz, Mermaid and chart-library output, icons and logos render
+  as in resvg, the reference. Of 3,546 SVGs, drawn 160 px wide, 3,512 differ in
+  under 1% of pixels and 2 in over 5% (a badge that looks the same, and an icon
+  whose Arial text resvg sets in serif). A pixel counts as different when no
+  resvg pixel within 1 px is within 40/255 per channel.
+- **Size:** 25 megapixels of output, one million shapes drawn (exit 8 past that)
+  and 64 MB of input. `--timeout` is 1 minute by default (exit 6).
+- **Memory:** about 35 bytes per output pixel, plus 16 for each group with opacity,
+  a clip or a mask being drawn: about 900 MB at 25 megapixels. A 600-node
+  Graphviz graph drawn 4000 px wide takes 1.4 s and 530 MB.

@@ -6,7 +6,7 @@ tokens or round trips, and every dependency is justified.
 ## Getting started
 
 You need Go 1.27 or newer and make; Docker can stand in for every other
-tool. The [Development](README.md#development) section of the README has
+tool. [docs/development.md](docs/development.md) has
 the details.
 
 ```sh

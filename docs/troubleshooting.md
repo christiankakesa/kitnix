@@ -1,0 +1,58 @@
+# Troubleshooting
+
+## The agent does not find kx
+
+Desktop apps started from the Dock, the Start menu or a launcher often miss
+`~/.local/bin`, or keep the PATH they started with.
+
+1. Restart the app. On Windows, signing out and back in refreshes every program.
+2. If that is not enough, use the full path as `command` in the MCP
+   configuration: the output of `command -v kx`, or of
+   `(Get-Command kx).Source` in PowerShell.
+
+## The agent has kx but does not use it
+
+It needs an instruction file: see
+[Add the instruction file](agents/README.md#3-add-the-instruction-file).
+
+**Claude Code and `AGENTS.md`:** Claude Code reads `AGENTS.md` only when the
+project has neither `CLAUDE.md` nor `CLAUDE.local.md`. If it has one of them,
+add the line `@AGENTS.md` to it.
+
+## The agent still runs the old version
+
+A `kx mcp` server keeps running the version it started with. Restart the
+session, or reconnect the server (`/mcp` in Claude Code). If `kx --version` in a
+terminal is old too, another kx comes first on your PATH: the install script
+names it, and so do `type -a kx` and `Get-Command kx -All`.
+
+## Windows: kx does not start right after an install
+
+An antivirus may scan the new file first. The first launches can then take
+minutes or fail with "Access is denied". The installer keeps trying for 3
+minutes. If it ends with a warning, wait a few minutes and run `kx --version`.
+Nothing needs to be excluded from the scan.
+
+## Windows: backslashes or accented letters get lost
+
+- Bash-like shells remove unquoted backslashes. Write paths with `/`, as in
+  `C:/dir/file`.
+- Windows PowerShell 5.1 turns accented letters into `?` in text piped to a
+  program. For `kx edit --stdin`, use Git Bash or MCP.
+
+## A tool call stops after 30 seconds
+
+Some agents limit every tool call (ZCode: Timeout MS, 30 seconds by default).
+Raise the limit in the agent. kx has its own, `--timeout`, on the commands that
+can take long.
+
+## A small or local model loses track
+
+All 16 tools take 5,000 to 6,000 tokens of descriptions. Serve fewer, with
+shorter output: `kx mcp --tools core --limit 60`. More in
+[Small or local models](agents/README.md#small-or-local-models).
+
+## Something else
+
+Open an [issue](https://github.com/christiankakesa/kx/issues) with the exact
+command, what happened, what you expected, and the output of `kx doctor`.
