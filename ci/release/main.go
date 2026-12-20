@@ -6,7 +6,7 @@
 //	dist/kx-<os>-<arch>[.exe] -> dist/kx-<version>-<os>-<arch>.tar.gz (.zip on windows)
 //
 // Each archive holds one folder, kx-<version>-<os>-<arch>/, with the binary,
-// LICENSE, NOTICE, THIRD_PARTY_NOTICES and README.md. Archives are
+// the licenses, README.md and the pages it links to. Archives are
 // reproducible: fixed file order, owner and modes, and every timestamp set
 // to $SOURCE_DATE_EPOCH (the commit time from the Makefile), so the same
 // commit gives the same bytes and the same checksums.
@@ -21,16 +21,38 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// docs go into every archive, from the repository root.
-var docs = []string{"LICENSE", "NOTICE", "THIRD_PARTY_NOTICES", "README.md"}
+// rootDocs go into every archive, from the repository root.
+var rootDocs = []string{
+	"LICENSE", "NOTICE", "THIRD_PARTY_NOTICES",
+	"README.md", "CONTRIBUTING.md", "DEPENDENCIES.md", "SECURITY.md",
+}
+
+// archiveDocs returns rootDocs and every page under docs/, so the links of
+// the packed README work. Names are relative to root, with slashes, in a
+// fixed order.
+func archiveDocs(root string) ([]string, error) {
+	names := slices.Clone(rootDocs)
+	err := fs.WalkDir(os.DirFS(root), "docs", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && strings.HasSuffix(p, ".md") && !strings.HasSuffix(p, ".local.md") {
+			names = append(names, p)
+		}
+		return nil
+	})
+	return names, err
+}
 
 func main() {
 	version := flag.String("version", "", "version in archive names, e.g. v1.0.0")
@@ -58,6 +80,10 @@ func run(version, dir string) error {
 	if err != nil {
 		return err
 	}
+	docs, err := archiveDocs(".")
+	if err != nil {
+		return err
+	}
 	var names []string
 	for _, b := range bins {
 		base := filepath.Base(b)
@@ -71,7 +97,7 @@ func run(version, dir string) error {
 			files[0].name = "kx.exe"
 		}
 		for _, d := range docs {
-			files = append(files, entry{name: d, src: d, mode: 0o644})
+			files = append(files, entry{name: d, src: filepath.FromSlash(d), mode: 0o644})
 		}
 		var out string
 		if strings.HasPrefix(target, "windows-") {

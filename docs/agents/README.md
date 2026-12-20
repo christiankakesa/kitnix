@@ -112,12 +112,22 @@ opencode mcp add kx -- kx mcp        # this project; add --global for all
 
 Or edit `opencode.json` in the project (`~/.config/opencode/opencode.json`
 for all projects). OpenCode has its own format: the command is a list, and
-the entry sits under `mcp`. This form works with OpenCode 1.x and 2.x:
+the entry sits under `mcp`. This is the 1.x form, which 2.x still accepts:
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": { "kx": { "type": "local", "command": ["kx", "mcp"], "enabled": true } }
+}
+```
+
+The native 2.x form puts the entry under `mcp.servers`. Do not use it if you
+also run 1.x, which reads the same file:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": { "servers": { "kx": { "type": "local", "command": ["kx", "mcp"] } } }
 }
 ```
 

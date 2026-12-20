@@ -45,8 +45,8 @@ kx tree --glob '*.test.ts'               # find files by name, at any depth
 
 ## edit
 
-One exact replacement. If the text is missing or there more than once, nothing
-is written, and the error shows where to look:
+One exact replacement. If the text is missing, or is there more than once,
+nothing is written, and the error shows where to look:
 
 ```console
 $ kx edit main.go --old 'fmt.Println' --new 'println'
@@ -112,6 +112,8 @@ TypeScript, JavaScript, Java, C# and PHP.
 ## Limits
 
 - `.gitignore` support follows gitignore(5), but ignores `core.excludesFile`.
+- `search` skips binary files and files over 50 MB. Over several files it shows
+  at most 50 matches per file (`--max-per-file`).
 - `edit` is for text you own. Do not use it on files that a tool writes, such as
   lockfiles or Unity scenes.
 - `symbols` is exact for Go (`go/parser`), and lists its top-level declarations

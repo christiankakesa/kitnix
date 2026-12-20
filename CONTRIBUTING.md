@@ -1,6 +1,7 @@
 # Contributing
 
-Thank you for helping. kx is small on purpose: every command saves an agent
+Thank you for helping. Kitnix is the project, `kx` its command. The set of
+commands is small on purpose: every command saves an agent
 tokens or round trips, and every dependency is justified.
 
 ## Getting started

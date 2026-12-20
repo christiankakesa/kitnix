@@ -1,5 +1,7 @@
 # Install kx
 
+Kitnix installs one command, `kx`. The package managers call it `kx` too.
+
 ## With the install script
 
 Linux and macOS, into `~/.local/bin`:
@@ -67,9 +69,9 @@ includes every tree-sitter grammar gotreesitter ships (about 3 MB more, 0.3 ms
 slower to start); the releases keep only the nine that `kx symbols` uses. To
 build from a clone, see [development.md](development.md).
 
-## Optional tools
+## External tools
 
-`kx doctor` shows them. Everything else works without them.
+Both are optional, and `kx doctor` shows them. Everything else works without them.
 
 | Tool | Needed for | Get it |
 |---|---|---|
