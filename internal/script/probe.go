@@ -19,7 +19,8 @@ import (
 //     `v, ok := m[k]` that fails leaves v unchanged instead of setting the
 //     zero value; ok is right (github.com/traefik/yaegi/issues/1795). With
 //     `_` for ok, v is used unchecked: refused for `=` anywhere (v held a
-//     value) and for `:=` in a loop (v keeps the previous iteration's value).
+//     value) and for `:=` or `var` in a loop, or in a function with a goto
+//     (v keeps the previous iteration's value).
 //  2. `case a, b:` in a switch with no tag tests only a
 //     (github.com/traefik/yaegi/issues/1789).
 
@@ -53,17 +54,33 @@ func (p prober) add(pos token.Pos, msg string) {
 
 func (p prober) Visit(n ast.Node) ast.Visitor {
 	switch n := n.(type) {
-	case *ast.FuncLit, *ast.FuncDecl:
+	case *ast.FuncLit:
 		q := p
-		q.inLoop = false
+		q.inLoop = hasGoto(n.Body) // a goto can run any statement again
+		return q
+	case *ast.FuncDecl:
+		q := p
+		q.inLoop = n.Body != nil && hasGoto(n.Body)
 		return q
 	case *ast.ForStmt, *ast.RangeStmt:
 		q := p
 		q.inLoop = true
 		return q
 	case *ast.AssignStmt:
-		if msg := staleCommaOk(n, p.inLoop); msg != "" {
-			p.add(n.Pos(), msg)
+		if len(n.Lhs) == 2 && len(n.Rhs) == 1 {
+			form := ":="
+			if n.Tok != token.DEFINE {
+				form = "="
+			}
+			if msg := staleCommaOk(n.Lhs[0], n.Lhs[1], n.Rhs[0], form, p.inLoop); msg != "" {
+				p.add(n.Pos(), msg)
+			}
+		}
+	case *ast.ValueSpec:
+		if len(n.Names) == 2 && len(n.Values) == 1 {
+			if msg := staleCommaOk(n.Names[0], n.Names[1], n.Values[0], "var", p.inLoop); msg != "" {
+				p.add(n.Pos(), msg)
+			}
 		}
 	case *ast.SwitchStmt:
 		if n.Tag == nil {
@@ -77,33 +94,55 @@ func (p prober) Visit(n ast.Node) ast.Visitor {
 	return p
 }
 
-// staleCommaOk explains bug 1 when n uses the value of a failed two-value
-// type assertion or map lookup without checking ok, or returns "".
-func staleCommaOk(n *ast.AssignStmt, inLoop bool) string {
-	if len(n.Lhs) != 2 || len(n.Rhs) != 1 {
-		return ""
-	}
-	if !isBlank(n.Lhs[1]) || isBlank(n.Lhs[0]) {
+// staleCommaOk explains bug 1 when v, ok (form ":=", "=" or "var") takes
+// the value of a two-value type assertion or map lookup and leaves ok blank,
+// where a failure would show v's old value; otherwise it returns "".
+func staleCommaOk(v, ok, rhs ast.Expr, form string, inLoop bool) string {
+	if !isBlank(ok) || isBlank(v) {
 		return "" // ok is named, or the value is not kept
 	}
-	define := n.Tok == token.DEFINE
-	if define && !inLoop {
+	if form != "=" && !inLoop {
 		return "" // a new variable starts at the zero value
 	}
-	op, where, keeps := ":=", "in a loop, ", "keeps the previous iteration's value"
-	if !define {
-		op, where, keeps = "=", "", "keeps the value it had"
+	where, keeps := "in a loop, ", "keeps the previous iteration's value"
+	if form == "=" {
+		where, keeps = "", "keeps the value it had"
 	}
-	switch rhs := n.Rhs[0].(type) {
+	pat := func(rhs string) (blank, named, one string) {
+		if form == "var" {
+			return "var v, _ = " + rhs, "var v, ok = " + rhs, "var v = " + rhs
+		}
+		return "v, _ " + form + " " + rhs, "v, ok " + form + " " + rhs, "v " + form + " " + rhs
+	}
+	switch r := ast.Unparen(rhs).(type) {
 	case *ast.TypeAssertExpr:
-		if rhs.Type == nil {
+		if r.Type == nil {
 			return "" // x.(type) only appears in a type switch
 		}
-		return where + "`v, _ " + op + " x.(T)` " + keeps + " when the assertion fails; name ok and check it (`v, ok " + op + " x.(T); if !ok { v = … }`), or use kx.Str/kx.Num/kx.List"
+		blank, named, _ := pat("x.(T)")
+		return where + "`" + blank + "` " + keeps + " when the assertion fails; name ok and check it (`" + named + "; if !ok { v = … }`), or use kx.Str/kx.Num/kx.List"
 	case *ast.IndexExpr:
-		return where + "`v, _ " + op + " m[k]` " + keeps + " when the key is missing; write `v " + op + " m[k]` (one value gives the zero value), or name ok and check it"
+		blank, _, one := pat("m[k]")
+		return where + "`" + blank + "` " + keeps + " when the key is missing; write `" + one + "` (one value gives the zero value), or name ok and check it"
 	}
 	return ""
+}
+
+// hasGoto reports a goto in body, outside nested function literals.
+func hasGoto(body *ast.BlockStmt) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.BranchStmt:
+			if n.Tok == token.GOTO {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
 }
 
 func isBlank(x ast.Expr) bool {

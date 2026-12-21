@@ -66,8 +66,9 @@ The interpreter (yaegi v0.16.3) has its own limits:
     `v, ok := m[k]`) leaves `v` with the value it had, instead of the zero
     value; `ok` is right
     ([yaegi#1795](https://github.com/traefik/yaegi/issues/1795)). kx refuses
-    `v, _ := …` in a loop, where `v` keeps the previous iteration's value, and
-    `v, _ = …` anywhere. Name `ok` and check it, write `v := m[k]` for a map
+    `v, _ := …` and `var v, _ = …` in a loop (a `goto` in the function counts
+    as one), where `v` keeps the previous iteration's value, and `v, _ = …`
+    anywhere. Name `ok` and check it, write `v := m[k]` for a map
     (one value gives the zero value), or use the accessors. With `ok` named,
     use `v` only when `ok` is true, or set it yourself.
   - In a switch with no tag, `case a, b:` tests only `a`
