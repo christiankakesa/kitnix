@@ -15,9 +15,13 @@ import (
 // Known yaegi v0.16.3 bugs (still on its master) that give silent wrong
 // answers. probe refuses scripts that hit them, with the rewrite to use.
 //
-//  1. In a loop, `v, _ := x.(T)` (or `=`) keeps the previous iteration's v
-//     when the assertion fails, instead of T's zero value. ok is right.
-//  2. `case a, b:` in a switch with no tag tests only a.
+//  1. A two-value type assertion `v, ok := x.(T)` or map lookup
+//     `v, ok := m[k]` that fails leaves v unchanged instead of setting the
+//     zero value; ok is right (github.com/traefik/yaegi/issues/1795). With
+//     `_` for ok, v is used unchecked: refused for `=` anywhere (v held a
+//     value) and for `:=` in a loop (v keeps the previous iteration's value).
+//  2. `case a, b:` in a switch with no tag tests only a
+//     (github.com/traefik/yaegi/issues/1789).
 
 // parseScript parses src as a file, or as the body of main when it has no
 // package clause. It returns the line offset of the wrapper (0 or 2).
@@ -58,12 +62,8 @@ func (p prober) Visit(n ast.Node) ast.Visitor {
 		q.inLoop = true
 		return q
 	case *ast.AssignStmt:
-		if p.inLoop && len(n.Lhs) == 2 && len(n.Rhs) == 1 {
-			if ta, ok := n.Rhs[0].(*ast.TypeAssertExpr); ok && ta.Type != nil {
-				if id, ok := n.Lhs[1].(*ast.Ident); ok && id.Name == "_" {
-					p.add(n.Pos(), "in a loop, `v, _ := x.(T)` keeps the previous value when the assertion fails; name ok and check it (`v, ok := x.(T); if !ok { … }`), or use kx.Str/kx.Num/kx.List")
-				}
-			}
+		if msg := staleCommaOk(n, p.inLoop); msg != "" {
+			p.add(n.Pos(), msg)
 		}
 	case *ast.SwitchStmt:
 		if n.Tag == nil {
@@ -75,6 +75,40 @@ func (p prober) Visit(n ast.Node) ast.Visitor {
 		}
 	}
 	return p
+}
+
+// staleCommaOk explains bug 1 when n uses the value of a failed two-value
+// type assertion or map lookup without checking ok, or returns "".
+func staleCommaOk(n *ast.AssignStmt, inLoop bool) string {
+	if len(n.Lhs) != 2 || len(n.Rhs) != 1 {
+		return ""
+	}
+	if !isBlank(n.Lhs[1]) || isBlank(n.Lhs[0]) {
+		return "" // ok is named, or the value is not kept
+	}
+	define := n.Tok == token.DEFINE
+	if define && !inLoop {
+		return "" // a new variable starts at the zero value
+	}
+	op, where, keeps := ":=", "in a loop, ", "keeps the previous iteration's value"
+	if !define {
+		op, where, keeps = "=", "", "keeps the value it had"
+	}
+	switch rhs := n.Rhs[0].(type) {
+	case *ast.TypeAssertExpr:
+		if rhs.Type == nil {
+			return "" // x.(type) only appears in a type switch
+		}
+		return where + "`v, _ " + op + " x.(T)` " + keeps + " when the assertion fails; name ok and check it (`v, ok " + op + " x.(T); if !ok { v = … }`), or use kx.Str/kx.Num/kx.List"
+	case *ast.IndexExpr:
+		return where + "`v, _ " + op + " m[k]` " + keeps + " when the key is missing; write `v " + op + " m[k]` (one value gives the zero value), or name ok and check it"
+	}
+	return ""
+}
+
+func isBlank(x ast.Expr) bool {
+	id, ok := x.(*ast.Ident)
+	return ok && id.Name == "_"
 }
 
 // probe returns a usage error naming every known-bug pattern in src, or nil.

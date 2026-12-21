@@ -61,9 +61,17 @@ The interpreter (yaegi v0.16.3) has its own limits:
 - Where it crashes on code that Go rejects, such as `c["key"]` on a value of type
   `any`, kx reports Go's own error and what to write instead.
 - Two of its bugs give wrong answers without an error, so kx refuses such scripts
-  (exit 2) and shows the rewrite. In a loop, `v, _ := x.(T)` keeps the previous
-  value when the assertion fails: name `ok` and check it, or use the accessors.
-  In a switch with no tag, `case a, b:` tests only `a`: write `a || b`.
+  (exit 2) and shows the rewrite.
+  - A two-value type assertion or map lookup that fails (`v, ok := x.(T)`,
+    `v, ok := m[k]`) leaves `v` with the value it had, instead of the zero
+    value; `ok` is right
+    ([yaegi#1795](https://github.com/traefik/yaegi/issues/1795)). kx refuses
+    `v, _ := …` in a loop, where `v` keeps the previous iteration's value, and
+    `v, _ = …` anywhere. Name `ok` and check it, write `v := m[k]` for a map
+    (one value gives the zero value), or use the accessors. With `ok` named,
+    use `v` only when `ok` is true, or set it yourself.
+  - In a switch with no tag, `case a, b:` tests only `a`
+    ([yaegi#1789](https://github.com/traefik/yaegi/issues/1789)): write `a || b`.
 - `os.Stdout`, `os.Stderr` and `os.Stdin` are kx's captured streams, and stdin is
   empty. Relative paths start from the process's working directory.
 - Paging with `--offset` runs the script again.

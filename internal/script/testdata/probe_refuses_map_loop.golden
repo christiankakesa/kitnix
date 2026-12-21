@@ -1,0 +1,9 @@
+$ kx eval 'm := map[string]string{"a": "A"}
+for _, k := range []string{"a", "b"} {
+	s, _ := m[k]
+	fmt.Println(s)
+}'
+[stderr]
+error: script not run: it uses a pattern the Go interpreter (yaegi) gets wrong without an error
+next: line 3: in a loop, `v, _ := m[k]` keeps the previous iteration's value when the key is missing; write `v := m[k]` (one value gives the zero value), or name ok and check it
+[exit 2]
