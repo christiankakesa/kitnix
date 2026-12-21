@@ -1,0 +1,8 @@
+$ kx eval 'var w interface{} = 4
+t := "old"
+t, _ = w.(string)
+fmt.Printf("%q\n", t)'
+[stderr]
+error: script not run: it uses a pattern the Go interpreter (yaegi) gets wrong without an error
+next: line 3: `v, _ = x.(T)` keeps the value it had when the assertion fails; name ok and check it (`v, ok = x.(T); if !ok { v = … }`), or use kx.Str/kx.Num/kx.List
+[exit 2]

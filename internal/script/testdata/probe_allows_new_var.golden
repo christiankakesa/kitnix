@@ -1,0 +1,5 @@
+$ kx eval 'var w interface{} = 4
+t, _ := w.(string)
+fmt.Printf("%q\n", t)'
+""
+[exit 0]

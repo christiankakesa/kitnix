@@ -1,0 +1,8 @@
+$ kx eval 'm := map[string]string{"a": "A"}
+for _, k := range []string{"a", "b"} {
+	s := m[k]
+	fmt.Printf("%q\n", s)
+}'
+"A"
+""
+[exit 0]

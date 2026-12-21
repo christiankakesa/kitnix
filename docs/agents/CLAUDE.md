@@ -95,8 +95,10 @@ letters into `?`: use Git Bash or MCP.
 
 `kx eval` runs Go through an interpreter: no `min`/`max`/`clear`, `os/exec` or
 `net/http` (`kx help eval` lists the packages). It refuses
-(exit 2) two patterns the interpreter gets wrong, and says how to rewrite
-them: `v, _ := x.(T)` in a loop, and `case a, b:` in a switch with no tag.
+(exit 2) patterns the interpreter gets wrong, and says how to rewrite them:
+`v, _ := x.(T)` or `v, _ := m[k]` in a loop (with `=`, anywhere), and
+`case a, b:` in a switch with no tag. After `v, ok := x.(T)` or `m[k]`, use `v`
+only when `ok` is true: when it is false, `v` keeps its old value.
 
 `kx run` exits 0 if the program succeeded, 7 if it failed (its exit code is on
 the first output line), 6 on timeout. When output is cut, the full log path is
