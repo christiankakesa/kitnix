@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/net/websocket"
 
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/core"
@@ -190,6 +192,9 @@ func TestSameOutputAsCLI(t *testing.T) {
 		fmt.Fprint(w, `{"name":"kx","n":3}`)
 	}))
 	t.Cleanup(srv.Close)
+	echoSrv := httptest.NewServer(websocket.Server{Handler: func(c *websocket.Conn) { _, _ = io.Copy(c, c) }})
+	t.Cleanup(echoSrv.Close)
+	echo := strings.Replace(echoSrv.URL, "http", "ws", 1)
 	cs := connect(t)
 	ctx := context.Background()
 	cases := []struct {
@@ -209,6 +214,10 @@ func TestSameOutputAsCLI(t *testing.T) {
 		{"yaml", map[string]any{"file": "ci.yml"}, []string{"yaml", "ci.yml"}},
 		{"csv", map[string]any{"file": "sales.csv", "query": "length"}, []string{"csv", "sales.csv", "length"}},
 		{"http", map[string]any{"method": "get", "url": srv.URL, "jq": ".name"}, []string{"http", "get", srv.URL, "--jq", ".name"}},
+		{"ws", map[string]any{"url": echo, "send": `{"id":1,"a":[1,"<x>"]}`}, []string{"ws", echo, "--send", `{"id":1,"a":[1,"<x>"]}`}},
+		// A JSON list is one message, not a list of messages.
+		{"ws", map[string]any{"url": echo, "send": `["REQ","x"]`}, []string{"ws", echo, "--send", `["REQ","x"]`}},
+		{"ws", map[string]any{"url": echo, "send": []any{"a", "b"}, "count": 2}, []string{"ws", echo, "-s", "a", "-s", "b", "-n", "2"}},
 		{"img", map[string]any{"action": "info", "path": []any{"plain.png"}}, []string{"img", "info", "plain.png"}},
 		{"img", map[string]any{"action": "bogus", "path": []any{"plain.png"}}, []string{"img", "bogus", "plain.png"}},
 		{"audio", map[string]any{"action": "info", "path": []any{"tone.wav"}}, []string{"audio", "info", "tone.wav"}},

@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/binary -n 2
+sent 0, received 2 messages, 7 B in D
+[binary message, 3 B]
+text
+[exit 0]

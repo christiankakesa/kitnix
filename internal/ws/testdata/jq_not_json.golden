@@ -1,0 +1,6 @@
+$ kx ws ws://$HOST/echo -s hello --jq .
+sent 1, received 1 message, 5 B in D
+hello
+1 message left out: not JSON
+--jq gave no result: the messages are shown instead
+[exit 1]

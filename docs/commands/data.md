@@ -1,6 +1,6 @@
 # Data: JSON, YAML, CSV and URLs
 
-`json`, `yaml`, `csv` and `http`. Without a query, the first three print the
+`json`, `yaml`, `csv`, `http` and `ws`. Without a query, the first three print the
 structure of a file. With a query they run jq, built in.
 
 ## json and yaml
@@ -49,6 +49,40 @@ kx http head https://example.com                 # the headers only
 kx http get https://example.com -H 'Accept-Language: fr'
 ```
 
+## ws
+
+Opens a WebSocket, sends messages, shows the answers and closes:
+
+```sh
+kx ws wss://example.com/api -s '{"op":"ping"}'   # one answer per message sent
+kx ws wss://example.com/feed -n 0 -t 5s          # listen for 5 seconds
+```
+
+`--until` waits for the message a jq condition is true for, and `--jq` then
+applies to that message alone; if the query finds nothing in it, as in an error
+reply, the message itself is shown. This is what the Chrome DevTools protocol needs,
+where events arrive between a call and its answer. With a browser or WebView
+started with `--remote-debugging-port=9222`:
+
+```console
+$ kx http http://127.0.0.1:9222/json --jq '.[] | .webSocketDebuggerUrl' -r
+200 OK, application/json; charset=UTF-8, 361 B in 1ms
+ws://127.0.0.1:9222/devtools/page/C0A9173531E3
+$ kx ws ws://127.0.0.1:9222/devtools/page/C0A9173531E3 -s '{"id":1,"method":"Runtime.evaluate","params":{"expression":"document.title"}}' --until '.id == 1' --jq .result.result.value -r
+sent 1, received 1 message, 65 B in 2ms
+Hello kx
+```
+
+- Each call is a new connection. Send what belongs together, such as
+  `Page.enable` and `Page.reload`, in one call with several `-s`.
+- No `Origin` header is sent, as DevTools refuses unknown ones. For a server that
+  wants one: `-H 'Origin: https://example.com'`.
+- There is no `--offset`: another page would send the messages again. What is not
+  shown is in a file, named with the `kx read` call for it. `-o FILE` keeps all
+  text messages.
+- Exit code 6 means the time ran out before the expected answer, and 7 that the
+  server closed first or refused. The messages received until then are shown.
+
 ## Long results
 
 A result too long for one line is printed over several, and a query output up
@@ -64,4 +98,6 @@ shows more.
   browser shows little text.
 - A body over `--max-size` (10 MB) is cut (exit 8). Paging with `--offset`
   fetches the URL again; save the body with `-o` to page through it locally.
+- `ws` sends text messages only, without compression. Binary messages are counted
+  and measured, not shown or saved.
 - Charsets other than UTF-8 and Latin-1 are not converted.

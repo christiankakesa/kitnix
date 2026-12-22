@@ -216,6 +216,22 @@ func compile(src string, args []string) (*gojq.Code, []any, error) {
 	return code, vals, nil
 }
 
+// Matcher compiles a jq condition. The function it returns reports whether
+// the first result on v is neither false nor null; a query error is no match.
+func Matcher(src string) (func(ctx context.Context, v any) bool, error) {
+	code, _, err := compile(src, nil)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, v any) bool {
+		r, ok := code.RunWithContext(ctx, v).Next()
+		if _, failed := r.(error); !ok || failed {
+			return false
+		}
+		return r != nil && r != false
+	}, nil
+}
+
 // Run evaluates a jq query on each value in turn.
 func Run(ctx context.Context, values []any, o Options) (*Output, error) {
 	code, vars, err := compile(o.Query, o.Args)

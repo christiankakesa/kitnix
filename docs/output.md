@@ -51,6 +51,6 @@ kept.
 | 4 | precondition failed (edit: `--old` missing or not unique; invalid JSON, YAML or CSV; binary file or body) |
 | 5 | external tool missing |
 | 6 | timeout |
-| 7 | child process, script or jq query failed; HTTP status 400 or more |
+| 7 | child process, script or jq query failed; HTTP status 400 or more; WebSocket refused or closed early |
 | 8 | size limit hit |
 | 10 | internal error (a kx bug) |

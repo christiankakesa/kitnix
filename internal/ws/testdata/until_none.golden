@@ -1,0 +1,7 @@
+$ kx ws ws://$HOST/devtools/page/1 -s '{"id":1,"method":"Runtime.evaluate"}' -u '.id == 2' -n 3
+sent 1, received 3 messages, 105 B in D
+{"method":"Page.loaded","params":{}}
+{"id":1,"result":{"value":"Title"}}
+{"method":"Page.idle","params":{}}
+none of the 3 messages matched --until
+[exit 1]

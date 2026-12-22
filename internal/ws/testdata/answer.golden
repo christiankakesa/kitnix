@@ -1,0 +1,4 @@
+$ kx ws ws://$HOST/echo -s hello
+sent 1, received 1 message, 5 B in D
+hello
+[exit 0]

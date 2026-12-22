@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/page
+[stderr]
+error: ws://$HOST/page: HTTP 200 OK instead of a WebSocket
+next: check the path of the URL
+[exit 7]

@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/fragments -n 2
+sent 0, received 2 messages, 9 B in D
+Hello
+a hi
+[exit 0]

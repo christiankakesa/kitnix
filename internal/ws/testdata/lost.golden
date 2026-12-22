@@ -1,0 +1,4 @@
+$ kx ws ws://$HOST/lost
+sent 0, received 0 messages, 0 B in D
+connection lost: unexpected EOF
+[exit 7]

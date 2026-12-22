@@ -90,7 +90,7 @@ func Server(reg *core.Registry) *mcp.Server { return ServerWith(reg, nil, core.D
 // no limit of its own.
 func ServerWith(reg *core.Registry, set map[string]bool, limit int) *mcp.Server {
 	instructions := "kx tools replace ad hoc scripts: read, search and edit files, outline code, " +
-		"query JSON/YAML/CSV, fetch URLs, run programs, and handle images, audio, video and SVG. " +
+		"query JSON/YAML/CSV, fetch URLs, talk to WebSockets, run programs, and handle images, audio, video and SVG. " +
 		"eval runs Go code that calls the same tools. Parameters are the CLI flags, with _ for -. " +
 		fmt.Sprintf("Output is bounded (%d lines by default); ", limit) + "a cut output ends with the call for the next page, " +
 		"and an error ends with what to do next."

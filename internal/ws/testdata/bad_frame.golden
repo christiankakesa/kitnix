@@ -1,0 +1,4 @@
+$ kx ws ws://$HOST/masked
+sent 0, received 0 messages, 0 B in D
+connection lost: bad frame from the server: masked
+[exit 7]

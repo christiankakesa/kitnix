@@ -1,0 +1,5 @@
+$ kx ws https://example.com/x
+[stderr]
+error: kx ws takes a ws or wss URL, not "https://example.com/x"
+next: use wss://example.com/x, or kx http to fetch a page
+[exit 2]

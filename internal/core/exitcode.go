@@ -25,7 +25,7 @@ var ExitCodeTable = []string{
 	"4   precondition failed (edit: --old missing or not unique; invalid JSON/YAML/CSV; binary file or body)",
 	"5   external tool missing (see kx doctor)",
 	"6   timeout",
-	"7   child process, script or jq query failed; HTTP status >= 400",
+	"7   child process, script or jq query failed; HTTP status >= 400; WebSocket refused or closed early",
 	"8   size limit hit",
 	"10  internal error (a kx bug: please report it)",
 }

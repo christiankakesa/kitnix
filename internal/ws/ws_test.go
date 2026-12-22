@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package ws_test
+
+import (
+	"bufio"
+	"crypto/sha1" //nolint:gosec // the handshake of RFC 6455
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/net/websocket"
+
+	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/testutil"
+)
+
+// raw upgrades by hand and gives the connection to h, for what a normal
+// server never sends.
+func raw(h func(c net.Conn, br *bufio.Reader)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, rw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			panic(err)
+		}
+		defer func() { _ = c.Close() }()
+		sum := sha1.Sum([]byte(r.Header.Get("Sec-WebSocket-Key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")) //nolint:gosec // see the import
+		// The first frame may come in the same packet as the handshake.
+		fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n",
+			base64.StdEncoding.EncodeToString(sum[:]))
+		h(flushed{c, rw.Writer}, rw.Reader)
+	}
+}
+
+// flushed writes the handshake together with the first frame.
+type flushed struct {
+	net.Conn
+	w *bufio.Writer
+}
+
+func (f flushed) Write(b []byte) (int, error) {
+	n, err := f.w.Write(b)
+	if err == nil {
+		err = f.w.Flush()
+	}
+	return n, err
+}
+
+// readClient reads one masked client frame of less than 126 bytes.
+func readClient(br *bufio.Reader) (op byte, payload string) {
+	h := make([]byte, 6)
+	if _, err := io.ReadFull(br, h); err != nil || h[1]&0x80 == 0 {
+		return 0, ""
+	}
+	p := make([]byte, h[1]&0x7f)
+	_, _ = io.ReadFull(br, p)
+	for i := range p {
+		p[i] ^= h[2+i&3]
+	}
+	return h[0] & 0x0f, string(p)
+}
+
+func server(t *testing.T) string {
+	t.Helper()
+	mux := http.NewServeMux()
+	// golang.org/x/net/websocket is an implementation kx did not write.
+	handle := func(path string, h func(c *websocket.Conn)) {
+		mux.Handle(path, websocket.Server{Handler: h})
+	}
+	handle("/echo", func(c *websocket.Conn) { _, _ = io.Copy(c, c) })
+	// Like DevTools: events come between a call and its answer.
+	handle("/devtools/page/1", func(c *websocket.Conn) {
+		for {
+			var call struct {
+				ID int `json:"id"`
+			}
+			if websocket.JSON.Receive(c, &call) != nil {
+				return
+			}
+			_, _ = io.WriteString(c, `{"method":"Page.loaded","params":{}}`)
+			if call.ID == 13 {
+				_, _ = io.WriteString(c, `{"id":13,"error":{"code":-32601,"message":"no such method"}}`)
+				continue
+			}
+			_, _ = fmt.Fprintf(c, `{"id":%d,"result":{"value":"Title"}}`, call.ID)
+			_, _ = io.WriteString(c, `{"method":"Page.idle","params":{}}`)
+		}
+	})
+	handle("/many", func(c *websocket.Conn) {
+		for i := range 500 {
+			_, _ = fmt.Fprintf(c, `{"n":%d}`, i+1)
+		}
+		_, _ = io.Copy(io.Discard, c)
+	})
+	handle("/big", func(c *websocket.Conn) {
+		_, _ = io.WriteString(c, `{"data":"`+strings.Repeat("x", 3<<20)+`"}`)
+		_, _ = io.Copy(io.Discard, c)
+	})
+	handle("/binary", func(c *websocket.Conn) {
+		_ = websocket.Message.Send(c, []byte{0, 1, 2})
+		_, _ = io.WriteString(c, "text")
+		_, _ = io.Copy(io.Discard, c)
+	})
+	handle("/headers", func(c *websocket.Conn) {
+		h := c.Request().Header
+		_ = websocket.JSON.Send(c, map[string]any{"origin": h.Values("Origin"), "test": h.Get("X-Test"), "agent": strings.HasPrefix(h.Get("User-Agent"), "kx/")})
+	})
+	mux.HandleFunc("/fragments", raw(func(c net.Conn, br *bufio.Reader) {
+		// "Hello" in two frames, with a ping between them.
+		_, _ = c.Write([]byte("\x01\x03Hel\x89\x02hi\x80\x02lo"))
+		op, p := readClient(br)
+		_, _ = c.Write(append([]byte{0x81, byte(2 + len(p))}, fmt.Sprintf("%x %s", op, p)...))
+		_, _ = io.Copy(io.Discard, br)
+	}))
+	mux.HandleFunc("/bye", raw(func(c net.Conn, br *bufio.Reader) {
+		_, _ = c.Write([]byte("\x81\x02hi"))
+		reason := binary.BigEndian.AppendUint16(nil, 1008)
+		reason = append(reason, "no token"...)
+		_, _ = c.Write(append([]byte{0x88, byte(len(reason))}, reason...))
+		_, _ = io.Copy(io.Discard, br)
+	}))
+	mux.HandleFunc("/end", raw(func(c net.Conn, br *bufio.Reader) {
+		_, _ = c.Write([]byte("\x81\x02hi\x88\x02\x03\xe8"))
+		_, _ = io.Copy(io.Discard, br)
+	}))
+	mux.HandleFunc("/lost", raw(func(c net.Conn, _ *bufio.Reader) { _, _ = c.Write([]byte("\x81\x05he")) }))
+	mux.HandleFunc("/masked", raw(func(c net.Conn, _ *bufio.Reader) { _, _ = c.Write([]byte("\x81\x81\x00\x00\x00\x00a")) }))
+	mux.HandleFunc("/devtools/page/gone", func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "No such target id: gone", http.StatusInternalServerError)
+	})
+	mux.HandleFunc("/forbidden", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "who are you?", http.StatusForbidden) })
+	mux.HandleFunc("/moved", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/echo", http.StatusFound) })
+	mux.HandleFunc("/page", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<html>hello</html>") })
+	mux.HandleFunc("/fake", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Upgrade", "websocket")
+		w.Header().Set("Connection", "Upgrade")
+		w.Header().Set("Sec-WebSocket-Accept", "bm90IHRoaXM=")
+		w.WriteHeader(http.StatusSwitchingProtocols)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return strings.Replace(srv.URL, "http", "ws", 1)
+}
+
+func TestGolden(t *testing.T) {
+	u := server(t)
+	call := `{"id":1,"method":"Runtime.evaluate"}`
+	cases := []testutil.Case{
+		{Name: "answer", Args: []string{"ws", u + "/echo", "-s", "hello"}},
+		{Name: "answers", Args: []string{"ws", u + "/echo", "-s", "one", "-s", "two\nlines"}},
+		{Name: "until", Args: []string{"ws", u + "/devtools/page/1", "-s", call, "-u", ".id == 1"}},
+		{Name: "until_jq", Args: []string{"ws", u + "/devtools/page/1", "-s", call, "-u", ".id == 1", "--jq", ".result.value", "-r"}},
+		{Name: "until_jq_error_reply", Args: []string{"ws", u + "/devtools/page/1", "-s", `{"id":13}`, "-u", ".id == 13", "--jq", ".result.value"}},
+		{Name: "jq_some_not_json", Args: []string{"ws", u + "/echo", "-s", "hello", "-s", `{"a":1}`, "--jq", ".a"}},
+		{Name: "until_json", Args: []string{"ws", u + "/devtools/page/1", "-s", call, "-u", ".id == 1", "--json"}},
+		{Name: "until_none", Args: []string{"ws", u + "/devtools/page/1", "-s", call, "-u", ".id == 2", "-n", "3"}},
+		{Name: "until_timeout", Args: []string{"ws", u + "/devtools/page/1", "-s", call, "-u", ".id == 2", "-t", "2s"}},
+		{Name: "listen", Args: []string{"ws", u + "/devtools/page/1", "-s", call, "-n", "0", "-t", "2s"}},
+		{Name: "listen_closed", Args: []string{"ws", u + "/end", "-n", "0"}},
+		{Name: "jq", Args: []string{"ws", u + "/many", "-n", "3", "--jq", ".n"}},
+		{Name: "jq_not_json", Args: []string{"ws", u + "/echo", "-s", "hello", "--jq", "."}},
+		{Name: "many", Args: []string{"ws", u + "/many", "-n", "500", "--limit", "10"}},
+		{Name: "binary", Args: []string{"ws", u + "/binary", "-n", "2"}},
+		{Name: "headers", Args: []string{"ws", u + "/headers", "-H", "X-Test: hi"}},
+		{Name: "fragments", Args: []string{"ws", u + "/fragments", "-n", "2"}},
+		{Name: "max_size", Args: []string{"ws", u + "/big", "--max-size", "1MB"}},
+		{Name: "closed", Args: []string{"ws", u + "/bye", "-n", "2"}},
+		{Name: "lost", Args: []string{"ws", u + "/lost"}},
+		{Name: "bad_frame", Args: []string{"ws", u + "/masked"}},
+		{Name: "no_target", Args: []string{"ws", u + "/devtools/page/gone"}},
+		{Name: "forbidden", Args: []string{"ws", u + "/forbidden"}},
+		{Name: "moved", Args: []string{"ws", u + "/moved"}},
+		{Name: "not_websocket", Args: []string{"ws", u + "/page"}},
+		{Name: "bad_handshake", Args: []string{"ws", u + "/fake"}},
+		{Name: "http_url", Args: []string{"ws", "https://example.com/x"}},
+		{Name: "bad_until", Args: []string{"ws", u + "/echo", "-s", "x", "-u", ".id =="}},
+		{Name: "bad_jq", Args: []string{"ws", u + "/echo", "-s", "x", "--jq", ".["}},
+	}
+	host := regexp.QuoteMeta(strings.TrimPrefix(u, "ws://"))
+	testutil.RunGolden(t, app.Registry(), t.TempDir(), cases, func(s string) string {
+		return testutil.Mask(s, host, "$$HOST", `in \d[\d.]*(µs|ms|s)`, "in D", `"ms":\d+`, `"ms":0`, `\S*kx-runs\S+\.log'?`, "$$LOG")
+	})
+}
+
+// Nothing is sent when a query is wrong: a message cannot be unsent.
+func TestBadQueryDoesNotConnect(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("connected") }))
+	defer srv.Close()
+	for _, f := range []string{"--jq", "--until"} {
+		if o := testutil.Exec(t, app.Registry(), t.TempDir(), "ws", strings.Replace(srv.URL, "http", "ws", 1), "-s", "x", f, ".["); o.Code != core.ExitUsage {
+			t.Errorf("%s: exit %d", f, o.Code)
+		}
+	}
+}
+
+// What is not shown is in a file, and the hint is a call that reads it.
+func TestLogHoldsTheRest(t *testing.T) {
+	u := server(t)
+	o := testutil.Exec(t, app.Registry(), t.TempDir(), "ws", u+"/many", "-n", "500", "--limit", "10")
+	m := regexp.MustCompile(`next: kx read '?([^ ']+)'? --lines (\d+):`).FindStringSubmatch(o.Stdout)
+	if m == nil {
+		t.Fatalf("no hint:\n%s", o.Stdout)
+	}
+	defer func() { _ = os.Remove(m[1]) }()
+	r := testutil.Exec(t, app.Registry(), t.TempDir(), "read", m[1], "--lines", m[2]+":"+m[2])
+	if !strings.Contains(r.Stdout, `{"n":`+m[2]+`}`) {
+		t.Errorf("line %s of the log: %s", m[2], r.Stdout)
+	}
+	if n := strings.Count(o.Stdout, "\n"); n > 10 {
+		t.Errorf("%d lines with --limit 10", n)
+	}
+	if strings.Contains(o.Stdout, "--offset") {
+		t.Error("paging would send the messages again")
+	}
+}
+
+// A message of several MB, as a screenshot is, arrives whole and is saved whole.
+func TestBigMessage(t *testing.T) {
+	u, dir := server(t), t.TempDir()
+	o := testutil.Exec(t, app.Registry(), dir, "ws", u+"/big", "-o", "big.jsonl")
+	b, err := os.ReadFile(filepath.Join(dir, "big.jsonl"))
+	if err != nil || o.Code != core.ExitOK {
+		t.Fatalf("exit %d, %v\n%s", o.Code, err, o.Stderr)
+	}
+	var v struct{ Data string }
+	if err := json.Unmarshal(b, &v); err != nil || len(v.Data) != 3<<20 {
+		t.Errorf("saved %d bytes, %v", len(v.Data), err)
+	}
+	if len(o.Stdout) > core.MaxBytes {
+		t.Errorf("%d bytes shown", len(o.Stdout))
+	}
+	if m := regexp.MustCompile(`kx read '?([^ ']+)`).FindStringSubmatch(o.Stdout); m != nil {
+		_ = os.Remove(m[1])
+	}
+	// The other way: a large frame from the client.
+	big := strings.Repeat("y", 200_000)
+	if o := testutil.Exec(t, app.Registry(), dir, "ws", u+"/echo", "-s", big, "--jq", ".", "-o", "echo.txt"); !strings.Contains(o.Stdout, "sent 1, received") {
+		t.Errorf("large send: %s%s", o.Stdout, o.Stderr)
+	}
+}
+
+// Answers that cannot be saved are still shown.
+func TestNotSaved(t *testing.T) {
+	o := testutil.Exec(t, app.Registry(), t.TempDir(), "ws", server(t)+"/echo", "-s", "hello", "-o", "no/such/dir/x")
+	if o.Code != core.ExitNotFound || !strings.Contains(o.Stdout, "\nhello\n") || !strings.Contains(o.Stdout, "not saved") {
+		t.Errorf("exit %d: %s%s", o.Code, o.Stdout, o.Stderr)
+	}
+}
+
+// A server that never answers the handshake or the close does not hold kx.
+func TestSilentServer(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	start := time.Now()
+	o := testutil.Exec(t, app.Registry(), t.TempDir(), "ws", "ws://"+ln.Addr().String(), "-t", "200ms")
+	if o.Code != core.ExitTimeout {
+		t.Errorf("exit %d: %s", o.Code, o.Stderr)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("took %s", d)
+	}
+}

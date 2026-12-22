@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/echo -s x -u '.id =='
+[stderr]
+error: bad query: unexpected EOF
+next: check the jq syntax; quote the query in single quotes
+[exit 2]

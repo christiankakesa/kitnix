@@ -228,8 +228,8 @@ backslashes in JSON).
 
 ### Small or local models
 
-For example through Ollama. All 16 kx tools
-take about 20 KB of tool descriptions, 5,000 to 6,000 tokens, before the
+For example through Ollama. All 17 kx tools
+take about 24 KB of tool descriptions, 6,000 to 7,000 tokens, before the
 agent's own prompt. Four settings help:
 
 - Serve only the core tools (`read`, `search`, `tree`, `edit`, `run`, about

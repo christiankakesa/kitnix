@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/moved
+[stderr]
+error: ws://$HOST/moved: HTTP 302 Found instead of a WebSocket
+next: the server redirects to /echo; use that address with ws:// or wss://
+[exit 7]

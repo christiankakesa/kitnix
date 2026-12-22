@@ -56,7 +56,7 @@ kx eval -f script.go
   `kx.Str(d, "files", 0, "path")`, or `kx.Str(d, "files.0.path")` when no key has
   that exact name.
 - `kx help eval` lists the packages. There is no `os/exec`, `net` or `reflect`:
-  use `kx.Do("run", …)` and `kx.Do("http", …)`.
+  use `kx.Do("run", …)`, `kx.Do("http", …)` and `kx.Do("ws", …)`.
 
 The interpreter (yaegi v0.16.3) has its own limits:
 
