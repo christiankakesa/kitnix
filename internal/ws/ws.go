@@ -51,7 +51,7 @@ func Command() *core.Command {
 		Examples: []string{
 			`kx ws ws://127.0.0.1:9222/devtools/page/ID -s '{"id":1,"method":"Runtime.evaluate","params":{"expression":"document.title"}}' -u '.id == 1' --jq .result`,
 		},
-		Notes:    []string{"An error reply, as from DevTools, is an answer: exit 0. Look at its .error."},
+		Notes:    []string{"An error reply is an answer: exit 0, look at its .error. With --jq and -o, no result (or null) saves nothing: exit 1."},
 		NoPaging: true, // another page would send the messages again
 		Run:      run,
 	}

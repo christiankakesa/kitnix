@@ -89,8 +89,8 @@ kx ws ws://127.0.0.1:9222/devtools/page/ID -s '{"id":1,"method":"Page.captureScr
 - There is no `--offset`: another page would send the messages again. What is not
   shown is in a file, named with the `kx read` call for it. `-o FILE` saves the
   `--jq` results whole, or without `--jq` all text messages. Use it rather than
-  `> file`, which gets the shortened output. If the query finds nothing, the file
-  is not written and the exit code is 1.
+  `> file`, which gets the shortened output. If the query finds nothing, or
+  only `null`, the file is not written and the exit code is 1.
 - Exit code 6 means the time ran out before the expected answer, and 7 that the
   server closed first or refused. The messages received until then are shown.
 
