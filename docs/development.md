@@ -95,9 +95,11 @@ the pinned tools a rerun gives byte-identical files.
 
 ## CI and releases
 
-CI runs on GitHub (Linux, macOS, Windows) and locally in Docker (`ci/`).
-macOS and Windows tests are compiled but not run (no such containers); arm64
-tests run only on an arm64 host, or after enabling QEMU emulation in Docker.
+CI runs on GitHub and locally in Docker (`ci/`). On GitHub the tests run on
+Linux (amd64 and arm64), macOS on Intel, and Windows; for Apple silicon they are
+only built, as its runners are often short of capacity. In Docker, macOS and
+Windows tests are compiled but not run (no such containers); arm64 tests run
+only on an arm64 host, or after enabling QEMU emulation in Docker.
 On GitHub, CI also runs `install.sh` and `install.ps1` (PowerShell 7 and
 5.1) against the archives it just built.
 
