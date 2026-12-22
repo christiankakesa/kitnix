@@ -1,0 +1,3 @@
+$ kx ws ws://$HOST/end -n 0 -q
+hi
+[exit 0]

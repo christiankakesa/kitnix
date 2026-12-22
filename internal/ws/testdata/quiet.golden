@@ -1,0 +1,3 @@
+$ kx ws ws://$HOST/devtools/page/1 -s '{"id":1,"method":"Runtime.evaluate"}' -u '.id == 1' --jq .result.value -r -q
+Title
+[exit 0]

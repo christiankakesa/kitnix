@@ -102,6 +102,11 @@ func TestGolden(t *testing.T) {
 	cases := []testutil.Case{
 		{Name: "json", Args: []string{"http", "get", u + "/json"}},
 		{Name: "jq", Args: []string{"http", "get", u + "/json", "--jq", ".tags[]", "-r"}},
+		{Name: "quiet", Args: []string{"http", "get", u + "/json", "--jq", ".tags[0]", "-r", "-q"}},
+		{Name: "quiet_paged", Args: []string{"http", "get", u + "/text", "--limit", "3", "-q"}},
+		{Name: "quiet_redirect", Args: []string{"http", "get", u + "/redirect", "-q"}},
+		{Name: "quiet_not_found", Args: []string{"http", "get", u + "/missing", "-q"}},
+		{Name: "quiet_no_result", Args: []string{"http", "get", u + "/json", "--jq", "empty", "-q"}},
 		{Name: "jq_long", Args: []string{"http", "get", u + "/long", "--jq", ".[0]"}},
 		{Name: "jq_long_many", Args: []string{"http", "get", u + "/long", "--jq", ".[:8][]", "--limit", "2"}},
 		{Name: "jq_not_json", Args: []string{"http", "get", u + "/html", "--jq", "."}},

@@ -1,0 +1,4 @@
+$ kx http get $URL/missing -q
+404 Not Found, text/plain, 14 B in DUR
+no such thing
+[exit 7]

@@ -47,7 +47,12 @@ kx http 'https://go.dev/dl/?mode=json' --jq '.[0].version' -r
 kx http https://example.com/logo.png -o logo.png
 kx http head https://example.com                 # the headers only
 kx http get https://example.com -H 'Accept-Language: fr'
+V=$(kx http 'https://go.dev/dl/?mode=json' --jq '.[0].version' -r -q)
 ```
+
+`-q` leaves out the status line, and the final URL after a redirect, so a script gets
+the result alone. When the exit code is not 0, the status is there. `ws` has it too,
+where a `--jq` query that finds nothing, or only `null`, then exits 1.
 
 ## ws
 
@@ -65,8 +70,7 @@ where events arrive between a call and its answer. With a browser or WebView
 started with `--remote-debugging-port=9222`:
 
 ```console
-$ kx http http://127.0.0.1:9222/json --jq '.[] | .webSocketDebuggerUrl' -r
-200 OK, application/json; charset=UTF-8, 361 B in 1ms
+$ kx http http://127.0.0.1:9222/json --jq '.[] | .webSocketDebuggerUrl' -r -q
 ws://127.0.0.1:9222/devtools/page/C0A9173531E3
 $ kx ws ws://127.0.0.1:9222/devtools/page/C0A9173531E3 -s '{"id":1,"method":"Runtime.evaluate","params":{"expression":"document.title"}}' --until '.id == 1' --jq .result.result.value -r
 sent 1, received 1 message, 65 B in 2ms

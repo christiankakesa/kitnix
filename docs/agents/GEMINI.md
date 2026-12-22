@@ -52,7 +52,7 @@ than ad hoc scripts.
 | Video / audio files | `kx video probe f.mp4`, `kx video sheet f.mp4 -o sheet.jpg` (then look at it; `--from 1:30 --to 1:35 --every 250ms` for a part), `kx video frames f.mp4 --every 5s -o dir/`, `kx video sample f.mp4 --every 250ms --rect x,y,w,h=#RRGGBB -o s.csv` (% of that colour in a region over time: bars, flashes; one pass, no frame limit), `kx video cut f.mp4 --from 1:00 --to 2:00 -o part.mp4`, `kx video convert f.mov --max 720 -o f.mp4` (or `.gif`, `.mp3`, `.wav`), `kx video audio-extract f.mp4` (audio track copied as-is, e.g. `f.m4a`) |
 | Audio files | `kx audio info f.mp3`, `kx audio silence f.wav --min 1`, `kx audio wave f.opus` (levels as text; `-o w.png` for an image), `kx audio spectro f.flac -o s.png`, `kx audio transcribe f.m4a --model ggml-base.bin` |
 | SVG to an image | `kx svg render f.svg --width 1200` (writes `f.png`; `-o f.webp`, `--background white`), then look at the PNG |
-| Fetch a URL | `kx http get URL` (HTML as text, JSON indented), `--jq '.field'`, `-o file` for binaries |
+| Fetch a URL | `kx http get URL` (HTML as text, JSON indented), `--jq '.field'`, `-o file` for binaries, `-q` for no status line (to put a `--jq … -r` result in a variable; `kx ws` too) |
 | WebSocket, DevTools protocol | `kx ws URL -s '{"id":1,"method":"…"}' --until '.id == 1' --jq .result` (`-n 0 -t 5s` to listen; screenshot: `--jq .result.data --base64 -o shot.png`; page URLs: `kx http http://127.0.0.1:PORT/json`) |
 | Several edits in one file | `kx edit path --edits '[{"old":"a","new":"b"}]'`, or `kx edit path --stdin` with `@@@ old` / `@@@ new` text (below) |
 | Edits in several files, all or nothing | `kx edit --stdin` with `@@@` text (below); no escaping |

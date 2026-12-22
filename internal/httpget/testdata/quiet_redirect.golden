@@ -1,0 +1,10 @@
+$ kx http get $URL/redirect -q
+{
+ "name": "kx",
+ "tags": [
+  "a",
+  "b"
+ ],
+ "n": 3
+}
+[exit 0]
