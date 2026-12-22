@@ -53,7 +53,7 @@ than ad hoc scripts.
 | Audio files | `kx audio info f.mp3`, `kx audio silence f.wav --min 1`, `kx audio wave f.opus` (levels as text; `-o w.png` for an image), `kx audio spectro f.flac -o s.png`, `kx audio transcribe f.m4a --model ggml-base.bin` |
 | SVG to an image | `kx svg render f.svg --width 1200` (writes `f.png`; `-o f.webp`, `--background white`), then look at the PNG |
 | Fetch a URL | `kx http get URL` (HTML as text, JSON indented), `--jq '.field'`, `-o file` for binaries |
-| WebSocket, DevTools protocol | `kx ws URL -s '{"id":1,"method":"…"}' --until '.id == 1' --jq .result` (`-n 0 -t 5s` to listen; page URLs: `kx http http://127.0.0.1:PORT/json`) |
+| WebSocket, DevTools protocol | `kx ws URL -s '{"id":1,"method":"…"}' --until '.id == 1' --jq .result` (`-n 0 -t 5s` to listen; screenshot: `--jq .result.data --base64 -o shot.png`; page URLs: `kx http http://127.0.0.1:PORT/json`) |
 | Several edits in one file | `kx edit path --edits '[{"old":"a","new":"b"}]'`, or `kx edit path --stdin` with `@@@ old` / `@@@ new` text (below) |
 | Edits in several files, all or nothing | `kx edit --stdin` with `@@@` text (below); no escaping |
 | Run a program | `kx run --timeout 5m -- make test` (one command, its words not quoted together; head + tail of output kept) |

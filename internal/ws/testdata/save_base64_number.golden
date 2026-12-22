@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/echo -s '{"d":1234}' --jq .d --base64 -o e.bin
+sent 1, received 1 message, 10 B in D
+1234
+nothing saved to e.bin: the --jq result is not a string
+[exit 4]

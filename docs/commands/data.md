@@ -73,13 +73,24 @@ sent 1, received 1 message, 65 B in 2ms
 Hello kx
 ```
 
+A screenshot, straight to an image file:
+
+```sh
+kx ws ws://127.0.0.1:9222/devtools/page/ID -s '{"id":1,"method":"Page.captureScreenshot"}' --until '.id == 1' --jq .result.data --base64 -o shot.png
+```
+
+- Without `--until`, each message counts as an answer, events included. When events
+  are on, name the answer with `--until`.
+- An error reply is an answer too, with exit code 0: look at its `.error`.
 - Each call is a new connection. Send what belongs together, such as
   `Page.enable` and `Page.reload`, in one call with several `-s`.
 - No `Origin` header is sent, as DevTools refuses unknown ones. For a server that
   wants one: `-H 'Origin: https://example.com'`.
 - There is no `--offset`: another page would send the messages again. What is not
-  shown is in a file, named with the `kx read` call for it. `-o FILE` keeps all
-  text messages.
+  shown is in a file, named with the `kx read` call for it. `-o FILE` saves the
+  `--jq` results whole, or without `--jq` all text messages. Use it rather than
+  `> file`, which gets the shortened output. If the query finds nothing, the file
+  is not written and the exit code is 1.
 - Exit code 6 means the time ran out before the expected answer, and 7 that the
   server closed first or refused. The messages received until then are shown.
 

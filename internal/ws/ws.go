@@ -7,6 +7,7 @@ package ws
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,19 +38,20 @@ func Command() *core.Command {
 		Args:    []core.Arg{{Name: "url", Usage: "ws or wss URL", Required: true}},
 		Flags: []core.Flag{
 			{Name: "send", Short: "s", Kind: core.Strings, Verbatim: true, Usage: "text message to send; repeatable, sent in order"},
-			{Name: "until", Short: "u", Kind: core.String, Usage: "stop at the first message this jq condition is true for"},
-			{Name: "count", Short: "n", Kind: core.Int, Usage: "stop after N messages (default one per --send; 0 = listen until --timeout)"},
+			{Name: "until", Short: "u", Kind: core.String, Usage: "stop at the first message this jq condition is true for; use it when events are on"},
+			{Name: "count", Short: "n", Kind: core.Int, Usage: "stop after N messages (default one per --send, events count; 0 = listen until --timeout)"},
 			{Name: "jq", Kind: core.String, Usage: "jq query on each message; with --until, on the matching one only"},
 			{Name: "raw", Short: "r", Kind: core.Bool, Usage: "with --jq: strings without quotes"},
 			{Name: "header", Short: "H", Kind: core.Strings, Usage: "'Name: value' handshake header; repeatable"},
-			{Name: "out", Short: "o", Kind: core.String, Usage: "also save every text message to this file, one per line"},
+			{Name: "out", Short: "o", Kind: core.String, Usage: "save the --jq results, whole, to this file; without --jq, all text messages"},
+			{Name: "base64", Kind: core.Bool, Usage: "with --jq and -o: decode the result, one base64 string, to bytes"},
 			{Name: "max-size", Kind: core.String, Default: "10MB", Usage: "most bytes received in all"},
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "30s", Usage: "time limit for everything"},
 		},
 		Examples: []string{
 			`kx ws ws://127.0.0.1:9222/devtools/page/ID -s '{"id":1,"method":"Runtime.evaluate","params":{"expression":"document.title"}}' -u '.id == 1' --jq .result`,
-			"kx ws wss://example.com/feed -n 0 -t 5s",
 		},
+		Notes:    []string{"An error reply, as from DevTools, is an answer: exit 0. Look at its .error."},
 		NoPaging: true, // another page would send the messages again
 		Run:      run,
 	}
@@ -97,6 +99,9 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	}
 	if !in.IsSet("count") && o.untilSrc == "" {
 		o.count = max(1, len(o.send))
+	}
+	if in.Bool("base64") && (in.String("jq") == "" || in.String("out") == "") {
+		return nil, core.UsageErr("add --jq '.result.data' -o FILE", "--base64 needs --jq and --out")
 	}
 	maxSize, err := httpget.ParseSize(in.String("max-size"))
 	if err != nil {
@@ -299,7 +304,8 @@ func present(in *core.Input, o options, s *session) (*core.Result, error) {
 		data["matched"] = s.matched
 	}
 
-	if out := in.String("out"); out != "" {
+	path, q := in.String("out"), in.String("jq")
+	if path != "" && q == "" {
 		var buf bytes.Buffer
 		for _, m := range s.msgs {
 			if !m.binary {
@@ -307,20 +313,11 @@ func present(in *core.Input, o options, s *session) (*core.Result, error) {
 				buf.WriteByte('\n')
 			}
 		}
-		// The answers are shown even if they cannot be saved: asking again
-		// would send the messages again.
-		if err := fsx.WriteFileAtomic(in.Path(out), buf.Bytes(), 0o644); err != nil {
-			e := core.PathErr(out, err)
-			res.Footer = append(res.Footer, "not saved: "+e.Msg)
-			res.Exit = max(res.Exit, e.Code)
-		} else {
-			res.Footer = append(res.Footer, "messages saved to "+out)
-			data["saved"] = out
-		}
+		save(in, res, "messages", buf.Bytes())
 	}
 
 	var body []string
-	if q := in.String("jq"); q != "" {
+	if q != "" {
 		msgs := s.msgs
 		if o.until != nil {
 			msgs = nil
@@ -328,7 +325,7 @@ func present(in *core.Input, o options, s *session) (*core.Result, error) {
 				msgs = s.msgs[s.matched : s.matched+1]
 			}
 		}
-		out, footer, err := runJQ(q, in.Bool("raw"), msgs)
+		out, footer, err := runJQ(q, in.Bool("raw") && !in.Bool("base64"), msgs)
 		if err != nil {
 			return nil, err
 		}
@@ -343,9 +340,14 @@ func present(in *core.Input, o options, s *session) (*core.Result, error) {
 		// An error reply has no .result, for example. What the query missed
 		// must stay readable: asking again would send the messages again.
 		texts, lines := textsOf(msgs)
+		found := slices.ContainsFunc(body, func(l string) bool { return l != "null" })
+		if path != "" && saveResults(in, res, out, found) {
+			body = nil
+			delete(data, "results")
+		}
 		switch {
 		case len(msgs) == 0:
-		case !slices.ContainsFunc(body, func(l string) bool { return l != "null" }):
+		case !found:
 			body = lines
 			delete(data, "results")
 			data["messages"] = jsonItems(texts)
@@ -366,6 +368,62 @@ func present(in *core.Input, o options, s *session) (*core.Result, error) {
 	}
 	fit(in, res, head, body)
 	return res, nil
+}
+
+// save writes b to --out and says so. The answers are shown even if they
+// cannot be saved: asking again would send the messages again.
+func save(in *core.Input, res *core.Result, what string, b []byte) bool {
+	out := in.String("out")
+	if err := fsx.WriteFileAtomic(in.Path(out), b, 0o644); err != nil {
+		e := core.PathErr(out, err)
+		res.Footer = append(res.Footer, "not saved: "+e.Msg)
+		res.Exit = max(res.Exit, e.Code)
+		return false
+	}
+	res.Footer = append(res.Footer, fmt.Sprintf("%s saved to %s, %s", what, out, fsx.HumanSize(int64(len(b)))))
+	res.Data.(map[string]any)["saved"] = out
+	return true
+}
+
+// saveResults writes the --jq results to --out. When there is nothing right
+// to write, the file is left alone and the exit code is not 0.
+func saveResults(in *core.Input, res *core.Result, out *query.Output, found bool) bool {
+	switch {
+	case !found:
+		res.Footer = append(res.Footer, "nothing saved to "+in.String("out"))
+		res.Exit = max(res.Exit, core.ExitNoMatch)
+		return false
+	case out.Err != nil:
+		res.Footer = append(res.Footer, "nothing saved to "+in.String("out"))
+		return false
+	case !in.Bool("base64"):
+		return save(in, res, "results", []byte(strings.Join(out.Lines, "\n")+"\n"))
+	}
+	b, err := decodeBase64(out)
+	if err != nil {
+		res.Footer = append(res.Footer, "nothing saved to "+in.String("out")+": "+err.Error())
+		res.Exit = max(res.Exit, core.ExitPrecondition)
+		return false
+	}
+	return save(in, res, "decoded result", b)
+}
+
+// decodeBase64 decodes the only result, a string in either base64 alphabet,
+// padded or not.
+func decodeBase64(out *query.Output) ([]byte, error) {
+	if out.Count != 1 {
+		return nil, fmt.Errorf("--base64 takes one result, --jq gave %d", out.Count)
+	}
+	var s string
+	if json.Unmarshal([]byte(strings.Join(out.Lines, "\n")), &s) != nil {
+		return nil, errors.New("the --jq result is not a string")
+	}
+	s = strings.NewReplacer("\n", "", "\r", "", "-", "+", "_", "/").Replace(s)
+	b, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(s, "="))
+	if err != nil {
+		return nil, errors.New("the --jq result is not base64")
+	}
+	return b, nil
 }
 
 // textsOf returns the messages as text, and the lines they make.
@@ -512,7 +570,7 @@ func fit(in *core.Input, res *core.Result, head string, body []string) {
 		res.Lines = append(res.Lines[:first+1], append([]string{omitted}, res.Lines[first+1:]...)...)
 	}
 	if cutFrom > 0 {
-		res.Footer = append(res.Footer, fmt.Sprintf("long lines are cut at %d characters. next: kx read %s --lines %d:%d --width %d",
+		res.Footer = append(res.Footer, fmt.Sprintf("long lines are cut at %d characters (-o FILE saves them whole). next: kx read %s --lines %d:%d --width %d",
 			res.Width, core.Quote(log), cutFrom, cutTo, min(longest, bodyBytes)))
 	}
 }
