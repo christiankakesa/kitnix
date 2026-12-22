@@ -31,15 +31,12 @@ type target struct {
 func (t *target) changed() bool { return t.create || t.after != string(t.before) }
 
 func runPatch(in *core.Input, raw string) (*core.Result, error) {
-	if len(in.Args) > 0 {
-		return nil, core.UsageErr("leave out "+core.Quote(in.Arg(0))+": the @@@ file lines name the files", "a file argument and @@@ text cannot be combined")
-	}
 	for _, f := range []string{"old", "new", "old-file", "new-file", "all", "create"} {
 		if in.IsSet(f) {
 			return nil, core.UsageErr("write it in the text: @@@ old, @@@ old all, @@@ new or @@@ create", "--%s and @@@ text cannot be combined", f)
 		}
 	}
-	sections, err := parsePatch(raw)
+	sections, err := parsePatch(raw, in.Arg(0))
 	if err != nil {
 		return nil, err
 	}

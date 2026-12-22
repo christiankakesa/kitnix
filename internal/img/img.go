@@ -95,7 +95,7 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 			if !e.Dir && imageExts[strings.ToLower(path.Ext(e.Rel))] {
 				disp := e.Rel
 				if p != "." {
-					disp = path.Join(filepath.ToSlash(p), e.Rel)
+					disp = fsx.Display(p, e.Rel)
 				}
 				items = append(items, item{e.Path, disp, e.Rel})
 			}

@@ -96,6 +96,8 @@ func TestGolden(t *testing.T) {
 		{Name: "frames_exists", Args: []string{"video", "frames", "clip.mp4", "--count", "4", "--max", "160", "-o", "shots"}},
 		{Name: "frames_at", Args: []string{"video", "frames", "clip.mp4", "--at", "0:01,2.5", "-o", "at"}},
 		{Name: "frames_past_end", Args: []string{"video", "frames", "clip.mp4", "--at", "9", "-o", "at"}},
+		{Name: "frames_after_last", Args: []string{"video", "frames", "clip.mp4", "--at", "3.99", "-o", "at"}},
+		{Name: "frames_last", Args: []string{"video", "frames", "clip.mp4", "--at", "0:03.960", "-o", "last"}}, // the time the error above gives
 		{Name: "frames_too_many", Args: []string{"video", "frames", "clip.mp4", "--every", "10ms", "-o", "many"}},
 		{Name: "frames_two_modes", Args: []string{"video", "frames", "clip.mp4", "--every", "1s", "--count", "3", "-o", "x"}},
 		{Name: "frames_audio_only", Args: []string{"video", "frames", "tone.wav", "-o", "x"}},

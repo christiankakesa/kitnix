@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -139,7 +138,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 			}
 			disp := e.Rel
 			if p != "." && p != "./" {
-				disp = path.Join(filepath.ToSlash(p), e.Rel)
+				disp = fsx.Display(p, e.Rel)
 			}
 			jobs = append(jobs, job{display: disp, osPath: e.Path, idx: len(jobs)})
 			return nil

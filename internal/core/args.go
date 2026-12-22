@@ -5,6 +5,7 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -82,6 +83,7 @@ func ParseArgs(cmd *Command, argv []string) (*Input, error) {
 func ParseParams(cmd *Command, params map[string]any) (*Input, error) {
 	in := newInput(cmd)
 	in.Mode = ModeMCP
+	params = fileAlias(cmd, params)
 	var pos []string
 	keys := make([]string, 0, len(params))
 	for k := range params {
@@ -131,6 +133,23 @@ func ParseParams(cmd *Command, params map[string]any) (*Input, error) {
 		return nil, err
 	}
 	return in, in.finish()
+}
+
+// fileAlias accepts "path" for "file" and the reverse: some commands use one
+// name, some the other, and a caller that just used one guesses wrong.
+func fileAlias(cmd *Command, params map[string]any) map[string]any {
+	known := func(k string) bool { return isArgName(cmd, k) || cmd.Flag(k) != nil }
+	for given, own := range map[string]string{"path": "file", "file": "path"} {
+		v, ok := params[given]
+		if _, both := params[own]; !ok || both || known(given) || !known(own) {
+			continue
+		}
+		params = maps.Clone(params)
+		delete(params, given)
+		params[own] = v
+		return params
+	}
+	return params
 }
 
 func isArgName(cmd *Command, k string) bool {

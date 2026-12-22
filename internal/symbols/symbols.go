@@ -234,7 +234,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 			}
 			disp := e.Rel
 			if p != "." && p != "./" {
-				disp = path.Join(filepath.ToSlash(p), e.Rel)
+				disp = fsx.Display(p, e.Rel)
 			}
 			jobs = append(jobs, job{osPath: e.Path, display: disp})
 			return nil

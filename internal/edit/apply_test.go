@@ -27,7 +27,7 @@ func three(t *testing.T) (string, []*target) {
 		}
 		text += "@@@ file " + n + "\n@@@ old\nold\n@@@ new\nnew\n"
 	}
-	sections, err := parsePatch(text)
+	sections, err := parsePatch(text, "")
 	if err != nil {
 		t.Fatal(err)
 	}

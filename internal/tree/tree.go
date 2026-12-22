@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -232,7 +231,7 @@ func listFiles(in *core.Input, p, osPath string) (*core.Result, error) {
 		if e.Dir || in.IsSet("depth") && strings.Count(e.Rel, "/") >= in.Int("depth") || !globs.Match(e.Rel) {
 			return nil
 		}
-		f := Entry{Path: path.Join(filepath.ToSlash(p), e.Rel)}
+		f := Entry{Path: fsx.Display(p, e.Rel)}
 		f.text = f.Path + "@"
 		if e.D.Type()&os.ModeSymlink == 0 {
 			if info, err := e.D.Info(); err == nil {
@@ -305,7 +304,7 @@ func run(_ context.Context, in *core.Input) (*core.Result, error) {
 			if all[i].Dir {
 				suffix = "/"
 			}
-			all[i].Path = path.Join(filepath.ToSlash(p), all[i].Path) + suffix
+			all[i].Path = fsx.Display(p, all[i].Path) + suffix
 		}
 		all[0].Path = filepath.ToSlash(p)
 		all[0].text = filepath.ToSlash(p) + " " + dirSummary(root)

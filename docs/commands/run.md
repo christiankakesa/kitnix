@@ -33,6 +33,9 @@ log file named there; `--save FILE` puts it where you want.
 - `--times N` runs one after the other, up to 1000 times. `--timeout` is for each
   run, and the first timeout stops the series. The output shown is that of the
   first failed run, else of the last. Times include starting the program.
+- On Windows, `bash` is often the launcher of WSL, which replaces `$variables`
+  before the script runs. kx says so when that can matter: use the full path of
+  Git Bash, or `wsl.exe -e bash -c "..."`.
 - On Windows, a timeout stops the program itself, not the programs it started.
 
 ## eval

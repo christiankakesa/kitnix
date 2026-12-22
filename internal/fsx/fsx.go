@@ -13,10 +13,24 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
+
+// Display is the path shown for the entry rel (with slashes) found under the
+// folder root, as the caller gave it. It keeps the two leading slashes of a
+// Windows network path, //server/share, which path.Join makes one.
+func Display(root, rel string) string {
+	root = filepath.ToSlash(root)
+	p := path.Join(root, rel)
+	if strings.HasPrefix(root, "//") && !strings.HasPrefix(root, "///") {
+		p = "/" + p
+	}
+	return p
+}
 
 // WriteFileAtomic replaces path with data so that readers see either the old
 // or the new content, never a mix: write a temp file in the same directory,

@@ -267,6 +267,23 @@ func TestCallsAndErrors(t *testing.T) {
 	if !r.IsError || !strings.Contains(text(r), "found 2 times") {
 		t.Errorf("not-unique edit: %v %q", r.IsError, text(r))
 	}
+	// "path" and "file" name the same thing; each tool has one of them.
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"read", map[string]any{"path": "big.txt"}},
+		{"symbols", map[string]any{"file": "main.go"}},
+		{"search", map[string]any{"pattern": "main", "file": []any{"main.go"}}},
+	} {
+		if r := call(c.tool, c.args); r.IsError {
+			t.Errorf("%s %v: %q", c.tool, c.args, text(r))
+		}
+	}
+	r = call("read", map[string]any{"file": "big.txt", "path": "main.go"})
+	if !r.IsError || !strings.Contains(text(r), `unknown parameter "path"`) {
+		t.Errorf("both names at once: %v %q", r.IsError, text(r))
+	}
 	r = call("search", map[string]any{"pattern": "x", "nonsense": true})
 	if !r.IsError {
 		t.Errorf("unknown parameter should be rejected: %q", text(r))

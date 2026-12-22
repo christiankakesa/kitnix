@@ -72,7 +72,8 @@ type Outcome struct {
 	Omitted  int           `json:"omitted"`
 	Log      string        `json:"log,omitempty"` // full output file, when kept
 
-	cut cutLines
+	cut     cutLines
+	wslBash bool // the program was the bash.exe that starts WSL
 }
 
 // cutLines describes the shown lines that are too long to be shown whole.
@@ -104,7 +105,8 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 			name, args = "sh", []string{"-c", script}
 		}
 	}
-	if _, err := exec.LookPath(name); err != nil && quotedCommand(name) {
+	found, err := exec.LookPath(name)
+	if err != nil && quotedCommand(name) {
 		return nil, core.Errf(core.ExitNotFound,
 			"do not quote the command as one word; pass each word separately, one command per call: kx run -- "+name,
 			"no program is named %q", name)
@@ -173,6 +175,7 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 	logFile.Close()
 
 	out := &Outcome{Duration: time.Since(start), Lines: col.n, Head: nonNil(col.headLines), Tail: nonNil(col.tailLines())}
+	out.wslBash = runtime.GOOS == "windows" && isWSLBash(found)
 	out.Millis = out.Duration.Milliseconds()
 	out.Omitted = out.Lines - len(out.Head) - len(out.Tail)
 	if o.Width > 0 {
@@ -205,58 +208,114 @@ type collector struct {
 	ring       []string
 	pos        int
 	n          int
+	kept       int // bytes in headLines and ring
 	log        *bufio.Writer
+	maxLine    int // a longer line goes to the log in parts; 0 = maxLineBytes
 }
 
+const (
+	maxLineBytes = 16 << 20 // the most of one line held at once
+	maxKeptBytes = 64 << 20 // the most memory for the lines to show
+	longPrefix   = 64 << 10 // what is kept of a line over one of these limits
+)
+
+// consume reads r to its end. The log gets every line whole, whatever its length.
 func (c *collector) consume(r io.Reader) {
+	limit := c.maxLine
+	if limit == 0 {
+		limit = maxLineBytes
+	}
 	br := bufio.NewReaderSize(r, 64*1024)
+	var (
+		buf    []byte // the start of a line longer than the reader's buffer
+		prefix string // the start of a line that is partly in the log
+		parts  bool
+	)
 	for {
 		line, err := br.ReadSlice('\n')
+		if len(buf) > 0 || errors.Is(err, bufio.ErrBufferFull) {
+			buf = append(buf, line...)
+			line = buf
+		}
 		if errors.Is(err, bufio.ErrBufferFull) {
-			// Very long line: keep its first 64 KiB, drop the rest.
-			c.add(line)
-			for errors.Is(err, bufio.ErrBufferFull) {
-				_, err = br.ReadSlice('\n')
-			}
-			if err != nil {
-				return
+			if len(buf) >= limit {
+				n := partEnd(buf)
+				text := clean(buf[:n])
+				c.log.WriteString(text)
+				if !parts {
+					// A copy: a slice would keep the whole part in memory.
+					parts, prefix = true, strings.Clone(text[:min(len(text), longPrefix)])
+				}
+				buf = append(buf[:0], buf[n:]...)
 			}
 			continue
 		}
-		if len(line) > 0 {
-			c.add(line)
+		switch {
+		case parts:
+			c.log.WriteString(clean(bytes.TrimRight(line, "\r\n")))
+			c.log.WriteByte('\n')
+			c.keep(prefix)
+		case len(line) > 0:
+			text := clean(bytes.TrimRight(line, "\r\n"))
+			c.log.WriteString(text)
+			c.log.WriteByte('\n')
+			c.keep(text)
 		}
 		if err != nil {
 			return
 		}
+		buf, prefix, parts = buf[:0], "", false
 	}
+}
+
+// partEnd is where to cut an unfinished line: before a \r or an escape
+// sequence at its end, which only make sense with what follows.
+func partEnd(b []byte) int {
+	tail := max(0, len(b)-256)
+	if i := bytes.LastIndexByte(b[tail:], 0x1b); tail+i > 0 && i >= 0 {
+		return tail + i
+	}
+	if len(b) > 1 && b[len(b)-1] == '\r' {
+		return len(b) - 1
+	}
+	return len(b)
 }
 
 var ansi = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[@-Z\\-_]`)
 
-func (c *collector) add(raw []byte) {
-	raw = bytes.TrimRight(raw, "\r\n")
-	// Progress bars redraw with \r: keep only the final state of the line.
+// clean drops colours and, as progress bars redraw with \r, all but the final
+// state of the line.
+func clean(raw []byte) string {
 	if i := bytes.LastIndexByte(raw, '\r'); i >= 0 {
 		raw = raw[i+1:]
 	}
-	line := ansi.ReplaceAllString(string(raw), "")
+	return ansi.ReplaceAllString(string(raw), "")
+}
+
+// keep counts a line and holds it if it may be shown.
+func (c *collector) keep(line string) {
 	c.n++
-	c.log.WriteString(line)
-	c.log.WriteByte('\n')
-	if len(c.headLines) < c.head {
+	inHead := len(c.headLines) < c.head
+	if !inHead && c.tail == 0 {
+		return
+	}
+	full := len(c.ring) == c.tail
+	if !inHead && full {
+		c.kept -= len(c.ring[c.pos])
+	}
+	if len(line) > longPrefix && c.kept+len(line) > maxKeptBytes {
+		line = strings.Clone(line[:longPrefix])
+	}
+	c.kept += len(line)
+	switch {
+	case inHead:
 		c.headLines = append(c.headLines, line)
-		return
-	}
-	if c.tail == 0 {
-		return
-	}
-	if len(c.ring) < c.tail {
+	case !full:
 		c.ring = append(c.ring, line)
-		return
+	default:
+		c.ring[c.pos] = line
+		c.pos = (c.pos + 1) % c.tail
 	}
-	c.ring[c.pos] = line
-	c.pos = (c.pos + 1) % c.tail
 }
 
 func (c *collector) tailLines() []string {
@@ -377,6 +436,9 @@ func show(in *core.Input, o Options, okCode func(int) bool, out *Outcome) *core.
 		res.Footer = append(res.Footer, fmt.Sprintf("%s cut at %d characters. next: kx read %s --lines %d:%d --width %d",
 			lines, o.Width, core.Quote(out.Log), c.first, c.last, min(c.longest, maxWidthHint)))
 	}
+	if out.wslBash && !o.Shell && strings.Contains(strings.Join(o.Args[1:], " "), "$") {
+		res.Footer = append(res.Footer, "note: "+wslBashNote)
+	}
 	if out.TimedOut {
 		res.Footer = append(res.Footer, "next: raise --timeout, or run a narrower command")
 	}
@@ -426,6 +488,17 @@ func parseCodes(s string) (func(int) bool, error) {
 var shSyntax = regexp.MustCompile(`;(\s|$)|\$\(|(^|[\s=])'`)
 
 const cmdSyntaxHint = "on Windows --shell runs cmd.exe, not sh: use & or && instead of ; and double quotes instead of single ones; $(...) does not work"
+
+const wslBashNote = "this bash is the Windows launcher of WSL, which replaces $variables before the script runs, often with nothing. " +
+	`next: use Git Bash by its full path (C:/Program Files/Git/bin/bash.exe), or wsl.exe -e bash -c "..."`
+
+// isWSLBash reports whether a Windows path is the bash.exe that starts WSL,
+// not a shell such as Git Bash.
+func isWSLBash(p string) bool {
+	p = strings.ToLower(strings.ReplaceAll(p, `\`, "/"))
+	return strings.HasSuffix(p, "/microsoft/windowsapps/bash.exe") || strings.HasSuffix(p, "/windows/system32/bash.exe") ||
+		strings.HasSuffix(p, "/windows/sysnative/bash.exe")
+}
 
 // windowsHint is for commands written for a Unix shell.
 const windowsHint = "on Windows --shell runs cmd.exe, without Unix tools (where instead of which); for files use kx search, kx tree and kx read"

@@ -1,0 +1,5 @@
+$ kx video frames clip.mp4 --at 3.99 -o at
+[stderr]
+error: no frame at 0:03.990
+next: the last frame is at about 0:03.960; use that time or an earlier one
+[exit 7]

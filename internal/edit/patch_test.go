@@ -162,7 +162,10 @@ func TestPatchRefused(t *testing.T) {
 		{"empty old", "@@@ file f\n@@@ old\n@@@ new\nb\n", nil, 2, "is empty"},
 		{"old after create", "@@@ create n\n@@@ old\n", nil, 2, "must follow"},
 		{"no path", "@@@ file\n", nil, 2, "needs a path"},
-		{"file argument", ok, []string{"f"}, 2, "cannot be combined"},
+		{"file argument and file line", ok, []string{"f"}, 2, "cannot be combined"},
+		{"file argument and create line", "@@@ old\na\n@@@ new\nb\n@@@ create n\nx\n", []string{"f"}, 2, "line 5"},
+		{"file argument, missing file", "@@@ old\na\n@@@ new\nb\n", []string{"no"}, 3, "no: no such file"},
+		{"old without a file", "@@@ old\na\n@@@ new\nb\n", nil, 2, "must follow @@@ file"},
 		{"all flag", ok, []string{"--all"}, 2, "@@@ old all"},
 		{"edits and stdin", ok, []string{"--edits", ok}, 2, "cannot be combined"},
 		{"json without a file", `[{"old":"a","new":"b"}]`, nil, 2, "missing argument <file>"},
@@ -187,6 +190,16 @@ func TestPatchInEdits(t *testing.T) {
 	dir := t.TempDir()
 	o := testutil.Exec(t, app.Registry(), dir, "edit", "--edits", "@@@ create a/b.txt\nhi\n")
 	if o.Code != 0 || snapshot(t, dir) != "[.]\n[a]\n[a/b.txt]\nhi\n" {
+		t.Errorf("exit %d %s\n%s", o.Code, o.Stderr, snapshot(t, dir))
+	}
+}
+
+// A file argument stands for the @@@ file line.
+func TestPatchFileArgument(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"f": "a\nb\nc\n"})
+	o := patch(dir, "@@@ old\na\n@@@ new\nA\n@@@ old\nc\n@@@ new\nC\n", "f")
+	if o.Code != 0 || snapshot(t, dir) != "[.]\n[f]\nA\nb\nC\n" {
 		t.Errorf("exit %d %s\n%s", o.Code, o.Stderr, snapshot(t, dir))
 	}
 }

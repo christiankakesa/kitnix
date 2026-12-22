@@ -80,6 +80,8 @@ EOF
 - A file can have several `@@@ old` / `@@@ new` pairs. `@@@ old all` replaces
   every match; nothing under `@@@ new` deletes the lines.
 - If the text itself has such marker lines, start every marker with `@@@@`.
+- For one file, `kx edit src/player.rs --stdin` takes the same text without the
+  `@@@ file` line.
 - Over MCP, pass the same text in `edits`.
 - A crash or power cut in the middle of the final swap can leave some files
   changed. Each file is then entirely old or entirely new.

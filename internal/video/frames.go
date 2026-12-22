@@ -115,6 +115,21 @@ type grabber struct {
 	ffmpeg, path string
 	scale        string // ffmpeg scale filter
 	timeout      time.Duration
+	last         float64 // about when the last frame starts; 0 = unknown
+}
+
+// lastFrame is about when the last frame of the video starts, rounded down to
+// a millisecond so that seeking there finds it; 0 if the file does not tell.
+func lastFrame(info *Info) float64 {
+	v := info.Video()
+	if v == nil || v.FPS <= 0 {
+		return 0
+	}
+	length := v.Duration
+	if length <= 0 {
+		length = info.Duration
+	}
+	return max(0, math.Floor((length-1/v.FPS)*1000)/1000)
 }
 
 func (g grabber) grab(ctx context.Context, t float64) (image.Image, error) {
@@ -127,7 +142,11 @@ func (g grabber) grab(ctx context.Context, t float64) (image.Image, error) {
 		return nil, err
 	}
 	if len(out) == 0 {
-		return nil, core.Errf(core.ExitFailed, "", "no frame at %s", clock(t))
+		next := ""
+		if g.last > 0 && g.last < t {
+			next = fmt.Sprintf("the last frame is at about %s; use that time or an earlier one", clock(g.last))
+		}
+		return nil, core.Errf(core.ExitFailed, next, "no frame at %s", clock(t))
 	}
 	return png.Decode(bytes.NewReader(out))
 }
@@ -216,7 +235,7 @@ func frames(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, core.PathErr(out, err)
 	}
-	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: fitScale(maxDim), timeout: in.Duration("timeout")}
+	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: fitScale(maxDim), timeout: in.Duration("timeout"), last: lastFrame(info)}
 	sizes := make([]int, len(ts))
 	var dims image.Point
 	var mu sync.Mutex
@@ -307,7 +326,7 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 	}
 	sheetImg := image.NewRGBA(canvas)
 	draw.Draw(sheetImg, canvas, image.NewUniform(color.RGBA{32, 32, 32, 255}), image.Point{}, draw.Src)
-	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: fmt.Sprintf("scale=%d:%d", tileW, tileH), timeout: in.Duration("timeout")}
+	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: fmt.Sprintf("scale=%d:%d", tileW, tileH), timeout: in.Duration("timeout"), last: lastFrame(info)}
 	// Tiles do not overlap, so workers draw into the canvas concurrently.
 	err = g.grabEach(ctx, ts, func(i int, p image.Image) error {
 		x, y := gap+(i%cols)*(tileW+gap), gap+(i/cols)*(tileH+gap)

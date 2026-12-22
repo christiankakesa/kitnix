@@ -1,0 +1,4 @@
+$ kx video frames clip.mp4 --at 0:03.960 -o last
+last/f0001-00003.960s.jpg  0:03.960
+1 frames (at given times), 320x240 JPEG, SIZE in all, from clip.mp4 (0:04.000)
+[exit 0]

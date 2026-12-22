@@ -51,7 +51,7 @@ than ad hoc scripts.
 | Audio files | `kx audio info f.mp3`, `kx audio silence f.wav --min 1`, `kx audio wave f.opus` (levels as text; `-o w.png` for an image), `kx audio spectro f.flac -o s.png`, `kx audio transcribe f.m4a --model ggml-base.bin` |
 | SVG to an image | `kx svg render f.svg --width 1200` (writes `f.png`; `-o f.webp`, `--background white`), then look at the PNG |
 | Fetch a URL | `kx http get URL` (HTML as text, JSON indented), `--jq '.field'`, `-o file` for binaries |
-| Several edits in one file | `kx edit path --edits '[{"old":"a","new":"b"}]'` or `--stdin` |
+| Several edits in one file | `kx edit path --edits '[{"old":"a","new":"b"}]'`, or `kx edit path --stdin` with `@@@ old` / `@@@ new` text (below) |
 | Edits in several files, all or nothing | `kx edit --stdin` with `@@@` text (below); no escaping |
 | Run a program | `kx run --timeout 5m -- make test` (one command, its words not quoted together; head + tail of output kept) |
 | Time a program | `kx run --times 20 -- ./tool arg` (median, fastest, slowest, exit codes) |

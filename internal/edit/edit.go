@@ -27,7 +27,7 @@ func Command() *core.Command {
 	return &core.Command{
 		Name:    "edit",
 		Summary: "exact text replacement; fails if --old is missing or not unique",
-		Args:    []core.Arg{{Name: "file", Usage: "file to change or create; none with @@@ text"}},
+		Args:    []core.Arg{{Name: "file", Usage: "file to change or create; not with @@@ file lines"}},
 		Flags: []core.Flag{
 			{Name: "old", Kind: core.String, Usage: "exact text to replace"},
 			{Name: "new", Kind: core.String, Usage: "replacement, may be empty"},

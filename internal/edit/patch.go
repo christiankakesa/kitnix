@@ -44,7 +44,9 @@ func isPatch(raw string) bool {
 	return strings.HasPrefix(strings.TrimLeft(strings.TrimPrefix(raw, "\ufeff"), " \t\r\n"), "@@@")
 }
 
-func parsePatch(raw string) ([]section, error) {
+// parsePatch reads a patch. file, if not empty, is the one file it changes:
+// its text then starts at the first "old" and names no file.
+func parsePatch(raw, file string) ([]section, error) {
 	raw = strings.ReplaceAll(strings.TrimPrefix(raw, "\ufeff"), "\r\n", "\n")
 	lines := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
 	var (
@@ -53,6 +55,9 @@ func parsePatch(raw string) ([]section, error) {
 		state  string // the last marker: file, old, new or create
 		text   strings.Builder
 	)
+	if file != "" {
+		out, state = []section{{line: 1, path: file}}, "file"
+	}
 	bad := func(i int, format string, args ...any) error {
 		return core.UsageErr("the order is @@@ file PATH, @@@ old, lines, @@@ new, lines; or @@@ create PATH, lines",
 			"line %d of the edits: %s", i+1, fmt.Sprintf(format, args...))
@@ -98,6 +103,9 @@ func parsePatch(raw string) ([]section, error) {
 		arg = strings.TrimSpace(arg)
 		flush()
 		switch {
+		case file != "" && (word == "file" || word == "create"):
+			return nil, core.UsageErr("leave out "+core.Quote(file)+", or the "+marker+" file and "+marker+" create lines",
+				"line %d of the edits: %s %s and a file argument cannot be combined", i+1, marker, word)
 		case word == "file" || word == "create":
 			if arg == "" {
 				return nil, bad(i, "%s %s needs a path", marker, word)
