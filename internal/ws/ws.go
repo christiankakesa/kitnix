@@ -40,18 +40,18 @@ func Command() *core.Command {
 			{Name: "send", Short: "s", Kind: core.Strings, Verbatim: true, Usage: "text message to send; repeatable, sent in order"},
 			{Name: "until", Short: "u", Kind: core.String, Usage: "stop at the first message this jq condition is true for; use it when events are on"},
 			{Name: "count", Short: "n", Kind: core.Int, Usage: "stop after N messages (default one per --send, events count; 0 = listen until --timeout)"},
-			{Name: "jq", Kind: core.String, Usage: "jq query on each message; with --until, on the matching one only"},
+			{Name: "jq", Kind: core.String, Usage: "jq query on each message; with --until, on the matching one only. An error reply exits 0: look at its .error"},
 			{Name: "raw", Short: "r", Kind: core.Bool, Usage: "with --jq: strings without quotes"},
 			{Name: "header", Short: "H", Kind: core.Strings, Usage: "'Name: value' handshake header; repeatable"},
-			{Name: "out", Short: "o", Kind: core.String, Usage: "save the --jq results, whole, to this file; without --jq, all text messages"},
+			{Name: "out", Short: "o", Kind: core.String, Usage: "save the --jq results, whole, to this file (no result or null: nothing saved, exit 1); without --jq, all text messages"},
 			{Name: "base64", Kind: core.Bool, Usage: "with --jq and -o: decode the result, one base64 string, to bytes"},
+			{Name: "quiet", Short: "q", Kind: core.Bool, Usage: "leave out the status line, unless the exit code is not 0; no --jq result (or null) is exit 1"},
 			{Name: "max-size", Kind: core.String, Default: "10MB", Usage: "most bytes received in all"},
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "30s", Usage: "time limit for everything"},
 		},
 		Examples: []string{
 			`kx ws ws://127.0.0.1:9222/devtools/page/ID -s '{"id":1,"method":"Runtime.evaluate","params":{"expression":"document.title"}}' -u '.id == 1' --jq .result`,
 		},
-		Notes:    []string{"An error reply is an answer: exit 0, look at its .error. With --jq and -o, no result (or null) saves nothing: exit 1."},
 		NoPaging: true, // another page would send the messages again
 		Run:      run,
 	}
@@ -73,6 +73,7 @@ type options struct {
 	untilSrc string
 	count    int // 0: no limit
 	timeout  time.Duration
+	quiet    bool
 }
 
 type session struct {
@@ -90,7 +91,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	o := options{send: in.Strings("send"), untilSrc: in.String("until"), count: in.Int("count"), timeout: in.Duration("timeout")}
+	o := options{send: in.Strings("send"), untilSrc: in.String("until"), count: in.Int("count"), timeout: in.Duration("timeout"), quiet: in.Bool("quiet")}
 	if o.timeout <= 0 {
 		return nil, core.UsageErr("use a duration such as -t 5s", "--timeout must be positive")
 	}
@@ -352,6 +353,9 @@ func present(in *core.Input, o options, s *session) (*core.Result, error) {
 			delete(data, "results")
 			data["messages"] = jsonItems(texts)
 			res.Footer = append(res.Footer, "--jq gave no result: the messages are shown instead")
+			if o.quiet { // for a script, which must not take them for the result
+				res.Exit = max(res.Exit, core.ExitNoMatch)
+			}
 		case len(footer) > 0:
 			log, err := saveLog(lines)
 			if err != nil {
@@ -466,9 +470,11 @@ func verdict(o options, s *session) (int, []string) {
 		if closed != nil {
 			why = closed.Error()
 		}
-		notes = append(notes, why)
 		if !listening || !clean {
-			return core.ExitFailed, notes
+			return core.ExitFailed, append(notes, why)
+		}
+		if !o.quiet {
+			notes = append(notes, why)
 		}
 	default:
 		return core.ExitFailed, append(notes, "connection lost: "+s.err.Error())
@@ -540,7 +546,10 @@ func fit(in *core.Input, res *core.Result, head string, body []string) {
 		first++
 	}
 
-	res.Lines = append(append([]string{head}, body[:first]...), body[last:]...)
+	if !in.Bool("quiet") || res.Exit != core.ExitOK {
+		res.Lines = []string{head}
+	}
+	res.Lines = append(append(res.Lines, body[:first]...), body[last:]...)
 	cutFrom, cutTo, longest := 0, 0, 0
 	for i, l := range body {
 		if (i < first || i >= last) && core.Clipped(l, res.Width) {
@@ -567,7 +576,7 @@ func fit(in *core.Input, res *core.Result, head string, body []string) {
 	data["log"] = log
 	if first < last {
 		omitted := fmt.Sprintf("… %s omitted. next: kx read %s --lines %d:%d", plural(last-first, "line"), core.Quote(log), first+1, min(last, first+in.Limit))
-		res.Lines = append(res.Lines[:first+1], append([]string{omitted}, res.Lines[first+1:]...)...)
+		res.Lines = slices.Insert(res.Lines, len(res.Lines)-(len(body)-last), omitted)
 	}
 	if cutFrom > 0 {
 		res.Footer = append(res.Footer, fmt.Sprintf("long lines are cut at %d characters (-o FILE saves them whole). next: kx read %s --lines %d:%d --width %d",

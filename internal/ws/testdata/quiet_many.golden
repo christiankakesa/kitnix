@@ -1,0 +1,11 @@
+$ kx ws ws://$HOST/many -n 500 --limit 10 -q
+{"n":1}
+{"n":2}
+… 492 lines omitted. next: kx read $LOG --lines 3:12
+{"n":495}
+{"n":496}
+{"n":497}
+{"n":498}
+{"n":499}
+{"n":500}
+[exit 0]

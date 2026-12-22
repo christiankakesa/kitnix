@@ -46,6 +46,7 @@ func Command() *core.Command {
 			{Name: "html", Kind: core.Bool, Usage: "show HTML source instead of text"},
 			{Name: "headers", Kind: core.Bool, Usage: "show all response headers"},
 			{Name: "out", Short: "o", Kind: core.String, Usage: "save the body to this file (needed for binary bodies)"},
+			{Name: "quiet", Short: "q", Kind: core.Bool, Usage: "leave out the status line, unless the exit code is not 0"},
 			{Name: "max-size", Kind: core.String, Default: "10MB", Usage: "largest body accepted (e.g. 500KB, 50MB)"},
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "30s", Usage: "whole request time limit"},
 		},
@@ -127,7 +128,18 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return present(ctx, in, resp, maxSize)
+	res, err := present(ctx, in, resp, maxSize)
+	if err == nil && in.Bool("quiet") && res.Exit == core.ExitOK {
+		n := 1
+		if resp.final != raw {
+			n = 2 // the final URL
+		}
+		res.Lines = res.Lines[n:]
+		if res.Page != nil {
+			res.Page.Header -= n
+		}
+	}
+	return res, err
 }
 
 // SetHeaders sets kx's User-Agent and the 'Name: value' headers of -H.
