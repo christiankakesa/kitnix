@@ -37,6 +37,22 @@ error: --old found 2 times in main.go (L24, L25)
 next: add surrounding lines to --old so it is unique, or pass --all to replace all 2
 ```
 
+## KAP: the Kitnix Aspect Primitives
+
+KAP, the Kitnix Aspect Primitives, are the building blocks Kitnix gives coding
+agents. They cover four aspects of an agent's work: files, data, media and run.
+Each primitive is one `kx` command with bounded output and clear errors.
+
+| Aspect | Primitives | What they do |
+|---|---|---|
+| [Files](docs/commands/files.md) | `read` `search` `tree` `edit` `symbols` | read, find, list, change and outline code |
+| [Data](docs/commands/data.md) | `json` `yaml` `csv` `http` | outline and query data, fetch URLs |
+| [Media](docs/commands/media.md) | `img` `video` `audio` `svg` | inspect, convert and look at media files |
+| [Run](docs/commands/run.md) | `run` `eval` | run programs and small Go scripts |
+
+One more command, [`doctor`](docs/commands/run.md#doctor), checks the external
+tools that kx uses.
+
 ## Install
 
 Linux and macOS:
@@ -77,16 +93,9 @@ other agent, and instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) to
 copy into your project, so the agent uses kx without being asked. For a small or
 local model, `kx mcp --tools core` serves 5 tools instead of 16.
 
-## Commands
+## Three ways to call them
 
-| Command | What it does | Guide |
-|---|---|---|
-| `img` `video` `audio` `svg` | inspect, convert and look at media files | [media](docs/commands/media.md) |
-| `json` `yaml` `csv` `http` | outline and query data, fetch URLs | [data](docs/commands/data.md) |
-| `read` `search` `tree` `edit` `symbols` | read, find, list, change and outline code | [files](docs/commands/files.md) |
-| `run` `eval` `doctor` | run programs and small Go scripts, check tools | [run](docs/commands/run.md) |
-
-The same commands work three ways, with the same output:
+Every command gives the same output each way:
 
 ```sh
 kx read main.go --lines 40:80     # on the command line

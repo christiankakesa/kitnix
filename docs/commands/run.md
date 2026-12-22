@@ -1,6 +1,6 @@
-# Programs and scripts
+# Run: programs and scripts
 
-`run`, `eval` and `doctor`.
+`run` and `eval`, and `doctor`, which checks the external tools kx uses.
 
 ## run
 

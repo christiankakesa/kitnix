@@ -1,15 +1,17 @@
 # Kitnix documentation
 
-Kitnix is the project; `kx` is the command it installs.
+Kitnix is the project; `kx` is the command it installs. Its commands are the
+[Kitnix Aspect Primitives](../README.md#kap-the-kitnix-aspect-primitives) (KAP),
+in four aspects: Files, Data, Media and Run.
 
 | I want to… | Page |
 |---|---|
 | install, update or remove kx | [install.md](install.md) |
 | connect kx to my coding agent | [agents](agents/README.md) |
-| read, search, edit or outline code | [commands/files.md](commands/files.md) |
-| query JSON, YAML or CSV, or fetch a URL | [commands/data.md](commands/data.md) |
-| work with images, video, audio or SVG | [commands/media.md](commands/media.md) |
-| run programs, or a small Go script | [commands/run.md](commands/run.md) |
+| read, search, edit or outline code | [Files](commands/files.md) |
+| query JSON, YAML or CSV, or fetch a URL | [Data](commands/data.md) |
+| work with images, video, audio or SVG | [Media](commands/media.md) |
+| run programs, or a small Go script | [Run](commands/run.md) |
 | know the output rules, `--json` and the exit codes | [output.md](output.md) |
 | fix something that does not work | [troubleshooting.md](troubleshooting.md) |
 | see how fast kx is | [benchmarks.md](benchmarks.md) |
