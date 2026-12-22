@@ -1,4 +1,4 @@
-# Images, video, audio and SVG
+# Media: images, video, audio and SVG
 
 `img`, `svg` and most of `audio` need nothing else installed. `video` needs
 ffmpeg: see [doctor](run.md#doctor).

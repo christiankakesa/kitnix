@@ -1,4 +1,4 @@
-# Data and URLs
+# Data: JSON, YAML, CSV and URLs
 
 `json`, `yaml`, `csv` and `http`. Without a query, the first three print the
 structure of a file. With a query they run jq, built in.

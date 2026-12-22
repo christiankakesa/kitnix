@@ -1,4 +1,4 @@
-# Files and code
+# Files: read, search and change code
 
 `read`, `search`, `tree`, `edit` and `symbols`. Directories are read with their
 `.gitignore`; `--no-ignore` and `--hidden` include the rest.
