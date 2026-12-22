@@ -46,7 +46,7 @@ Each primitive is one `kx` command with bounded output and clear errors.
 | Aspect | Primitives | What they do |
 |---|---|---|
 | [Files](docs/commands/files.md) | `read` `search` `tree` `edit` `symbols` | read, find, list, change and outline code |
-| [Data](docs/commands/data.md) | `json` `yaml` `csv` `http` | outline and query data, fetch URLs |
+| [Data](docs/commands/data.md) | `json` `yaml` `csv` `http` `ws` | outline and query data, fetch URLs, talk to WebSockets |
 | [Media](docs/commands/media.md) | `img` `video` `audio` `svg` | inspect, convert and look at media files |
 | [Run](docs/commands/run.md) | `run` `eval` | run programs and small Go scripts |
 
@@ -91,7 +91,7 @@ claude mcp add kx -- kx mcp
 [docs/agents](docs/agents/README.md) has the exact command or file for every
 other agent, and instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) to
 copy into your project, so the agent uses kx without being asked. For a small or
-local model, `kx mcp --tools core` serves 5 tools instead of 16.
+local model, `kx mcp --tools core` serves 5 tools instead of 17.
 
 ## Three ways to call them
 

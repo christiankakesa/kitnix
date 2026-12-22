@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/end -n 0
+sent 0, received 1 message, 2 B in D
+hi
+the server closed the connection (code 1000)
+[exit 0]

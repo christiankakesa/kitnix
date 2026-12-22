@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/devtools/page/gone
+[stderr]
+error: ws://$HOST/devtools/page/gone: HTTP 500 Internal Server Error instead of a WebSocket: No such target id: gone
+next: list the open targets and their webSocketDebuggerUrl: kx http http://$HOST/json
+[exit 7]

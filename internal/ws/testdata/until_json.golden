@@ -1,0 +1,3 @@
+$ kx ws ws://$HOST/devtools/page/1 -s '{"id":1,"method":"Runtime.evaluate"}' -u '.id == 1' --json
+{"ok":true,"data":{"bytes":71,"matched":1,"messages":[{"method":"Page.loaded","params":{}},{"id":1,"result":{"value":"Title"}}],"ms":0,"received":2,"sent":1,"stopped":"until"}}
+[exit 0]

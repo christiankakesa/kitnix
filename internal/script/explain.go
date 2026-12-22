@@ -126,7 +126,7 @@ func undefinedHint(msg string) string {
 	case "exec":
 		return `os/exec is not available: start programs with kx.Do("run", "--", "go", "version")`
 	case "http", "net", "url":
-		return `no network packages: fetch with kx.Do("http", "get", url)`
+		return `no network packages: fetch with kx.Do("http", "get", url), or use a WebSocket with kx.Do("ws", url, "--send", msg)`
 	case "reflect", "context", "sync", "log", "flag", "slices", "maps", "template":
 		return name + " is not available; scripts may use: " + strings.Join(shortPackages(), " ")
 	}

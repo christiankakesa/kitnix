@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/forbidden
+[stderr]
+error: ws://$HOST/forbidden: HTTP 403 Forbidden instead of a WebSocket: who are you?
+next: check the headers: the server may want -H 'Authorization: …', or another -H 'Origin: …' or none
+[exit 7]

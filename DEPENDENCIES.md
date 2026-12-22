@@ -41,7 +41,7 @@ Linux .tar.xz would have needed an xz decoder, so it is not used. Python is used
 | github.com/mewkiz/flac | v1.0.14 | Unlicense | `kx audio`: FLAC decoding. Active (Dec 2026), 368 stars. Bit-identical to ffmpeg on 16- and 24-bit files. | — |
 | github.com/jfreymuth/oggvorbis | v1.0.6 | MIT | `kx audio`: Ogg Vorbis decoding. Active (Nov 2026); its old dependency jfreymuth/vorbis (archived) is no longer used. 134 dB SNR against ffmpeg. | — |
 | github.com/tphakala/go-opus | v1.5.0 | BSD-3-Clause (a port of libopus 1.6.1, same license; GitHub shows NOASSERTION because the file lists two copyright holders) | `kx audio`: Ogg Opus decoding, a pure-Go port of libopus's fixed-point build; Go assembly via tphakala/simd, no cgo (its cgo test oracle is behind a build tag, not in the module build). Young (Dec 2026, one author), so checked here: all 12 RFC 6716/8251 conformance vectors pass with `CGO_ENABLED=0` (final range state equal on every packet; opus_compare quality 96–98); SILK mono and stereo bit-identical to libopus; CELT and hybrid at every frame size 2.5–60 ms, mode switching and 5.1 at 72–75 dB SNR against libopus's float build (the expected fixed-point vs float gap). Mapping family 3 (ambisonics with demixing) is not supported. | ffmpeg for Opus: the mission prefers a complete pure-Go decoder; this one is. |
-| golang.org/x/net | v0.65.0 | BSD-3-Clause | `x/net/html` only, for `http get`: turns HTML pages into readable text (the HTML5 parsing algorithm). Go team. | A regex tag stripper: breaks on scripts, comments and malformed markup. Showing raw HTML: several times the tokens. |
+| golang.org/x/net | v0.65.0 | BSD-3-Clause | `x/net/html` only, for `http get`: turns HTML pages into readable text (the HTML5 parsing algorithm). Tests also use `x/net/websocket`, as a server to check `kx ws` against; it is not linked. Go team. | A regex tag stripper: breaks on scripts, comments and malformed markup. Showing raw HTML: several times the tokens. |
 
 ## Indirect dependencies (pulled in by the above)
 
@@ -93,6 +93,13 @@ gotreesitter's `THIRD_PARTY_NOTICES`. The tags queries in
   at the first positional argument; kx accepts flags anywhere. No cobra.
 - **Atomic writes, binary detection, tree walking** (`internal/fsx`).
 - **Go symbols** (`internal/symbols/golang.go`): the standard `go/parser`.
+- **WebSocket client** (`internal/ws/conn.go`, RFC 6455, about 300 lines):
+  `net/http` does the handshake, TLS and proxies, kx the frames. No
+  compression. `x/net/websocket`, already a dependency, always sends an
+  `Origin`, which Chromium's DevTools endpoint refuses, and does not join
+  fragmented messages; another module was not worth it for one client. Tested
+  against `x/net/websocket`'s server and, by hand on 2026-12-23, Chromium's
+  DevTools; the frame reader is fuzzed (`FuzzNext`). About +0.1 MB.
 - **CSV typing and summaries**: `encoding/csv` plus column type inference.
 - **Images** (`internal/img`): EXIF orientation, GIF block scanning (frame
   count, delays, loop, truncation without decoding), GIF frame compositing

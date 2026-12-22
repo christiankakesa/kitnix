@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/bye -n 2
+sent 0, received 1 message, 2 B in D
+hi
+the server closed the connection (code 1008: no token)
+[exit 7]

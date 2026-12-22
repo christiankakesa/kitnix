@@ -20,6 +20,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/symbols"
 	"github.com/christiankakesa/kitnix/internal/tree"
 	"github.com/christiankakesa/kitnix/internal/video"
+	"github.com/christiankakesa/kitnix/internal/ws"
 )
 
 // Registry returns every kx command, in help order.
@@ -34,6 +35,7 @@ func Registry() *core.Registry {
 		query.YAMLCommand(),
 		query.CSVCommand(),
 		httpget.Command(),
+		ws.Command(),
 		img.Command(),
 		video.Command(),
 		audio.Command(),

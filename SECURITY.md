@@ -19,6 +19,8 @@ user or agent that starts it. It is not a sandbox:
   includes `os` (files), but not `os/exec`, `net` or `reflect`; it reaches
   other commands only through `kx.Do`, with the same privileges.
 - `kx http` fetches the URL it is given, with a size limit.
+- `kx ws` sends the messages it is given to the WebSocket it is given, and
+  reads the answers, with a size and a time limit.
 - `kx mcp` serves every command as an MCP tool over stdio, to the client
   that started it.
 - `kx doctor --install ffmpeg` downloads pinned ffmpeg and ffprobe builds

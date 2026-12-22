@@ -116,7 +116,7 @@ func ParseParams(cmd *Command, params map[string]any) (*Input, error) {
 			return nil, UsageErr(helpHint(cmd), "unknown parameter %q", k)
 		}
 		v := params[k]
-		if f.Kind == Strings {
+		if f.Kind == Strings && !f.Verbatim {
 			v = textList(v)
 		}
 		vals, err := toStrings(v)

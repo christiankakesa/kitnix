@@ -1,0 +1,7 @@
+$ kx ws ws://$HOST/devtools/page/1 -s '{"id":1,"method":"Runtime.evaluate"}' -u '.id == 2' -t 2s
+sent 1, received 3 messages, 105 B in D
+{"method":"Page.loaded","params":{}}
+{"id":1,"result":{"value":"Title"}}
+{"method":"Page.idle","params":{}}
+timeout after 2s, still waiting for a message matching --until '.id == 2'. next: check what was sent, or raise --timeout
+[exit 6]

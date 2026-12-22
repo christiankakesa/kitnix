@@ -1,0 +1,7 @@
+$ kx ws ws://$HOST/echo -s one -s 'two
+lines'
+sent 2, received 2 messages, 12 B in D
+one
+two
+lines
+[exit 0]

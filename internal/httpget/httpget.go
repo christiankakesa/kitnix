@@ -117,13 +117,8 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if err != nil {
 		return nil, core.UsageErr("", "bad request: %v", err)
 	}
-	req.Header.Set("User-Agent", "kx/"+core.Version)
-	for _, h := range in.Strings("header") {
-		k, v, ok := strings.Cut(h, ":")
-		if !ok || strings.TrimSpace(k) == "" {
-			return nil, core.UsageErr("use -H 'Name: value'", "bad header %q", h)
-		}
-		req.Header.Set(strings.TrimSpace(k), strings.TrimSpace(v))
+	if err := SetHeaders(req, in.Strings("header")); err != nil {
+		return nil, err
 	}
 	if in.IsSet("jq") && req.Header.Get("Accept") == "" {
 		req.Header.Set("Accept", "application/json")
@@ -133,6 +128,19 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		return nil, err
 	}
 	return present(ctx, in, resp, maxSize)
+}
+
+// SetHeaders sets kx's User-Agent and the 'Name: value' headers of -H.
+func SetHeaders(req *http.Request, headers []string) error {
+	req.Header.Set("User-Agent", "kx/"+core.Version)
+	for _, h := range headers {
+		k, v, ok := strings.Cut(h, ":")
+		if !ok || strings.TrimSpace(k) == "" {
+			return core.UsageErr("use -H 'Name: value'", "bad header %q", h)
+		}
+		req.Header.Set(strings.TrimSpace(k), strings.TrimSpace(v))
+	}
+	return nil
 }
 
 func fetch(req *http.Request, timeout time.Duration, maxSize int64) (*response, error) {
@@ -148,12 +156,12 @@ func fetch(req *http.Request, timeout time.Duration, maxSize int64) (*response, 
 	start := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, netErr(req.URL.String(), timeout, err)
+		return nil, NetErr(req.URL.String(), timeout, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
 	if err != nil {
-		return nil, netErr(req.URL.String(), timeout, err)
+		return nil, NetErr(req.URL.String(), timeout, err)
 	}
 	r := &response{status: resp.StatusCode, statusTxt: http.StatusText(resp.StatusCode), final: resp.Request.URL.String(),
 		header: resp.Header, body: body, took: time.Since(start)}
@@ -163,7 +171,8 @@ func fetch(req *http.Request, timeout time.Duration, maxSize int64) (*response, 
 	return r, nil
 }
 
-func netErr(u string, timeout time.Duration, err error) error {
+// NetErr explains a request to u that got no complete response.
+func NetErr(u string, timeout time.Duration, err error) error {
 	var ne net.Error
 	if errors.As(err, &ne) && ne.Timeout() {
 		return core.Errf(core.ExitTimeout, "raise --timeout if the server is just slow", "%s: no complete response after %s", u, timeout)

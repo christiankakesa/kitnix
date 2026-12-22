@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/devtools/page/1 -s '{"id":13}' -u '.id == 13' --jq .result.value
+sent 1, received 2 messages, 96 B in D
+{"id":13,"error":{"code":-32601,"message":"no such method"}}
+--jq gave no result: the messages are shown instead
+[exit 0]

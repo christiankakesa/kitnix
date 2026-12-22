@@ -48,7 +48,7 @@ can take long.
 
 ## A small or local model loses track
 
-All 16 tools take 5,000 to 6,000 tokens of descriptions. Serve fewer, with
+All 17 tools take 6,000 to 7,000 tokens of descriptions. Serve fewer, with
 shorter output: `kx mcp --tools core --limit 60`. More in
 [Small or local models](agents/README.md#small-or-local-models).
 

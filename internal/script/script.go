@@ -232,7 +232,7 @@ func notCompiled(msg, next string) error {
 }
 
 // notThere names what scripts most often miss.
-const notThere = `not there: min, max, clear; os/exec (use kx.Do("run", …)), net/http (use kx.Do("http", …)), reflect, sync, context; slices and maps are incomplete`
+const notThere = `not there: min, max, clear; os/exec (use kx.Do("run", …)), net/http (use kx.Do("http", …) or kx.Do("ws", …)), reflect, sync, context; slices and maps are incomplete`
 
 // shortPackages lists what a script can use.
 func shortPackages() []string {

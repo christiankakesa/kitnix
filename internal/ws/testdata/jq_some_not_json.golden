@@ -1,0 +1,6 @@
+$ kx ws ws://$HOST/echo -s hello -s '{"a":1}' --jq .a
+sent 2, received 2 messages, 12 B in D
+1
+1 message left out: not JSON
+next: kx read $LOG shows the messages before --jq
+[exit 0]

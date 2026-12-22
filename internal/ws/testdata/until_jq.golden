@@ -1,0 +1,4 @@
+$ kx ws ws://$HOST/devtools/page/1 -s '{"id":1,"method":"Runtime.evaluate"}' -u '.id == 1' --jq .result.value -r
+sent 1, received 2 messages, 71 B in D
+Title
+[exit 0]

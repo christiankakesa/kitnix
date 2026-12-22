@@ -1,0 +1,4 @@
+$ kx ws ws://$HOST/big --max-size 1MB
+sent 0, received 0 messages, 0 B in D
+stopped: the messages are larger than --max-size. next: raise it, or ask the server for less
+[exit 8]

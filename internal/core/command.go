@@ -39,6 +39,9 @@ type Flag struct {
 	// Values, when set, are the only values the flag takes. MCP publishes
 	// them as a JSON Schema enum; Usage must still name them for the CLI.
 	Values []string
+	// Verbatim, on a Strings flag, keeps a value that looks like a JSON list
+	// whole in MCP calls: a message such as ["REQ","x"] is one value.
+	Verbatim bool
 }
 
 // Arg describes one positional argument.

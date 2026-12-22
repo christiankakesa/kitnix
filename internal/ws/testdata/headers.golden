@@ -1,0 +1,4 @@
+$ kx ws ws://$HOST/headers -H 'X-Test: hi'
+sent 0, received 1 message, 40 B in D
+{"agent":true,"origin":null,"test":"hi"}
+[exit 0]

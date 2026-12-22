@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/fake
+[stderr]
+error: ws://$HOST/fake: the server's handshake is not valid
+next: check that the URL is a WebSocket endpoint
+[exit 7]
