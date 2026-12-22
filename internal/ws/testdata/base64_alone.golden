@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/echo -s x --base64
+[stderr]
+error: --base64 needs --jq and --out
+next: add --jq '.result.data' -o FILE
+[exit 2]

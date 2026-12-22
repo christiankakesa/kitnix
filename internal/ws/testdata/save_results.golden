@@ -1,0 +1,4 @@
+$ kx ws ws://$HOST/many -n 3 --jq .n -o n.txt
+sent 0, received 3 messages, 21 B in D
+results saved to n.txt, 6 B
+[exit 0]

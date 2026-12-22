@@ -1,0 +1,4 @@
+$ kx ws ws://$HOST/echo -s '{"d":"AP+A"}' --jq .d --base64 -o d.bin
+sent 1, received 1 message, 12 B in D
+decoded result saved to d.bin, 3 B
+[exit 0]

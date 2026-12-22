@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/echo -s '{"d":"no!"}' --jq .d --base64 -o e.bin
+sent 1, received 1 message, 11 B in D
+"no!"
+nothing saved to e.bin: the --jq result is not base64
+[exit 4]

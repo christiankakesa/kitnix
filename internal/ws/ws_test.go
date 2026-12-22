@@ -164,6 +164,12 @@ func TestGolden(t *testing.T) {
 		{Name: "until_jq", Args: []string{"ws", u + "/devtools/page/1", "-s", call, "-u", ".id == 1", "--jq", ".result.value", "-r"}},
 		{Name: "until_jq_error_reply", Args: []string{"ws", u + "/devtools/page/1", "-s", `{"id":13}`, "-u", ".id == 13", "--jq", ".result.value"}},
 		{Name: "jq_some_not_json", Args: []string{"ws", u + "/echo", "-s", "hello", "-s", `{"a":1}`, "--jq", ".a"}},
+		{Name: "save_nothing", Args: []string{"ws", u + "/devtools/page/1", "-s", `{"id":13}`, "-u", ".id == 13", "--jq", ".result.value", "-o", "no.txt"}},
+		{Name: "save_results", Args: []string{"ws", u + "/many", "-n", "3", "--jq", ".n", "-o", "n.txt"}},
+		{Name: "save_base64", Args: []string{"ws", u + "/echo", "-s", `{"d":"AP+A"}`, "--jq", ".d", "--base64", "-o", "d.bin"}},
+		{Name: "save_not_base64", Args: []string{"ws", u + "/echo", "-s", `{"d":"no!"}`, "--jq", ".d", "--base64", "-o", "e.bin"}},
+		{Name: "save_base64_number", Args: []string{"ws", u + "/echo", "-s", `{"d":1234}`, "--jq", ".d", "--base64", "-o", "e.bin"}},
+		{Name: "base64_alone", Args: []string{"ws", u + "/echo", "-s", "x", "--base64"}},
 		{Name: "until_json", Args: []string{"ws", u + "/devtools/page/1", "-s", call, "-u", ".id == 1", "--json"}},
 		{Name: "until_none", Args: []string{"ws", u + "/devtools/page/1", "-s", call, "-u", ".id == 2", "-n", "3"}},
 		{Name: "until_timeout", Args: []string{"ws", u + "/devtools/page/1", "-s", call, "-u", ".id == 2", "-t", "2s"}},
@@ -246,8 +252,38 @@ func TestBigMessage(t *testing.T) {
 	}
 	// The other way: a large frame from the client.
 	big := strings.Repeat("y", 200_000)
-	if o := testutil.Exec(t, app.Registry(), dir, "ws", u+"/echo", "-s", big, "--jq", ".", "-o", "echo.txt"); !strings.Contains(o.Stdout, "sent 1, received") {
+	if o := testutil.Exec(t, app.Registry(), dir, "ws", u+"/echo", "-s", big, "-o", "echo.txt"); !strings.Contains(o.Stdout, "sent 1, received") {
 		t.Errorf("large send: %s%s", o.Stdout, o.Stderr)
+	}
+}
+
+// --out with --jq holds the results whole, and is left alone when there is
+// nothing right to write.
+func TestSaveResults(t *testing.T) {
+	u, dir := server(t), t.TempDir()
+	file := filepath.Join(dir, "f")
+	run := func(want int, args ...string) string {
+		t.Helper()
+		o := testutil.Exec(t, app.Registry(), dir, append([]string{"ws"}, args...)...)
+		if o.Code != want {
+			t.Errorf("%v: exit %d, want %d\n%.500s%s", args, o.Code, want, o.Stdout, o.Stderr)
+		}
+		b, _ := os.ReadFile(file)
+		return string(b)
+	}
+	if got := run(core.ExitOK, u+"/big", "--jq", ".data", "-r", "-o", "f"); got != strings.Repeat("x", 3<<20)+"\n" {
+		t.Errorf("large result: %d bytes", len(got))
+	}
+	// Both alphabets, with and without padding: bytes, not text.
+	for _, s := range []string{"AP/+gA==", "AP_-gA", "AP/+\\ngA=="} {
+		if got := run(core.ExitOK, u+"/echo", "-s", `{"d":"`+s+`"}`, "--jq", ".d", "-r", "--base64", "-o", "f"); got != "\x00\xff\xfe\x80" {
+			t.Errorf("%s: %q", s, got)
+		}
+	}
+	for want, msg := range map[int]string{core.ExitNoMatch: `{"error":1}`, core.ExitPrecondition: `{"d":"no!"}`} {
+		if got := run(want, u+"/echo", "-s", msg, "--jq", ".d", "--base64", "-o", "f"); got != "\x00\xff\xfe\x80" {
+			t.Errorf("%s: the file changed: %q", msg, got)
+		}
 	}
 }
 
