@@ -326,7 +326,9 @@ func TestHostile(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			start := time.Now()
 			_, _, err := Render(context.Background(), []byte(c.svg), c.opt)
-			if took := time.Since(start); took > 5*raceSlowdown*time.Second {
+			// Half a second at most on a desktop, 5.3 s once on a busy CI runner.
+			// Without its limit, a hostile file takes far longer than this.
+			if took := time.Since(start); took > 20*raceSlowdown*time.Second {
 				t.Errorf("took %s", took)
 			}
 			if (err != nil) != c.fails {
