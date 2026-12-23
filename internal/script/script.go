@@ -257,7 +257,7 @@ func failure(res *core.Result, src string, end ending) (*core.Result, error) {
 			res.Footer = append(res.Footer, fmt.Sprintf("script called os.Exit(%d)", end.Code))
 		}
 	case endCrash:
-		next := "fix the script; a panic in a goroutine cannot be recovered from outside of it"
+		next := "fix the script; to see a panic value, recover in that goroutine and print it"
 		if strings.Contains(end.Text, "stack overflow") {
 			next = "look for a recursion that does not end"
 		}

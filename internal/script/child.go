@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strconv"
@@ -167,6 +168,9 @@ func evalChild(ctx context.Context, dir, src string, timeout time.Duration, w io
 	return reply{End: crash(string(b), waitErr)}, nil
 }
 
+// valueInPanic matches how Go prints a reflect.Value that is no string.
+var valueInPanic = regexp.MustCompile(`^<(.+) Value>$`)
+
 // crash reads how the Go runtime says a program ended.
 func crash(report string, waitErr error) ending {
 	for l := range strings.Lines(report) {
@@ -180,6 +184,10 @@ func crash(report string, waitErr error) ending {
 				return ending{Kind: endExit, Code: code}
 			}
 			what, _, _ = strings.Cut(what, " [recovered")
+			// yaegi panics with a reflect.Value, of which Go prints the type only.
+			if m := valueInPanic.FindStringSubmatch(what); m != nil {
+				what = "panic with a value of type " + m[1]
+			}
 			return ending{Kind: endCrash, Text: what + " (in a goroutine)"}
 		}
 	}
