@@ -38,9 +38,27 @@ type node struct {
 	decls    map[string]decl // cascaded style declarations
 	index    int             // position among element siblings, for :first-child
 	last     bool
+	words    map[string]map[string]bool // see hasWord
 }
 
 func (n *node) attr(k string) string { return n.attrs[k] }
+
+// hasWord reports whether attribute k, a list of words, holds w. The list is
+// split once: a style sheet asks for every rule it has.
+func (n *node) hasWord(k, w string) bool {
+	words, ok := n.words[k]
+	if !ok {
+		words = map[string]bool{}
+		for f := range strings.FieldsSeq(n.attrs[k]) {
+			words[f] = true
+		}
+		if n.words == nil {
+			n.words = map[string]map[string]bool{}
+		}
+		n.words[k] = words
+	}
+	return words[w]
+}
 
 func (n *node) has(k string) bool { _, ok := n.attrs[k]; return ok }
 

@@ -3,6 +3,7 @@
 package svg
 
 import (
+	"fmt"
 	"math"
 )
 
@@ -221,8 +222,10 @@ type polyline struct {
 	closed bool
 }
 
-// flatten turns curves into lines within tol (in the path's units).
-func (p *path) flatten(tol float64) []polyline {
+// flatten turns curves into lines within tol (in the path's units). A few bytes
+// of curve can become 500 points, so there is a limit on them all, and check is
+// called now and then; it may panic.
+func (p *path) flatten(tol float64, check func()) []polyline {
 	if tol <= 0 || math.IsNaN(tol) {
 		tol = 0.1
 	}
@@ -235,7 +238,14 @@ func (p *path) flatten(tol float64) []polyline {
 		}
 		cur = polyline{}
 	}
+	points := 0
 	add := func(q point, corner bool) {
+		if points++; points > maxPoints {
+			panic(tooManyPoints())
+		}
+		if check != nil && points&0xffff == 0 {
+			check()
+		}
 		cur.pts = append(cur.pts, q)
 		cur.corner = append(cur.corner, corner)
 	}
@@ -298,6 +308,10 @@ func (p *path) flatten(tol float64) []polyline {
 	}
 	flush()
 	return out
+}
+
+func tooManyPoints() error {
+	return &limitErr{fmt.Sprintf("one shape needs more than %d points", maxPoints)}
 }
 
 // segments is how many lines approximate a curve whose second difference
