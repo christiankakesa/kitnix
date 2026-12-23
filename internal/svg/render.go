@@ -1217,6 +1217,16 @@ func (r *renderer) maskFactor(ref string, n *node, st *style, ctm matrix) []floa
 	return out
 }
 
+// replaced notes a font once, as it was first spelled: names have no case.
+func (r *renderer) replaced(name, by string) {
+	for n := range r.fonts {
+		if strings.EqualFold(n, name) {
+			return
+		}
+	}
+	r.fonts[name] = by
+}
+
 func (r *renderer) drawText(tl *textLayout, ctm matrix, op float64) {
 	if tl.path {
 		r.note("textPath")
@@ -1231,7 +1241,7 @@ func (r *renderer) drawText(tl *textLayout, ctm matrix, op float64) {
 		gs := tl.glyphs[i].st
 		if gs.visible {
 			if name := replacedFont(gs.fontFamily); name != "" {
-				r.fonts[name] = famNames[pickFamily(gs.fontFamily)]
+				r.replaced(name, famNames[pickFamily(gs.fontFamily)])
 			}
 			p := &path{}
 			for _, g := range tl.glyphs[i:j] {

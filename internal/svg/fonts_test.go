@@ -35,7 +35,7 @@ func TestReplacedFontsAreNamed(t *testing.T) {
 	}
 	rep := draw(`<defs><pattern id="p" width="1" height="1"><text font-family="Lobster">x</text></pattern></defs>` +
 		`<rect width="9" height="9" fill="url(#p)"/><g font-family="Bahnschrift, sans-serif"><text y="20">a<tspan font-family="inherit">b</tspan></text></g>` +
-		`<text y="40" font-family="Hidden" visibility="hidden">a</text><text y="40" font-family="Arial">a</text>`)
+		`<text y="40" font-family="Hidden" visibility="hidden">a</text><text y="40" font-family="Arial">a</text><text y="40" font-family="lobster">a</text>`)
 	if want := map[string]string{"Bahnschrift": "sans", "Lobster": "serif"}; fmt.Sprint(rep.Fonts) != fmt.Sprint(want) {
 		t.Errorf("fonts %v, want %v", rep.Fonts, want)
 	}
