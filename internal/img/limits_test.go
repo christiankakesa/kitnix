@@ -62,3 +62,19 @@ func TestEachPanics(t *testing.T) {
 		t.Error("first: no error")
 	}
 }
+
+// Small frames on a large canvas are as much work as large ones.
+func TestComposeLimit(t *testing.T) {
+	p := twoFrames()
+	p.canvasW, p.canvasH = MaxPixels/1000, 1000
+	for p.count() <= maxComposed/MaxPixels {
+		p.anim.Image = append(p.anim.Image, p.anim.Image[0])
+	}
+	var e *core.Error
+	if err := p.each(func(int, image.Image) error { return nil }); !errors.As(err, &e) || e.Code != core.ExitLimit {
+		t.Errorf("error %v", err)
+	}
+	if m, err := p.first(); err != nil || m == nil {
+		t.Errorf("the first frame: %v, error %v", m, err)
+	}
+}
