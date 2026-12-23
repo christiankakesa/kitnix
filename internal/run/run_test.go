@@ -215,3 +215,67 @@ func TestOKCodes(t *testing.T) {
 		}
 	}
 }
+
+// A log that could not be written whole is never offered as the full output.
+func TestLogWriteFails(t *testing.T) {
+	if _, err := os.Stat("/dev/full"); err != nil {
+		t.Skip("needs /dev/full")
+	}
+	t.Setenv("KX_TEST_HELPER", "count:0")
+	reg := app.Registry()
+	for _, args := range [][]string{
+		{"run", "--save", "/dev/full", "--", os.Args[0]},
+		{"run", "--save", "/dev/full", "--limit", "6", "--", os.Args[0]},
+		{"run", "--save", "/dev/full", "--json", "--", os.Args[0]},
+	} {
+		o := testutil.Exec(t, reg, t.TempDir(), args...)
+		if o.Code != core.ExitFailed || !strings.Contains(o.Stdout, "incomplete") {
+			t.Errorf("%q: exit %d, want %d and a warning:\n%s%s", args, o.Code, core.ExitFailed, o.Stdout, o.Stderr)
+		}
+		if strings.Contains(o.Stdout, "full output: ") || strings.Contains(o.Stdout, "kx read") {
+			t.Errorf("%q offers the broken log:\n%s", args, o.Stdout)
+		}
+	}
+}
+
+// A program that cannot start leaves the file named by --save alone.
+func TestSaveKeepsFileWhenNotStarted(t *testing.T) {
+	dir := t.TempDir()
+	keep, prog := filepath.Join(dir, "keep.txt"), filepath.Join(dir, "noexec")
+	for _, p := range []string{keep, prog} {
+		if err := os.WriteFile(p, []byte("text"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, save := range []string{"keep.txt", "fresh.txt"} {
+		if o := testutil.Exec(t, app.Registry(), dir, "run", "--save", save, "--", prog); o.Code != core.ExitNotFound {
+			t.Errorf("exit %d, want %d:\n%s%s", o.Code, core.ExitNotFound, o.Stdout, o.Stderr)
+		}
+	}
+	if b, err := os.ReadFile(keep); err != nil || string(b) != "text" {
+		t.Errorf("the saved file is now %q, %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "fresh.txt")); err == nil {
+		t.Error("an empty log was left behind")
+	}
+}
+
+// A command that ends in time is no timeout, though something it left running
+// in the background holds the output open past the deadline.
+func TestBackgroundChildIsNoTimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh")
+	}
+	for _, c := range []struct {
+		script string
+		code   int
+	}{{"sleep 4 & echo started", core.ExitOK}, {"sleep 4 & echo started; exit 5", core.ExitFailed}} {
+		o := testutil.Exec(t, app.Registry(), t.TempDir(), "run", "--timeout", "1s", "--shell", "--", c.script)
+		if o.Code != c.code || strings.Contains(o.Stdout, "timeout") || !strings.Contains(o.Stdout, "started") {
+			t.Errorf("%s: exit %d, want %d:\n%s%s", c.script, o.Code, c.code, o.Stdout, o.Stderr)
+		}
+		if !strings.Contains(o.Stdout, "still running") {
+			t.Errorf("%s: nothing says that later output is not captured:\n%s", c.script, o.Stdout)
+		}
+	}
+}
