@@ -4,6 +4,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"runtime/debug"
@@ -71,6 +72,9 @@ func RunInput(ctx context.Context, in *Input, env Env) Outcome {
 func safeRun(ctx context.Context, in *Input) (res *Result, err error) {
 	if crash := Guard("kx "+in.Cmd.Name, func() { res, err = in.Cmd.Run(ctx, in) }); crash != nil {
 		return nil, crash
+	}
+	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+		return nil, &Error{Code: ExitFailed, Msg: "stopped before the end", Err: ctx.Err()}
 	}
 	if err == nil && res == nil {
 		res = &Result{}

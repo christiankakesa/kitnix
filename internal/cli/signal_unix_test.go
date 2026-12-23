@@ -65,3 +65,36 @@ func TestSignalStopsChild(t *testing.T) {
 		})
 	}
 }
+
+// A command that waits for input ends, too, a moment later.
+func TestSignalWhileReading(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	cmd := exec.Command(exe, "csv", "-")
+	cmd.Stdin = r
+	cmd.Env = append(os.Environ(), "KX_TEST_MAIN=1")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	force := time.AfterFunc(20*time.Second, func() { _ = cmd.Process.Kill() })
+	defer force.Stop()
+	time.Sleep(500 * time.Millisecond)
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	if got, want := cmd.ProcessState.ExitCode(), 128+int(syscall.SIGTERM); got != want && got != -1 { // -1: before kx was ready for it
+		t.Errorf("exit %d, want %d", got, want)
+	}
+	if cmd.ProcessState.String() == "signal: killed" {
+		t.Error("it did not end by itself")
+	}
+}
