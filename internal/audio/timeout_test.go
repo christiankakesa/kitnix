@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// ffmpeg killed by the deadline is an error, never the end of the audio.
-func TestFFmpegTimeoutIsNoEnd(t *testing.T) {
+// ffmpeg killed by a timeout or a cancelled call is an error, never the end of the audio.
+func TestFFmpegKilledIsNoEnd(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sh scripts as ffmpeg and ffprobe")
 	}
@@ -34,15 +34,18 @@ func TestFFmpegTimeoutIsNoEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := range 12 {
-		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+		// Stopped once ffmpeg runs, however long starting it takes here.
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 		s, err := Open(ctx, in, "in.m4a")
-		if err == nil {
-			_, err = Analyze(ctx, s, Options{SilenceMin: 0.5, SilenceDB: -50})
-			_ = s.Close()
+		if err != nil {
+			t.Fatal(err)
 		}
-		cancel()
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("round %d: error %v, want the deadline", i, err)
+		time.AfterFunc(100*time.Millisecond, cancel)
+		_, err = Analyze(ctx, s, Options{SilenceMin: 0.5, SilenceDB: -50})
+		_ = s.Close()
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("round %d: error %v, want that of the context", i, err)
 		}
 	}
 }
