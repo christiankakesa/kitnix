@@ -342,8 +342,10 @@ func parsePaint(v string) (paint, bool) {
 			return paint{}, false
 		}
 		p := paint{kind: paintURL, url: v[:end+1]}
-		if rest := strings.TrimSpace(v[end+1:]); rest != "" {
-			if fb, ok := parsePaint(rest); ok && fb.kind != paintURL {
+		// The fallback is a color. Another url() is not one, and parsing it
+		// would go as deep as the value has of them.
+		if rest := strings.TrimSpace(v[end+1:]); rest != "" && !strings.HasPrefix(rest, "url(") {
+			if fb, ok := parsePaint(rest); ok {
 				p.fallback = &fb
 			}
 		}

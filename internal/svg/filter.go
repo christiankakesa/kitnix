@@ -3,6 +3,7 @@
 package svg
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"strings"
@@ -94,6 +95,14 @@ func (r *renderer) applyFilter(f *node, src *layer, n *node, st *style, ctm matr
 		alpha.pix[i], alpha.pix[i+1], alpha.pix[i+2] = 0, 0, 0
 	}
 	results := map[string]*fbuf{}
+	// A result is kept until its last use, and only so many at a time.
+	lastUse := map[string]int{}
+	for i, p := range prims {
+		lastUse[p.attr("in")], lastUse[p.attr("in2")] = i, i
+		for _, m := range elements(p) {
+			lastUse[m.attr("in")] = i
+		}
+	}
 	last := source
 	input := func(name string) *fbuf {
 		switch name {
@@ -110,7 +119,7 @@ func (r *renderer) applyFilter(f *node, src *layer, n *node, st *style, ctm matr
 		}
 		return last // unknown names refer to the previous result
 	}
-	for _, p := range prims {
+	for i, p := range prims {
 		r.tick()
 		ps := computeStyle(p, fs)
 		var out *fbuf
@@ -133,6 +142,7 @@ func (r *renderer) applyFilter(f *node, src *layer, n *node, st *style, ctm matr
 			out = newFbuf(R)
 			for _, m := range elements(p) {
 				if m.name == "feMergeNode" {
+					r.tick()
 					over(out, input(m.attr("in")))
 				}
 			}
@@ -172,8 +182,16 @@ func (r *renderer) applyFilter(f *node, src *layer, n *node, st *style, ctm matr
 			over(sh, in)
 			out = sh
 		}
-		if res := p.attr("result"); res != "" {
+		for name := range results {
+			if lastUse[name] <= i {
+				delete(results, name)
+			}
+		}
+		if res := p.attr("result"); res != "" && lastUse[res] > i {
 			results[res] = out
+			if n := 4 * len(out.pix) * len(results); n > filterBudget {
+				panic(&limitErr{fmt.Sprintf("filter results need more than %d MB", filterBudget/1_000_000)})
+			}
 		}
 		last = out
 	}
@@ -262,7 +280,8 @@ func blur(b *fbuf, sx, sy float64) {
 		if s < 0.5 {
 			return 0
 		}
-		return int(math.Floor(s*3*math.Sqrt(2*math.Pi)/4 + 0.5))
+		// Beyond the largest canvas a wider box changes nothing to be seen.
+		return int(math.Floor(math.Min(s, MaxPixels)*3*math.Sqrt(2*math.Pi)/4 + 0.5))
 	}
 	dx, dy := box(sx), box(sy)
 	tmp := make([]float32, max(w, h)*4)
@@ -288,11 +307,9 @@ func blur(b *fbuf, sx, sy float64) {
 				var acc [4]float32
 				inv := 1 / float32(size)
 				// Window [i-lo, i-lo+size).
-				for j := -lo; j < size-lo-1; j++ {
-					if j >= 0 && j < n {
-						for c := 0; c < 4; c++ {
-							acc[c] += tmp[4*j+c]
-						}
+				for j := range min(n, size-lo-1) {
+					for c := 0; c < 4; c++ {
+						acc[c] += tmp[4*j+c]
 					}
 				}
 				for i := 0; i < n; i++ {
@@ -340,7 +357,10 @@ func composite(a, b *fbuf, p *node) *fbuf {
 				v = s[c]*(1-da) + d[c]*(1-sa)
 			case "arithmetic":
 				v = k[0]*s[c]*d[c] + k[1]*s[c] + k[2]*d[c] + k[3]
-				v = float32(math.Max(0, math.Min(1, float64(v))))
+				if !(v > 0) { // also not a number: large factors can cancel out to that
+					v = 0
+				}
+				v = min(v, 1)
 			default: // over
 				v = s[c] + d[c]*(1-sa)
 			}
@@ -468,7 +488,10 @@ func convert(b *fbuf, f func(float64) float64) {
 		}
 		for c := 0; c < 3; c++ {
 			v := b.pix[i+c] / a
-			v = max(0, min(1, v))
+			if !(v > 0) {
+				v = 0
+			}
+			v = min(v, 1)
 			b.pix[i+c] = lut[int(v*1024+0.5)] * a
 		}
 	}

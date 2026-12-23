@@ -154,7 +154,7 @@ func TestTransform(t *testing.T) {
 }
 
 func TestCascade(t *testing.T) {
-	doc, err := parseDocument([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><style>
+	doc, err := parseDocument(context.Background(), []byte(`<svg xmlns="http://www.w3.org/2000/svg"><style>
 		rect{fill:red} .c{fill:green} #i{fill:blue} g > .k{fill:navy} .imp{fill:gold!important}</style>
 		<g><rect id="a"/><rect id="b" class="c"/><rect id="i" class="c"/><rect id="d" class="k c"/>
 		<rect id="e" class="imp" style="fill:pink"/><rect id="f" class="c" style="fill:pink"/><rect id="g" fill="teal"/></g></svg>`))
@@ -242,7 +242,7 @@ func TestStrokeArea(t *testing.T) {
 }
 
 func TestTextLayout(t *testing.T) {
-	doc, err := parseDocument([]byte(`<svg xmlns="http://www.w3.org/2000/svg">
+	doc, err := parseDocument(context.Background(), []byte(`<svg xmlns="http://www.w3.org/2000/svg">
 		<text id="t" x="100" y="50" text-anchor="middle" font-family="sans-serif" font-size="20">  a   b
 		c </text></svg>`))
 	if err != nil {
