@@ -493,7 +493,7 @@ func measure(ctx context.Context, s *Source, path, display string) (*Source, err
 	if err != nil {
 		return s, err
 	}
-	again.Frames, again.Guessed, again.Approx = n, false, false
+	again.Frames, again.Guessed, again.Approx, again.Damage = n, false, false, s.Damage
 	return again, nil
 }
 
