@@ -14,7 +14,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -23,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // Command returns the `kx run` command.
@@ -144,9 +144,7 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 	var logFile *os.File
 	made := true // by this run: removed if the program does not start
 	if logPath == "" {
-		dir := filepath.Join(os.TempDir(), "kx-runs")
-		_ = os.MkdirAll(dir, 0o700)
-		logFile, err = os.CreateTemp(dir, "run-"+time.Now().Format("20060102-150405")+"-*.log")
+		logFile, err = fsx.TempLog("run-" + time.Now().Format("20060102-150405") + "-*.log")
 	} else {
 		_, statErr := os.Lstat(logPath)
 		made = errors.Is(statErr, fs.ErrNotExist)
