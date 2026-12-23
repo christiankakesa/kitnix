@@ -77,10 +77,23 @@ func (p *picture) setOp(op func(image.Image) image.Image, w, h int) {
 
 var errStop = errors.New("stop")
 
+// maxComposed bounds the pixels of all frames of an animation at full size,
+// however small the part is that each changes: 2,400 frames of 1920x1080.
+const maxComposed = 50 * MaxPixels
+
 // each calls fn with every output frame, in order. A frame passed to fn is
-// fn's own: it is not reused. GIF canvases are composed in order; the
-// per-frame op (resampling, the slow part) runs on all cores.
+// fn's own: it is not reused.
 func (p *picture) each(fn func(i int, m image.Image) error) error {
+	if n := int64(p.count()) * int64(p.canvasW) * int64(p.canvasH); n > maxComposed {
+		return core.Errf(core.ExitLimit, "make it shorter or smaller with another tool first; PNG or JPEG output takes the first frame only",
+			"%d frames of %dx%d are %.0f gigapixels to compose; the limit is %d", p.count(), p.canvasW, p.canvasH, float64(n)/1e9, int64(maxComposed)/1e9)
+	}
+	return p.frames(fn)
+}
+
+// frames is each without the limit. GIF canvases are composed in order; the
+// per-frame op (resampling, the slow part) runs on all cores.
+func (p *picture) frames(fn func(i int, m image.Image) error) error {
 	if p.anim == nil && p.webpAnim == nil {
 		m := p.still
 		if p.op != nil {
@@ -201,7 +214,7 @@ func (p *picture) each(fn func(i int, m image.Image) error) error {
 // first returns the first output frame.
 func (p *picture) first() (image.Image, error) {
 	var m image.Image
-	err := p.each(func(_ int, f image.Image) error { m = f; return errStop })
+	err := p.frames(func(_ int, f image.Image) error { m = f; return errStop })
 	if err == nil && m == nil {
 		err = errors.New("no frame")
 	}
