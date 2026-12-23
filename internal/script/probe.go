@@ -117,7 +117,7 @@ func (p prober) Visit(n ast.Node) ast.Visitor {
 			p.add(n.Pos(), msg)
 		}
 	case *ast.CommClause:
-		if a, ok := n.Comm.(*ast.AssignStmt); ok && a.Tok == token.ASSIGN && !allBlank(a.Lhs) {
+		if a, ok := n.Comm.(*ast.AssignStmt); ok && a.Tok == token.ASSIGN && len(a.Lhs) == 1 && !allBlank(a.Lhs) {
 			p.add(n.Pos(), "`case v = <-c:` in a select does not set v; write `case w := <-c: v = w`")
 		}
 	case *ast.SwitchStmt:

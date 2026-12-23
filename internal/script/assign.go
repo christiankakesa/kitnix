@@ -24,7 +24,7 @@ import (
 //   - `-x` (or !x, ^x) set to or returned as an interface loses the value, or
 //     ends the script.
 //   - A slice, map or array literal in a loop is the same variable each turn
-//     for the closures and pointers that outlive it. So is j in
+//     for the closures, pointers and deferred calls that outlive it. So is j in
 //     `for i, j := …`.
 //
 // Others come from the order of things:
@@ -39,7 +39,7 @@ const (
 	lostNew     = "leaves a at its zero value when another value is a literal like []T{…} or a receive <-c; give each variable its own "
 	varFirst    = "; put the value in a new variable first: `v := …`, then assign v"
 	sameLiteral = "`v := []T{…}` in a loop is the same variable in each turn for a function or a pointer that outlives the turn; " +
-		"write `v := append([]T(nil), …)`, or make and fill it"
+		"write `v := append([]T(nil), …)`, or fill what `v := make(…)` or `var v [2]T` gives"
 	lostSign = "`-x`, `!x` or `^x` does not fit into a value of type any, and can end the script without an error; write `v := -x` first, then use v"
 )
 
@@ -47,20 +47,57 @@ const (
 // other than kx are unknown.
 type facts struct {
 	info *types.Info
-	// kept are variables that a closure or a pointer may use later on. A
-	// function or an address that is directly an argument of a call, as in
+	// shared are variables that a closure or a pointer uses, too. A function or
+	// an address that is directly an argument of a call, as in
 	// sort.Slice(s, func…) or json.Unmarshal(b, &v), counts as used at once.
+	shared map[types.Object]bool
+	// kept are the shared ones that may be used after their turn of a loop:
+	// not those of a helper function that is only called in the same turn.
 	kept map[types.Object]bool
+	// deferred are variables passed to a deferred call or a goroutine.
+	deferred map[types.Object]bool
 }
 
 func factsOf(f *ast.File, fset *token.FileSet) facts {
 	fs := facts{
-		info: &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}},
-		kept: map[types.Object]bool{},
+		info:   &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}},
+		shared: map[types.Object]bool{}, kept: map[types.Object]bool{}, deferred: map[types.Object]bool{},
 	}
 	conf := types.Config{Importer: kxOnly{}, Error: func(error) {}} // what it can tell in spite of errors
 	_, _ = conf.Check("main", fset, []*ast.File{f}, fs.info)
-	usedAtOnce, later := map[ast.Expr]bool{}, map[*ast.CallExpr]bool{}
+	atOnce := fs.usedAtOnce(f)
+	helpers := fs.helpers(f, atOnce)
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.UnaryExpr:
+			if v := fs.root(n.X); n.Op == token.AND && v != nil && !atOnce[n] {
+				fs.shared[v], fs.kept[v] = true, true
+			}
+		case *ast.FuncLit:
+			if atOnce[n] {
+				return true
+			}
+			helper := helpers[n]
+			ast.Inspect(n.Body, func(m ast.Node) bool {
+				if id, ok := m.(*ast.Ident); ok && fs.outer(id, n) {
+					v := fs.info.Uses[id]
+					fs.shared[v] = true
+					if helper == nil || !v.Parent().Contains(helper.Pos()) {
+						fs.kept[v] = true
+					}
+				}
+				return true
+			})
+		}
+		return true
+	})
+	return fs
+}
+
+// usedAtOnce finds the functions of calls and their arguments, but not those
+// of append, go and defer. It notes the variables passed to the last two.
+func (fs facts) usedAtOnce(f *ast.File) map[ast.Expr]bool {
+	atOnce, later := map[ast.Expr]bool{}, map[*ast.CallExpr]bool{}
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.GoStmt:
@@ -69,32 +106,81 @@ func factsOf(f *ast.File, fset *token.FileSet) facts {
 			later[n.Call] = true
 		case *ast.CallExpr:
 			if later[n] {
+				for _, a := range n.Args {
+					if v := fs.root(a); v != nil {
+						fs.deferred[v] = true
+					}
+				}
 				return true
 			}
-			usedAtOnce[n.Fun] = true
+			atOnce[n.Fun] = true
 			if id, ok := n.Fun.(*ast.Ident); !ok || id.Name != "append" {
 				for _, a := range n.Args {
-					usedAtOnce[a] = true
+					atOnce[a] = true
 				}
 			}
-		case *ast.UnaryExpr:
-			if v := fs.root(n.X); n.Op == token.AND && v != nil && !usedAtOnce[n] {
-				fs.kept[v] = true
-			}
-		case *ast.FuncLit:
-			if usedAtOnce[n] {
-				return true
-			}
-			ast.Inspect(n.Body, func(m ast.Node) bool {
-				if id, ok := m.(*ast.Ident); ok && fs.outer(id, n) {
-					fs.kept[fs.info.Uses[id]] = true
-				}
-				return true
-			})
 		}
 		return true
 	})
-	return fs
+	return atOnce
+}
+
+// helpers finds the variable of each function literal that is set to one and
+// only called, or passed on to a call, where the variable is.
+func (fs facts) helpers(f *ast.File, atOnce map[ast.Expr]bool) map[*ast.FuncLit]types.Object {
+	held, set := map[*ast.FuncLit]types.Object{}, map[*ast.Ident]bool{}
+	hold := func(name, value ast.Expr) {
+		id, _ := name.(*ast.Ident)
+		if lit, ok := value.(*ast.FuncLit); ok && id != nil && fs.info.ObjectOf(id) != nil {
+			held[lit], set[id] = fs.info.ObjectOf(id), true
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for i, v := range n.Rhs {
+				if len(n.Lhs) == len(n.Rhs) {
+					hold(n.Lhs[i], v)
+				}
+			}
+		case *ast.ValueSpec:
+			for i, v := range n.Values {
+				if len(n.Names) == len(n.Values) {
+					hold(n.Names[i], v)
+				}
+			}
+		}
+		return true
+	})
+	escapes := map[types.Object]bool{}
+	var around []ast.Node
+	ast.Inspect(f, func(n ast.Node) bool {
+		if n == nil {
+			around = around[:len(around)-1]
+			return true
+		}
+		around = append(around, n)
+		id, ok := n.(*ast.Ident)
+		if !ok || fs.info.Uses[id] == nil {
+			return true
+		}
+		v := fs.info.Uses[id]
+		if !atOnce[id] && !set[id] {
+			escapes[v] = true
+		}
+		for _, a := range around { // used in another function that may be kept
+			if lit, ok := a.(*ast.FuncLit); ok && fs.outer(id, lit) && !atOnce[lit] && held[lit] != v {
+				escapes[v] = true
+			}
+		}
+		return true
+	})
+	for lit, v := range held {
+		if escapes[v] {
+			delete(held, lit)
+		}
+	}
+	return held
 }
 
 // outer reports a variable that belongs to a function around fn.
@@ -162,7 +248,7 @@ func (fs facts) lostAssign(n *ast.AssignStmt, fn ast.Node, inLoop bool) string {
 			return "`a, b = x, f()` can lose x when a value is a call, a receive or a literal like []T{…}; " +
 				"put that one in a new variable first: `v := f()`, then `a, b = x, v`"
 		case fs.movesKey(n.Lhs):
-			return "`k, m[k] = x, y` uses the new k for a map m; write `m[k] = y` first, then `k = x`"
+			return "`k, m[k] = x, y` uses the new k for a map m; copy the key first: `old := k`, then `k, m[old] = x, y`"
 		}
 	case len(n.Lhs) > 1:
 		if slices.ContainsFunc(n.Lhs, fs.maybeMapElement) {
@@ -177,7 +263,7 @@ func (fs facts) lostAssign(n *ast.AssignStmt, fn ast.Node, inLoop bool) string {
 // lostSingle explains what goes wrong in x = value.
 func (fs facts) lostSingle(x, value ast.Expr, fn ast.Node) string {
 	id, isVar := x.(*ast.Ident)
-	reach := isVar && !isBlank(x) && (fs.outer(id, fn) || fs.kept[fs.info.Uses[id]])
+	reach := isVar && !isBlank(x) && (fs.outer(id, fn) || fs.shared[fs.info.Uses[id]])
 	switch v := value.(type) {
 	case *ast.UnaryExpr:
 		switch {
@@ -206,7 +292,10 @@ func (fs facts) signLost(x ast.Expr, to types.Type) bool {
 	return to != nil && types.IsInterface(to)
 }
 
-// lostReturn explains what goes wrong in a return statement of fn.
+// lostReturn explains what goes wrong in a return statement of fn. An operator
+// or a literal writes to its result as soon as it is computed. The other
+// values are written at the end, one after the other, and plain variables
+// (and parts of them) are read only then.
 func (fs facts) lostReturn(n *ast.ReturnStmt, fn ast.Node) string {
 	var sig *types.Signature
 	switch fn := fn.(type) {
@@ -220,21 +309,42 @@ func (fs facts) lostReturn(n *ast.ReturnStmt, fn ast.Node) string {
 	if sig == nil || sig.Results().Len() != len(n.Results) {
 		return ""
 	}
-	var before []types.Object
 	for i, x := range n.Results {
 		to := sig.Results().At(i)
 		if fs.signLost(x, to.Type()) {
 			return lostSign
 		}
-		id, plain := x.(*ast.Ident)
-		if plain && slices.Contains(before, fs.info.Uses[id]) {
-			return "`return b, a` with named results a and b gives the new a for b; copy it first: `c := a`, then `return b, c`"
+		if id, ok := x.(*ast.Ident); to.Name() == "" || ok && fs.info.Uses[id] == to {
+			continue // not named, or it keeps its value
 		}
-		if to.Name() != "" && (!plain || fs.info.Uses[id] != to) {
-			before = append(before, to)
+		early := fs.writesEarly(x)
+		for j, y := range n.Results {
+			if i != j && fs.uses(y, []types.Object{to}) && (i < j && early || readLate(y) && (i < j || early)) {
+				return "a return like `return b, a` with named results a and b can use a result that it has just set; " +
+					"take new variables first: `x, y := b, a`, then `return x, y`"
+			}
 		}
 	}
 	return ""
+}
+
+func (fs facts) writesEarly(x ast.Expr) bool {
+	switch x.(type) {
+	case *ast.BinaryExpr, *ast.UnaryExpr:
+		return fs.info.Types[x].Value == nil
+	case *ast.CompositeLit:
+		return true
+	}
+	return false
+}
+
+// readLate reports a variable or a part of one.
+func readLate(x ast.Expr) bool {
+	switch x.(type) {
+	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.StarExpr:
+		return true
+	}
+	return false
 }
 
 // losesNew reports new variables that stay at zero because another one gets a
@@ -256,16 +366,24 @@ func (fs facts) losesNew(names, values []ast.Expr, inLoop bool) bool {
 	return false
 }
 
-// seesNew reports a := that sets a variable declared before, and reads it in a
-// later value.
+// seesNew reports a := that sets a variable declared before, and has it as a
+// later value: alone, as &a or in a function. Other expressions are computed
+// before anything is set.
 func (fs facts) seesNew(n *ast.AssignStmt) bool {
 	if len(n.Rhs) < 2 || len(n.Lhs) != len(n.Rhs) {
 		return false
 	}
 	var set []types.Object
 	for i, v := range n.Rhs {
-		if fs.uses(v, set) {
-			return true
+		v = ast.Unparen(v)
+		if u, ok := v.(*ast.UnaryExpr); ok && u.Op == token.AND {
+			v = ast.Unparen(u.X)
+		}
+		switch v.(type) {
+		case *ast.Ident, *ast.FuncLit:
+			if fs.uses(v, set) {
+				return true
+			}
 		}
 		if id, ok := n.Lhs[i].(*ast.Ident); ok && fs.info.Uses[id] != nil {
 			set = append(set, fs.info.Uses[id])
@@ -275,18 +393,41 @@ func (fs facts) seesNew(n *ast.AssignStmt) bool {
 }
 
 // movesKey reports a map element among several targets whose map or key is set
-// by an earlier target.
+// by an earlier target. Setting an element does not move the map it is in, so
+// m[a], m[b] = m[b], m[a] is fine.
 func (fs facts) movesKey(targets []ast.Expr) bool {
-	var set []types.Object
+	var set, parts []types.Object // variables that are set, and those that an element is set of
+	elements := map[string]bool{}
 	for _, x := range targets {
-		if fs.maybeMapElement(x) && fs.uses(x, set) {
-			return true
+		if fs.maybeMapElement(x) {
+			ix := ast.Unparen(x).(*ast.IndexExpr)
+			if fs.uses(x, set) || fs.uses(ix.Index, parts) || mentions(ix.X, elements) {
+				return true
+			}
 		}
-		if v := fs.root(x); v != nil {
+		v := fs.root(x)
+		if _, ok := ast.Unparen(x).(*ast.IndexExpr); ok {
+			elements[types.ExprString(ast.Unparen(x))] = true
+			if v != nil {
+				parts = append(parts, v)
+			}
+		} else if v != nil {
 			set = append(set, v)
 		}
 	}
 	return false
+}
+
+// mentions reports whether x has one of the expressions in it.
+func mentions(x ast.Expr, texts map[string]bool) bool {
+	found := false
+	ast.Inspect(x, func(n ast.Node) bool {
+		if e, ok := n.(ast.Expr); ok && texts[types.ExprString(e)] {
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 // reusesLiteral reports a slice, map or array literal for a variable that may
@@ -297,7 +438,7 @@ func (fs facts) reusesLiteral(names, values []ast.Expr) bool {
 	}
 	for i, v := range values {
 		id, _ := names[i].(*ast.Ident)
-		if lit, ok := v.(*ast.CompositeLit); ok && id != nil && fs.isList(lit) && fs.kept[fs.info.ObjectOf(id)] {
+		if lit, ok := v.(*ast.CompositeLit); ok && id != nil && fs.isList(lit) && (fs.kept[fs.info.ObjectOf(id)] || fs.deferred[fs.info.ObjectOf(id)]) {
 			return true
 		}
 	}
