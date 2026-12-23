@@ -93,7 +93,7 @@ time               A       B
 ## audio
 
 ```sh
-kx audio info memo.mp3                           # format, duration, loudness
+kx audio info memo.mp3                           # format, bit rate, duration, size
 kx audio silence memo.mp3 --min 0.2
 kx audio wave memo.mp3                           # levels as text
 kx audio wave memo.mp3 -o wave.png               # or as an image

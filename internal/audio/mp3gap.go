@@ -64,6 +64,24 @@ func parseMP3Header(b []byte) (mp3Hdr, bool) {
 	return h, true
 }
 
+// mp3Samples is the length per channel of the frames in data, the first of
+// which has the header h. Only a walk over all of them tells: each frame of a
+// file with a variable bit rate has its own size.
+func mp3Samples(data []byte, h mp3Hdr) int64 {
+	n := int64(0)
+	for pos := 0; pos+4 <= len(data); {
+		f, ok := parseMP3Header(data[pos:])
+		if !ok || f.size < 4 || f.mpeg1 != h.mpeg1 || f.rate != h.rate {
+			pos++ // a tag, or damage
+			continue
+		}
+		if pos += f.size; pos <= len(data) {
+			n += int64(f.samples)
+		}
+	}
+	return n
+}
+
 // readGapless looks for a Xing/Info header in the frame at b.
 func readGapless(b []byte) (mp3Gapless, bool) {
 	h, ok := parseMP3Header(b)
