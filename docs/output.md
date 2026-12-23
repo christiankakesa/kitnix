@@ -39,7 +39,7 @@ A flag that takes one value is given once. Repeating it
 ## Writing files
 
 Writes are atomic: a temporary file, synced, then renamed. The file's mode is
-kept.
+kept. Folders missing on the way to an output file are made.
 
 ## Exit codes
 

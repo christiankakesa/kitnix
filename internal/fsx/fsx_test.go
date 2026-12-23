@@ -26,6 +26,42 @@ func TestStageIsPrivateFromTheStart(t *testing.T) {
 	}
 }
 
+// Folders missing on the way to a new file are made; a file in their place is
+// an error and stays.
+func TestMissingFoldersAreMade(t *testing.T) {
+	write := map[string]func(string) error{
+		"WriteFileAtomic": func(p string) error { return WriteFileAtomic(p, []byte("x"), 0o644) },
+		"Output": func(p string) error {
+			tmp, finish, err := Output(p, 0o644)
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(tmp, []byte("x"), 0o644); err != nil {
+				return err
+			}
+			return finish()
+		},
+	}
+	for name, f := range write {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := filepath.Join(dir, "a", "b", "f.txt")
+			if err := f(p); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(p); err != nil || string(got) != "x" {
+				t.Errorf("got %q, %v", got, err)
+			}
+			if err := f(filepath.Join(p, "g.txt")); err == nil {
+				t.Error("no error for a file in the place of a folder")
+			}
+			if got, err := os.ReadFile(p); err != nil || string(got) != "x" {
+				t.Errorf("the file in the way is now %q, %v", got, err)
+			}
+		})
+	}
+}
+
 // A read-only file is replaced, and stays read-only.
 func TestWriteFileAtomicKeepsMode(t *testing.T) {
 	if runtime.GOOS == "windows" {
