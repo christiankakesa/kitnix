@@ -110,11 +110,14 @@ func lockOrder(paths []string) []string {
 	return out
 }
 
+// try is tryLock, but in tests.
+var try = tryLock
+
 func lockOne(ctx context.Context, path string, until time.Time, denied *refusal) (func(), error) {
 	pause := time.Millisecond
 	for {
-		unlock, busy := tryLock(path, denied)
-		if !busy {
+		unlock, busy := try(path, denied)
+		if !busy || denied.final {
 			return unlock, nil
 		}
 		if time.Now().After(until) {
@@ -129,9 +132,13 @@ func lockOne(ctx context.Context, path string, until time.Time, denied *refusal)
 
 // refusal is a row of tries that the system refused, without saying that
 // another program holds the lock.
-type refusal struct{ first, last time.Time }
+type refusal struct {
+	first, last time.Time
+	final       bool // it went on for so long that there is no lock to be had
+}
 
-// add notes one more refusal and gives the time since the first in the row. A
+// add notes one more refusal and gives the time since the first in the row,
+// which is final after a second: a file being deleted takes a moment only. A
 // row ends when nobody has tried for a while: Lock may have waited for another
 // file meanwhile, and what is refused now has another reason.
 func (r *refusal) add(now time.Time) time.Duration {
@@ -139,5 +146,9 @@ func (r *refusal) add(now time.Time) time.Duration {
 		r.first = now
 	}
 	r.last = now
-	return now.Sub(r.first)
+	since := now.Sub(r.first)
+	if since >= time.Second {
+		r.final = true
+	}
+	return since
 }
