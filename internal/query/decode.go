@@ -228,19 +228,37 @@ func decodeCSV(in *core.Input, data []byte, name string) (*doc, error) {
 	return &doc{format: "CSV", values: []any{rows}, columns: header, csv: info}, nil
 }
 
+// uniqueNames gives every column a name of its own. The first of several equal
+// names stays; the others, and columns without one, get a name no column has.
 func uniqueNames(h []string) []string {
 	out := make([]string, len(h))
-	seen := map[string]int{}
+	taken := map[string]bool{}
 	for i, n := range h {
-		n = strings.TrimSpace(n)
+		out[i] = strings.TrimSpace(n)
+		taken[out[i]] = true
+	}
+	unused := func(n string, k int) string {
+		name := n + "_" + strconv.Itoa(k)
+		for ; taken[name]; name = n + "_" + strconv.Itoa(k) {
+			k++
+		}
+		taken[name] = true
+		return name
+	}
+	count := map[string]int{}
+	for i, n := range out {
 		if n == "" {
 			n = "c" + strconv.Itoa(i+1)
+			if taken[n] {
+				n = unused(n, 2)
+			}
+			taken[n] = true
+			out[i] = n
+			continue
 		}
-		seen[n]++
-		if seen[n] > 1 {
-			n += "_" + strconv.Itoa(seen[n])
+		if count[n]++; count[n] > 1 {
+			out[i] = unused(n, count[n])
 		}
-		out[i] = n
 	}
 	return out
 }
