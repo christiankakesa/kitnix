@@ -104,6 +104,17 @@ test: ## Run all tests (-count=1: golden tests read files, never trust the cache
 	$(ffmpeg_note)
 	go test -count=1 ./...
 
+FUZZTIME ?= 30s
+.PHONY: fuzz
+fuzz: ## Run every fuzz target for FUZZTIME (30s) each, one after the other
+	@# -fuzzminimizetime 1x: making a large input smaller can take all the time.
+	@set -e; for f in $$(grep -rl '^func Fuzz' internal --include='*_test.go'); do \
+	  for t in $$(sed -n 's/^func \(Fuzz[A-Za-z0-9_]*\)(.*/\1/p' $$f); do \
+	    echo "== $$(dirname $$f) $$t"; \
+	    go test ./$$(dirname $$f) -run '^$$' -fuzz "^$$t\$$" -fuzztime $(FUZZTIME) -fuzzminimizetime 1x; \
+	  done; \
+	done
+
 .PHONY: golden-update
 golden-update: ## Rewrite golden files from current output; review the git diff after
 	go test -count=1 ./... -update

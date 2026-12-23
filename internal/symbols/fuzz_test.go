@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package symbols
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func FuzzOutline(f *testing.F) {
+	f.Add(".go", []byte("package a\nfunc F() {}\n//line x.go:9\ntype T struct{}\n"))
+	f.Add(".py", []byte("class A:\n  def f(self): pass\n"))
+	f.Add(".ts", []byte("export class A { f(): void {} }\n"))
+	f.Add(".md", []byte("# a\n```\n# b\n```\n"))
+	f.Fuzz(func(t *testing.T, ext string, src []byte) {
+		e, ok := byExt[ext]
+		if !ok || len(src) > 4096 {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		syms, err := e.fn(ctx, src)
+		if err != nil {
+			return
+		}
+		for _, s := range syms {
+			if s.Start < 1 || s.End < s.Start || s.End > countLines(src)+1 {
+				t.Errorf("%s %q at lines %d-%d of %d", s.Kind, s.Name, s.Start, s.End, countLines(src))
+			}
+		}
+	})
+}

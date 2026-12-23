@@ -66,3 +66,19 @@ func TestIsWSLBash(t *testing.T) {
 		}
 	}
 }
+
+// The log holds the same whether a long line is kept or written in parts.
+func FuzzCollect(f *testing.F) {
+	f.Add("a\r\nb\x1b[31mred\x1b[0m\nprogress 1%\rprogress 2%\n", uint16(3))
+	f.Add("\x1b]0;title\x07x\xff\n\n", uint16(70))
+	f.Fuzz(func(t *testing.T, in string, grow uint16) {
+		in = strings.Repeat(in, 1+int(grow)%64)
+		whole, log := collect(in, 0, 5)
+		if want := strings.Count(log, "\n"); whole.n != want {
+			t.Errorf("%d lines, %d in the log", whole.n, want)
+		}
+		if parts, partLog := collect(in, 1, 5); parts.n != whole.n {
+			t.Errorf("%d lines in parts, %d whole; logs of %d and %d bytes", parts.n, whole.n, len(partLog), len(log))
+		}
+	})
+}
