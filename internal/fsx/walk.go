@@ -19,6 +19,9 @@ type WalkOptions struct {
 	MaxDepth int  // 0 = unlimited; children of the root have depth 1
 	// OnVCS, if set, is called with the name of each VCS directory left out.
 	OnVCS func(name string)
+	// OnUnreadable, if set, is called for each directory below the root that
+	// cannot be read. Without it they are left out silently.
+	OnUnreadable func(rel string, err error)
 }
 
 // Entry is one visited path.
@@ -39,7 +42,8 @@ var vcsDirs = map[string]bool{".git": true, ".hg": true, ".svn": true, ".jj": tr
 // Walk visits every entry under root in lexical order, a directory before
 // its content, honouring ignore files and hidden-file rules. The root itself
 // is not passed to fn. Symlinks are reported but never followed.
-// Unreadable directories are skipped silently.
+// A root that cannot be read is an error; for the directories below it see
+// WalkOptions.OnUnreadable.
 func Walk(root string, opt WalkOptions, fn func(Entry) error) error {
 	st, err := os.Stat(root)
 	if err != nil {
@@ -75,7 +79,13 @@ func (w *walker) dir(osPath, rel string, depth int, m *gitignore.Matcher) error 
 	}
 	entries, err := os.ReadDir(osPath)
 	if err != nil {
-		return nil //nolint:nilerr // unreadable directories are skipped by design
+		if depth == 0 {
+			return err
+		}
+		if w.opt.OnUnreadable != nil {
+			w.opt.OnUnreadable(rel, err)
+		}
+		return nil
 	}
 	for _, d := range entries {
 		name := d.Name()
