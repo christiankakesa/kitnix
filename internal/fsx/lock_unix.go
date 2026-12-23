@@ -9,12 +9,11 @@ import (
 	"io/fs"
 	"os"
 	"syscall"
-	"time"
 )
 
 // tryLock locks the file itself, so nothing is left behind, and the system
 // drops the lock if kx is killed. busy means: try again.
-func tryLock(path string, _ *time.Time) (unlock func(), busy bool) {
+func tryLock(path string, _ *refusal) (unlock func(), busy bool) {
 	none := func() {}
 	f, err := flock(path, os.O_RDONLY)
 	if errors.Is(err, syscall.EBADF) {

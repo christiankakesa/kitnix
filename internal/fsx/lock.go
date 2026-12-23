@@ -30,7 +30,7 @@ const holdWait = 250 * time.Millisecond
 // is not locked. The error is ErrBusy or that of ctx.
 func Lock(ctx context.Context, paths ...string) (unlock func(), err error) {
 	end := time.Now().Add(lockWait)
-	denied := map[string]*time.Time{} // over all the tries, see tryLock on Windows
+	denied := map[string]*refusal{} // over all the tries, see tryLock on Windows
 	for {
 		unlock, err = lockAll(ctx, paths, end, denied)
 		if !errors.Is(err, ErrBusy) || time.Now().After(end) {
@@ -45,7 +45,7 @@ func Lock(ctx context.Context, paths ...string) (unlock func(), err error) {
 }
 
 // lockAll locks all files or none.
-func lockAll(ctx context.Context, paths []string, end time.Time, denied map[string]*time.Time) (unlock func(), err error) {
+func lockAll(ctx context.Context, paths []string, end time.Time, denied map[string]*refusal) (unlock func(), err error) {
 	var held []func()
 	unlock = func() {
 		for _, u := range slices.Backward(held) {
@@ -59,7 +59,7 @@ func lockAll(ctx context.Context, paths []string, end time.Time, denied map[stri
 			until = t
 		}
 		if denied[p] == nil {
-			denied[p] = new(time.Time)
+			denied[p] = &refusal{}
 		}
 		u, err := lockOne(ctx, p, until, denied[p])
 		if err != nil {
@@ -110,7 +110,7 @@ func lockOrder(paths []string) []string {
 	return out
 }
 
-func lockOne(ctx context.Context, path string, until time.Time, denied *time.Time) (func(), error) {
+func lockOne(ctx context.Context, path string, until time.Time, denied *refusal) (func(), error) {
 	pause := time.Millisecond
 	for {
 		unlock, busy := tryLock(path, denied)
@@ -125,4 +125,19 @@ func lockOne(ctx context.Context, path string, until time.Time, denied *time.Tim
 		}
 		pause = min(2*pause, 20*time.Millisecond)
 	}
+}
+
+// refusal is a row of tries that the system refused, without saying that
+// another program holds the lock.
+type refusal struct{ first, last time.Time }
+
+// add notes one more refusal and gives the time since the first in the row. A
+// row ends when nobody has tried for a while: Lock may have waited for another
+// file meanwhile, and what is refused now has another reason.
+func (r *refusal) add(now time.Time) time.Duration {
+	if now.Sub(r.last) > holdWait {
+		r.first = now
+	}
+	r.last = now
+	return now.Sub(r.first)
 }
