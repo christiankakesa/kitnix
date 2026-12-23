@@ -47,6 +47,20 @@ func TestLock(t *testing.T) {
 	unlock()
 }
 
+func TestRefusal(t *testing.T) {
+	var r refusal
+	now := time.Now()
+	for i, c := range []struct{ wait, want time.Duration }{
+		{0, 0}, {holdWait / 2, holdWait / 2}, {holdWait, holdWait * 3 / 2}, // one row
+		{holdWait * 2, 0}, {holdWait / 2, holdWait / 2}, // after a pause, a new one
+	} {
+		now = now.Add(c.wait)
+		if got := r.add(now); got != c.want {
+			t.Errorf("refusal %d: %s since the first, want %s", i, got, c.want)
+		}
+	}
+}
+
 // The holder replaces the file, as an edit does: whoever waited must see it.
 func TestLockFollowsRename(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "n")

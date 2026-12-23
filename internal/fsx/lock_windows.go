@@ -23,9 +23,8 @@ const (
 // file cannot be replaced. Windows deletes the lock file when the handle is
 // closed, also if kx is killed. busy means: try again.
 //
-// denied is when the lock file was first refused in a row of refusals; the zero
-// time if it was not.
-func tryLock(path string, denied *time.Time) (unlock func(), busy bool) {
+// denied is the row of refusals this lock file is in.
+func tryLock(path string, denied *refusal) (unlock func(), busy bool) {
 	none := func() {}
 	sum := sha256.Sum256([]byte(strings.ToLower(path)))
 	dir := filepath.Join(os.TempDir(), "kx-locks")
@@ -40,24 +39,24 @@ func tryLock(path string, denied *time.Time) (unlock func(), busy bool) {
 		syscall.FILE_ATTRIBUTE_NORMAL|fileFlagDeleteOnClose, 0)
 	switch {
 	case err == nil:
-		*denied = time.Time{}
+		*denied = refusal{}
 		return func() { _ = syscall.CloseHandle(h) }, false
 	case errors.Is(err, errSharingViolation):
-		*denied = time.Time{}
+		*denied = refusal{}
 		return none, true
 	case errors.Is(err, syscall.ERROR_ACCESS_DENIED):
 		// The file is being deleted, which takes a moment; or the folder is
 		// not writable, and then there are no locks.
-		if denied.IsZero() {
+		since := denied.add(time.Now())
+		if since == 0 {
 			f, err := os.CreateTemp(dir, "probe-")
 			if err != nil {
 				return none, false
 			}
 			_ = f.Close()
 			_ = os.Remove(f.Name())
-			*denied = time.Now()
 		}
-		return none, time.Since(*denied) < time.Second
+		return none, since < time.Second
 	}
 	return none, false
 }
