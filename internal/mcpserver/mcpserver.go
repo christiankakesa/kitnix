@@ -137,7 +137,7 @@ func listSchema(item map[string]any, usage string) map[string]any {
 
 // Schema builds the JSON Schema of a command's parameters. limit is the
 // default limit it announces.
-func Schema(c *core.Command, limit int) map[string]any {
+func Schema(c *core.Command, limit int) map[string]any { // any-ok: JSON to encode
 	props := map[string]any{}
 	var required []string
 	for _, a := range c.Args {
@@ -190,6 +190,8 @@ func flagSchema(f core.Flag) map[string]any {
 			item["enum"] = f.Values
 		}
 		return listSchema(item, d)
+	case core.String, core.Duration:
+		m["type"] = "string"
 	default:
 		m["type"] = "string"
 	}
