@@ -7,12 +7,14 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
+	"slices"
 	"strings"
 
 	"github.com/christiankakesa/kitnix/internal/core"
 )
 
-// Known yaegi v0.16.3 bugs (still on its master) that give silent wrong
+// Known yaegi v0.16.3 bugs that give silent wrong
 // answers. probe refuses scripts that hit them, with the rewrite to use.
 //
 //  1. A two-value type assertion `v, ok := x.(T)` or map lookup
@@ -23,18 +25,18 @@ import (
 //     (v keeps the previous iteration's value).
 //  2. `case a, b:` in a switch with no tag tests only a
 //     (github.com/traefik/yaegi/issues/1789).
-
-// parseScript parses src as a file, or as the body of main when it has no
-// package clause. It returns the line offset of the wrapper (0 or 2).
-func parseScript(src string) (*ast.File, *token.FileSet, int, error) {
-	fset := token.NewFileSet()
-	if strings.Contains(src, "package ") {
-		f, err := parser.ParseFile(fset, "", src, 0)
-		return f, fset, 0, err
-	}
-	f, err := parser.ParseFile(fset, "", "package main\nfunc main() {\n"+src+"\n}\n", 0)
-	return f, fset, 2, err
-}
+//  3. In an assignment of several values, a source that can write straight
+//     to its target turns the whole statement into a no-op (interp/cfg.go,
+//     "attempt to optimize by skipping the assign operation"), so the other
+//     targets keep their old values. With `=` such a source is a call, a
+//     receive or a composite literal; with `:=` and `var` it is one of the
+//     last two. Calls also run in order, so `a, b = f(b), f(a)` uses the new a.
+//  4. One source with several results stores nothing in a map element:
+//     `m[k], err = f()` sets err only (assignFromCall in interp/run.go, and
+//     its likes for lookups, assertions and receives).
+//  5. `for i = range x`, with `=`, leaves the i of outside the loop unset.
+//  6. A range loop, or a for loop with a post statement, whose body is empty
+//     ends the function it is in (interp/cfg.go takes body.child[0]).
 
 type finding struct {
 	line int
@@ -45,6 +47,7 @@ type prober struct {
 	inLoop bool
 	fset   *token.FileSet
 	shift  int
+	info   *types.Info
 	found  *[]finding
 }
 
@@ -62,11 +65,27 @@ func (p prober) Visit(n ast.Node) ast.Visitor {
 		q := p
 		q.inLoop = n.Body != nil && hasGoto(n.Body)
 		return q
-	case *ast.ForStmt, *ast.RangeStmt:
+	case *ast.ForStmt:
+		if n.Post != nil && isEmpty(n.Body) {
+			p.add(n.Pos(), emptyLoop)
+		}
+		q := p
+		q.inLoop = true
+		return q
+	case *ast.RangeStmt:
+		if isEmpty(n.Body) {
+			p.add(n.Pos(), emptyLoop)
+		}
+		if n.Tok == token.ASSIGN && !allBlank([]ast.Expr{n.Key, n.Value}) {
+			p.add(n.Pos(), "`for i = range x` does not set the i of outside the loop; write `for j := range x { i = j; … }`")
+		}
 		q := p
 		q.inLoop = true
 		return q
 	case *ast.AssignStmt:
+		if msg := p.lostAssign(n); msg != "" {
+			p.add(n.Pos(), msg)
+		}
 		if len(n.Lhs) == 2 && len(n.Rhs) == 1 {
 			form := ":="
 			if n.Tok != token.DEFINE {
@@ -77,6 +96,13 @@ func (p prober) Visit(n ast.Node) ast.Visitor {
 			}
 		}
 	case *ast.ValueSpec:
+		names := make([]ast.Expr, len(n.Names))
+		for i, id := range n.Names {
+			names[i] = id
+		}
+		if losesNew(names, n.Values) {
+			p.add(n.Pos(), "`var a, b = x, []T{…}` "+lostNew+"`var`")
+		}
 		if len(n.Names) == 2 && len(n.Values) == 1 {
 			if msg := staleCommaOk(n.Names[0], n.Names[1], n.Values[0], "var", p.inLoop); msg != "" {
 				p.add(n.Pos(), msg)
@@ -92,6 +118,93 @@ func (p prober) Visit(n ast.Node) ast.Visitor {
 		}
 	}
 	return p
+}
+
+const (
+	emptyLoop = "a loop with an empty body ends the script there, without an error; write `continue` in it"
+	lostNew   = "leaves a at its zero value when another value is a literal like []T{…} or a receive <-ch; give each variable its own "
+)
+
+// lostAssign explains bugs 3 and 4 in an assignment, or returns "".
+func (p prober) lostAssign(n *ast.AssignStmt) string {
+	switch {
+	case n.Tok == token.DEFINE:
+		if losesNew(n.Lhs, n.Rhs) {
+			return "`a, b := x, []T{…}` " + lostNew + "`:=`"
+		}
+	case len(n.Rhs) > 1:
+		if !allBlank(n.Lhs) && slices.ContainsFunc(n.Rhs, func(x ast.Expr) bool { return p.isCall(x) || writesItself(x) }) {
+			return "`a, b = x, f()` can lose x, or use a new value too early, when a value is a call, a receive or a literal like []T{…}; " +
+				"assign one per line, first to new variables if they need each other's old values"
+		}
+	case len(n.Lhs) > 1:
+		if slices.ContainsFunc(n.Lhs, p.maybeMapElement) {
+			return "`m[k], err = f()` stores nothing in a map m; write `v, err := f()`, then `m[k] = v`"
+		}
+	}
+	return ""
+}
+
+// losesNew reports bug 3 for new variables. When every source is of the kind
+// that writes to its own target, nothing is lost.
+func losesNew(names, values []ast.Expr) bool {
+	if len(values) < 2 || len(names) != len(values) || !slices.ContainsFunc(values, writesItself) {
+		return false
+	}
+	for i, v := range values {
+		if !writesItself(v) && !isBlank(names[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// writesItself reports a composite literal (not &T{…}) or a receive.
+func writesItself(x ast.Expr) bool {
+	switch x := x.(type) {
+	case *ast.CompositeLit:
+		return true
+	case *ast.UnaryExpr:
+		return x.Op == token.ARROW
+	}
+	return false
+}
+
+// isCall reports a call that is not known to be a conversion.
+func (p prober) isCall(x ast.Expr) bool {
+	call, ok := x.(*ast.CallExpr)
+	return ok && !p.info.Types[call.Fun].IsType()
+}
+
+// maybeMapElement reports x[k] unless x is known to be no map. The types of
+// packages other than kx are not known here.
+func (p prober) maybeMapElement(x ast.Expr) bool {
+	ix, ok := ast.Unparen(x).(*ast.IndexExpr)
+	if !ok {
+		return false
+	}
+	t := p.info.TypeOf(ix.X)
+	if t == nil {
+		return true
+	}
+	switch t.Underlying().(type) {
+	case *types.Slice, *types.Array, *types.Pointer: // a pointer to an array
+		return false
+	}
+	return true
+}
+
+// isEmpty reports a block without a statement that does something.
+func isEmpty(b *ast.BlockStmt) bool {
+	return !slices.ContainsFunc(b.List, func(s ast.Stmt) bool {
+		_, empty := s.(*ast.EmptyStmt)
+		return !empty
+	})
+}
+
+// allBlank reports whether every target is _ or not there.
+func allBlank(xs []ast.Expr) bool {
+	return !slices.ContainsFunc(xs, func(x ast.Expr) bool { return x != nil && !isBlank(x) })
 }
 
 // staleCommaOk explains bug 1 when v, ok (form ":=", "=" or "var") takes
@@ -153,12 +266,15 @@ func isBlank(x ast.Expr) bool {
 // probe returns a usage error naming every known-bug pattern in src, or nil.
 // Code that does not parse is left to the interpreter's own error.
 func probe(src string) error {
-	f, fset, shift, perr := parseScript(src)
-	if perr != nil {
-		return nil //nolint:nilerr // unparsable code gets the interpreter's own error
+	f, fset, shift := parseWithKx(src)
+	if f == nil {
+		return nil
 	}
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
+	conf := types.Config{Importer: kxOnly{}, Error: func(error) {}} // what it can tell in spite of errors
+	_, _ = conf.Check("main", fset, []*ast.File{f}, info)
 	var found []finding
-	ast.Walk(prober{fset: fset, shift: shift, found: &found}, f)
+	ast.Walk(prober{fset: fset, shift: shift, info: info, found: &found}, f)
 	if len(found) == 0 {
 		return nil
 	}
@@ -179,7 +295,8 @@ func asMain(src string) (body, printed string, ok bool) {
 	}
 	const head = "package main\nfunc main() {\n"
 	body = head + src + "\n}\n"
-	f, fset, _, err := parseScript(src)
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "", body, 0)
 	if err != nil || len(f.Decls) != 1 {
 		return "", "", false
 	}

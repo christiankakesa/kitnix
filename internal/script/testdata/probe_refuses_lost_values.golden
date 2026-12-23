@@ -1,0 +1,15 @@
+$ kx eval 'n, s := 5, []int{4}
+n, s = 6, append(s, 1)
+m := map[string]int{}
+var err error
+m["a"], err = strconv.Atoi("7")
+for n = range s {}
+fmt.Println(n, s, m, err)'
+[stderr]
+error: script not run: it uses a pattern the Go interpreter (yaegi) gets wrong without an error
+next: line 1: `a, b := x, []T{…}` leaves a at its zero value when another value is a literal like []T{…} or a receive <-ch; give each variable its own `:=`
+next: line 2: `a, b = x, f()` can lose x, or use a new value too early, when a value is a call, a receive or a literal like []T{…}; assign one per line, first to new variables if they need each other's old values
+next: line 5: `m[k], err = f()` stores nothing in a map m; write `v, err := f()`, then `m[k] = v`
+next: line 6: a loop with an empty body ends the script there, without an error; write `continue` in it
+next: line 6: `for i = range x` does not set the i of outside the loop; write `for j := range x { i = j; … }`
+[exit 2]
