@@ -88,7 +88,7 @@ func Probe(ctx context.Context, path, display string) (*Info, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := runTool(ctx, ffprobe, 30*time.Second, "-v", "error", "-of", "json", "-show_format", "-show_streams", fileArg(path))
+	out, err := runTool(ctx, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, inputArgs(path)...)...)
 	if err != nil {
 		var ke *core.Error
 		if errors.As(err, &ke) && ke.Code == core.ExitFailed {
