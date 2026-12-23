@@ -160,30 +160,36 @@ func under(rel, base string) (string, bool) {
 	return "", false
 }
 
+// matchSegs matches names against segments, where "**" is any number of names.
+// Only the last "**" is ever tried with more names: what an earlier one could
+// take instead, the last one can take, too. So the work stays small whatever
+// the pattern.
 func matchSegs(pat, parts []string) bool {
-	for len(pat) > 0 {
-		if pat[0] == "**" {
-			rest := pat[1:]
-			if len(rest) == 0 {
-				// A trailing "/**" matches everything inside, but not the
-				// directory itself; a lone "**" (from an unanchored "**")
-				// matches anything.
-				return len(parts) >= 1
-			}
-			for i := 0; i <= len(parts); i++ {
-				if matchSegs(rest, parts[i:]) {
+	i, j := 0, 0
+	star, from := -1, 0 // the last "**", and where the names after it begin
+	for j < len(parts) {
+		if i < len(pat) {
+			if pat[i] == "**" {
+				if i == len(pat)-1 {
+					// A trailing "/**" matches everything inside, but not the
+					// directory itself; a lone "**" matches anything.
 					return true
 				}
+				star, from = i, j
+				i++
+				continue
 			}
+			if ok, err := path.Match(pat[i], parts[j]); err == nil && ok {
+				i++
+				j++
+				continue
+			}
+		}
+		if star < 0 {
 			return false
 		}
-		if len(parts) == 0 {
-			return false
-		}
-		if ok, err := path.Match(pat[0], parts[0]); err != nil || !ok {
-			return false
-		}
-		pat, parts = pat[1:], parts[1:]
+		from++
+		i, j = star+1, from
 	}
-	return len(parts) == 0
+	return i == len(pat)
 }

@@ -171,7 +171,9 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		go func() {
 			defer wg.Done()
 			for j := range work {
-				results[j.idx] = scanFile(j, o, pre)
+				if err := core.Guard("kx search", func() { results[j.idx] = scanFile(j, o, pre) }); err != nil {
+					results[j.idx] = scanResult{status: scanError, err: err}
+				}
 			}
 		}()
 	}

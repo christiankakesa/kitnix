@@ -182,7 +182,11 @@ func extractAll(ctx context.Context, jobs []job) []job {
 	for range min(runtime.GOMAXPROCS(0), max(len(jobs), 1)) {
 		wg.Go(func() {
 			for i := range next {
-				jobs[i].file, jobs[i].err = Extract(ctx, jobs[i].osPath, jobs[i].display)
+				if err := core.Guard("kx symbols", func() {
+					jobs[i].file, jobs[i].err = Extract(ctx, jobs[i].osPath, jobs[i].display)
+				}); err != nil {
+					jobs[i].file, jobs[i].err = nil, err
+				}
 			}
 		})
 	}
