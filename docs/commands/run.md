@@ -85,15 +85,24 @@ The interpreter (yaegi v0.16.3) has its own limits:
   - An assignment of several values can lose some: `n, s := 5, []int{4}` leaves
     `n` at 0, and `a, b = x, f()` leaves `a` as it was. kx refuses `:=` and `var`
     with a literal such as `[]T{…}` or a receive `<-c` among other values, and `=`
-    also with a call. Give each variable its own assignment. `a, b := f(), g()`,
-    `a, b = b, a` and `v, err := f()` are fine.
+    also with a call. `n, seen := 0, map[string]bool{}` is fine outside a loop, and
+    so are `a, b := f(), g()`, `a, b = b, a` and `v, err := f()`.
   - `m[k], err = f()` stores nothing in a map: write `v, err := f()`, then
     `m[k] = v`. Slices are fine; where kx cannot tell which of them it is, it
     refuses, too.
-  - `for i = range x`, with `=`, does not set the `i` of outside the loop: use
-    `:=` and copy it.
-  - A loop with an empty body, `for range c {}`, ends the script there: write
-    `continue` in it. `for f() {}` is fine.
+  - `a, c := b, a` with an `a` from before, `k, m[k] = x, y` and `return b, a` with
+    named results use a value that was just replaced.
+  - `s[i] = <-c` sets nothing, and neither does `v = T{…}` of a struct for a `v`
+    that a closure or a pointer shares: use a new variable, `t := T{…}; v = t`.
+  - `m[k] = -x` into a value of type `any` can end the script: write `v := -x` first.
+  - A function deferred in a loop sees the last turn. So does a closure that is
+    kept, for `v := []T{…}` in the loop and for `j` in `for i, j := …`.
+  - `for i = range x`, with `=`, does not set the `i` of outside the loop, and
+    `case v = <-c:` in a select does not set `v`: use `:=` and copy it.
+  - A loop with an empty body, `for range list {}`, ends the script there: write
+    `continue` in it. Over a channel it is fine, and so is `for f() {}`.
+
+  These are the ones known so far. Check a result that matters another way.
 - `os.Stdout`, `os.Stderr` and `os.Stdin` are kx's captured streams, and stdin is
   empty. Relative paths start from the process's working directory.
 - Paging with `--offset` runs the script again.
