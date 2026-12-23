@@ -14,7 +14,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/jfreymuth/oggvorbis"
 	"github.com/mewkiz/flac"
@@ -40,7 +43,8 @@ type Source struct {
 	Rate     int
 	Channels int
 	Frames   int64  // total frames; -1 if unknown
-	Approx   bool   // Frames is an estimate (MP3 without a Xing header)
+	Approx   bool   // Frames is about right (MP3 without a Xing header, ffmpeg)
+	Guessed  bool   // Frames may be far off, or unknown: see measure
 	Decoder  string // "go" or "ffmpeg"
 	Vorbis   bool   // channels in Vorbis order (FL FC FR BL BR LFE), not WAVE order
 	Bytes    int64
@@ -324,11 +328,10 @@ func openMP3(f *os.File, size int64) (*Source, error) {
 		start += gap.infoSize
 		s.Codec = ""
 	} else {
-		total = int64(float64(len(data)-start) * 8 / float64(h.kbps*1000) * float64(h.rate))
-		s.Approx = true
-		s.Codec = fmt.Sprintf("%d kb/s", h.kbps)
+		total = mp3Samples(data[start:], h)
+		s.Approx = true // the delay of the encoder is not known
 	}
-	if hasGap && total > 0 {
+	if total > 0 {
 		kbps := float64(len(data)-start) * 8 / (float64(total) / float64(h.rate)) / 1000
 		s.Codec = fmt.Sprintf("%.0f kb/s", kbps)
 	}
@@ -408,6 +411,9 @@ func openFFmpeg(ctx context.Context, path, display, why string) (*Source, error)
 		"-map", "0:a:0", "-f", "f32le", "-c:a", "pcm_f32le", "pipe:1")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind
+	src := &Source{}
+	warned := false
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -438,6 +444,10 @@ func openFFmpeg(ctx context.Context, path, display, why string) (*Source, error)
 			}
 			return 0, core.Errf(core.ExitFailed, "", "ffmpeg failed decoding %s: %s", display, lastLine(stderr.String()))
 		}
+		if msg := lastLine(stderr.String()); msg != "" && !warned {
+			warned = true
+			src.Note += "; it reported errors, so some audio may be missing: " + ffPrefix.ReplaceAllString(msg, "")
+		}
 		if err == nil || errors.Is(err, io.ErrUnexpectedEOF) {
 			err = io.EOF
 		}
@@ -447,7 +457,8 @@ func openFFmpeg(ctx context.Context, path, display, why string) (*Source, error)
 	if info.Duration > 0 {
 		frames = int64(math.Round(info.Duration * float64(a.SampleRate)))
 	}
-	return &Source{Format: info.Format, Codec: a.Codec, Rate: a.SampleRate, Channels: ch, Frames: frames, Approx: true,
+	*src = Source{Format: info.Format, Codec: a.Codec, Rate: a.SampleRate, Channels: ch, Frames: frames, Approx: true,
+		Guessed: frames < 0 || strings.HasPrefix(info.Format, "raw ") || strings.HasPrefix(info.Format, "MP2/3 "),
 		Decoder: "ffmpeg", Bytes: info.Bytes, Note: "decoded by ffmpeg (" + why + ")", read: read,
 		close: func() error {
 			if cmd.ProcessState == nil && cmd.Process != nil {
@@ -455,8 +466,38 @@ func openFFmpeg(ctx context.Context, path, display, why string) (*Source, error)
 				_ = cmd.Wait()
 			}
 			return nil
-		}}, nil
+		}}
+	return src, nil
 }
+
+// measure replaces a guessed length by the real one, which takes a pass over
+// the whole file. s is used up then: the result is to be read instead.
+func measure(ctx context.Context, s *Source, path, display string) (*Source, error) {
+	if !s.Guessed {
+		return s, nil
+	}
+	n := int64(0)
+	for buf := make([]float32, 8192*s.Channels); ; {
+		k, err := s.Read(buf)
+		n += int64(k)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return s, err
+		}
+	}
+	_ = s.Close()
+	again, err := Open(ctx, path, display)
+	if err != nil {
+		return s, err
+	}
+	again.Frames, again.Guessed, again.Approx = n, false, false
+	return again, nil
+}
+
+// ffPrefix is what ffmpeg puts before its messages: [aac @ 0x5746ae2845c0].
+var ffPrefix = regexp.MustCompile(`^(\[[^\]]*\] *)+`)
 
 func lastLine(s string) string {
 	s = string(bytes.TrimSpace([]byte(s)))

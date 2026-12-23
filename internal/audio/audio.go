@@ -73,6 +73,9 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		return nil, err
 	}
 	defer func() { _ = s.Close() }()
+	if s, err = measure(ctx, s, in.Path(src), src); err != nil {
+		return nil, runErr(in, src, err)
+	}
 	from, to, err := span(in, s.Seconds())
 	if err != nil {
 		return nil, err
@@ -89,19 +92,23 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		res, err = transcribe(ctx, in, s, src, from, to)
 	}
 	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, core.Errf(core.ExitTimeout, "raise --timeout, or analyse a part with --from/--to", "stopped after %s", in.Duration("timeout"))
-		}
-		var ke *core.Error
-		if !errors.As(err, &ke) {
-			err = core.Errf(core.ExitPrecondition, "", "%s: %v", src, err)
-		}
-		return nil, err
+		return nil, runErr(in, src, err)
 	}
 	if s.Note != "" {
 		res.Footer = append(res.Footer, "note: "+s.Note)
 	}
 	return res, nil
+}
+
+func runErr(in *core.Input, src string, err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return core.Errf(core.ExitTimeout, "raise --timeout, or analyse a part with --from/--to", "stopped after %s", in.Duration("timeout"))
+	}
+	var ke *core.Error
+	if errors.As(err, &ke) {
+		return err
+	}
+	return core.Errf(core.ExitPrecondition, "", "%s: %v", src, err)
 }
 
 // describe is the one-line summary of a source.

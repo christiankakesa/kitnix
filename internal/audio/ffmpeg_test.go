@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/exttool"
@@ -130,4 +131,65 @@ func TestAgainstFFmpeg(t *testing.T) {
 			t.Errorf("kx %.2f LUFS, ffmpeg %s", a.LUFS, fmt.Sprint(want))
 		}
 	})
+}
+
+// The length of a file without one in its header comes from its frames, not
+// from its first bit rate: half of this one is silence.
+func TestLengthWithoutHeader(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	for name, args := range map[string][]string{
+		"vbr.mp3": {"-c:a", "libmp3lame", "-q:a", "4", "-write_xing", "0"},
+		"raw.aac": {"-c:a", "aac", "-b:a", "128k"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := filepath.Join(dir, name)
+			a := append([]string{"-loglevel", "error", "-f", "lavfi", "-i", "aevalsrc='if(lt(t,10),0.4*sin(2*PI*440*t),0)':s=44100:d=20"}, args...)
+			if out, err := exec.Command(ff, append(a, p)...).CombinedOutput(); err != nil {
+				t.Skipf("this ffmpeg cannot make %s: %s", name, out)
+			}
+			s, err := Open(context.Background(), p, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err = measure(context.Background(), s, p, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if d := s.Seconds(); math.Abs(d-20) > 0.2 {
+				t.Fatalf("%.2f s, want 20", d)
+			}
+			a20, err := Analyze(context.Background(), s, Options{Buckets: 20})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a20.Env[8] < 0.3 || a20.Env[12] > 0.01 {
+				t.Errorf("levels per second: %v", a20.Env)
+			}
+		})
+	}
+}
+
+// ffmpeg ends well after damage. kx says what it said.
+func TestDamagedNote(t *testing.T) {
+	ff := needFFmpeg(t)
+	p := filepath.Join(t.TempDir(), "d.aac")
+	if out, err := exec.Command(ff, "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=5", "-c:a", "aac", p).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := len(b) / 2; i < len(b)/2+3000; i++ {
+		b[i] = byte(i * i >> 3)
+	}
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := kxDecode(t, p)
+	if !strings.Contains(s.Note, "reported errors") || strings.Contains(s.Note, "0x") {
+		t.Errorf("note: %s", s.Note)
+	}
 }
