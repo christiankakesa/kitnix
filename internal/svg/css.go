@@ -439,16 +439,8 @@ func (c *compound) matches(n *node) bool {
 		return false
 	}
 	if len(c.classes) > 0 {
-		cls := strings.Fields(n.attrs["class"])
 		for _, want := range c.classes {
-			found := false
-			for _, have := range cls {
-				if have == want {
-					found = true
-					break
-				}
-			}
-			if !found {
+			if !n.hasWord("class", want) {
 				return false
 			}
 		}
@@ -464,13 +456,7 @@ func (c *compound) matches(n *node) bool {
 				return false
 			}
 		case '~':
-			found := false
-			for _, w := range strings.Fields(v) {
-				if w == a[1] {
-					found = true
-				}
-			}
-			if !found {
+			if !n.hasWord(a[0], a[1]) {
 				return false
 			}
 		}

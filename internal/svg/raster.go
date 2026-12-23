@@ -71,17 +71,19 @@ func rasterizeInto(rb *rasterBuf, polys [][]point, rule int, clip image.Rectangl
 		rb.lo[y], rb.hi[y] = stride, -1
 	}
 	ox, oy := float64(r.Min.X), float64(r.Min.Y)
-	edges := 0
+	work := 0.0 // cells touched, about
 	for _, p := range polys {
 		n := len(p)
 		if n < 2 {
 			continue
 		}
 		for i := 0; i < n; i++ {
-			if edges++; rb.check != nil && edges&4095 == 0 {
-				rb.check()
-			}
 			a, c := p[i], p[(i+1)%n]
+			work += 16 + min(math.Abs(a.x-c.x), float64(w)) + min(math.Abs(a.y-c.y), float64(h))
+			if rb.check != nil && work > 1<<22 {
+				rb.check()
+				work = 0
+			}
 			line(acc, rb.lo, rb.hi, stride, w, h, a.x-ox, a.y-oy, c.x-ox, c.y-oy)
 		}
 	}

@@ -28,6 +28,11 @@ func TestLimits(t *testing.T) {
 		fmt.Fprintf(&results, `<feOffset dx="1" result="r%d"/>`, i)
 		fmt.Fprintf(&merge, `<feMergeNode in="r%d"/>`, i)
 	}
+	var curves, onCurves strings.Builder
+	for i := range 100 {
+		fmt.Fprintf(&curves, `<path id="c%d" d="M0 0q9e9 0 1 1%s"/>`, i, rep("t1 1 2 2", 300))
+		fmt.Fprintf(&onCurves, `<textPath href="#c%d">a</textPath>`, i)
+	}
 	const big = `width="4000" height="4000"`
 	for _, c := range []struct {
 		name, attrs, body string
@@ -46,6 +51,10 @@ func TestLimits(t *testing.T) {
 		{"round dashes", "", `<path stroke="red" stroke-width="99999" stroke-linecap="round" stroke-dasharray="1" d="M0 0H900000"/>`, errLimit},
 		{"dashes in many lines", "", `<path stroke="red" stroke-dasharray=".01" d="` + rep("M0 0H9000", 9) + `"/>`, errLimit},
 		{"long text", "", `<text>` + rep("a", maxChars+1) + `</text>`, errLimit},
+		{"curves", "", `<path d="M0 0q9e9 0 1 1` + rep("t1 1 2 2", 100000) + `"/>`, errLimit},
+		{"text on one long path", "", `<path id="p" fill="none" d="M0 0` + rep("h1v1", 25000) + `"/><text>` + rep(`<textPath href="#p">a</textPath>`, 20000) + `</text>`, nil},
+		{"text on curves", "", `<defs>` + curves.String() + `</defs><text>` + onCurves.String() + `</text>`, errLimit},
+		{"clip to huge text", "", `<clipPath id="c"><text font-size="1e9">` + rep("8", 200000) + `</text></clipPath><rect width="9" height="9" clip-path="url(#c)"/>`, errLimit},
 		{"huge size", `width="1e300" height="1"`, ``, errLimit},
 		{"size over 64 bits", `width="4294967296" height="4294967296"`, ``, errLimit},
 	} {
@@ -79,10 +88,11 @@ func TestDeadline(t *testing.T) {
 		fmt.Fprintf(&points, "%d %d ", i%7*500, i%2*4000)
 	}
 	for name, body := range map[string]string{
-		"rules":  `<style>` + rep("a b{x:y}", 100000) + `</style>` + rep("<g/>", 100000),
-		"merge":  `<filter id="f" x="0" y="0" width="1" height="1"><feMerge>` + rep(`<feMergeNode in="SourceGraphic"/>`, 5000) + `</feMerge></filter><rect width="4000" height="4000" filter="url(#f)"/>`,
-		"points": `<polygon points="` + points.String() + `"/>`,
-		"spans":  `<text>` + rep(`<tspan textLength="5">ab</tspan>`, 100000) + `</text>`,
+		"rules":   `<style>` + rep("a b{x:y}", 100000) + `</style>` + rep("<g/>", 100000),
+		"merge":   `<filter id="f" x="0" y="0" width="1" height="1"><feMerge>` + rep(`<feMergeNode in="SourceGraphic"/>`, 5000) + `</feMerge></filter><rect width="4000" height="4000" filter="url(#f)"/>`,
+		"points":  `<polygon points="` + points.String() + `"/>`,
+		"classes": `<style>` + rep(".a{x:y}", 50000) + rep("[class~=a]{x:y}", 50000) + `</style><g class="` + rep("b ", 1000000) + `"/>` + rep("<g/>", 100000),
+		"spans":   `<text>` + rep(`<tspan textLength="5">ab</tspan>`, 100000) + `</text>`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)

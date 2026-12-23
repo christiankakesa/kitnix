@@ -6,6 +6,7 @@ import (
 	"embed"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"sync"
 	"unicode"
@@ -226,22 +227,34 @@ type alongPath struct {
 	offset float64
 }
 
-func newAlongPath(p *path, m matrix, offset string, lc lengthCtx) *alongPath {
-	ap := &alongPath{}
-	if lines := p.transform(m).flatten(0.05); len(lines) > 0 {
-		l := lines[0] // text follows the first subpath
-		for _, q := range l.pts {
-			if n := len(ap.pts); n > 0 {
-				ap.cum = append(ap.cum, ap.cum[n-1]+q.sub(ap.pts[n-1]).len())
-			} else {
-				ap.cum = append(ap.cum, 0)
-			}
-			ap.pts = append(ap.pts, q)
+// textPaths holds the lines of each path with text on it: many <textPath> can
+// refer to the same one.
+type textPaths struct {
+	m      map[*node]*alongPath
+	points int
+}
+
+// textPath gives the line for text along ref, a <path>; nil if it has none.
+func (r *renderer) textPath(ref *node, offset string, lc lengthCtx) *alongPath {
+	line, ok := r.textPaths.m[ref]
+	if !ok {
+		line = &alongPath{}
+		if lines := parsePathData(ref.attr("d")).transform(r.styleOf(ref).transform).flatten(0.05, r.checkDeadline); len(lines) > 0 {
+			line.pts = lines[0].pts // text follows the first subpath
 		}
+		if r.textPaths.points += len(line.pts); r.textPaths.points > maxPoints {
+			panic(tooManyPoints())
+		}
+		line.cum = make([]float64, len(line.pts))
+		for i := 1; i < len(line.pts); i++ {
+			line.cum[i] = line.cum[i-1] + line.pts[i].sub(line.pts[i-1]).len()
+		}
+		r.textPaths.m[ref] = line
 	}
-	if len(ap.pts) < 2 {
+	if len(line.pts) < 2 {
 		return nil
 	}
+	ap := &alongPath{pts: line.pts, cum: line.cum}
 	if l, ok := parseLength(offset); ok {
 		if l.unit == "%" {
 			ap.offset = l.v / 100 * ap.cum[len(ap.cum)-1]
@@ -258,10 +271,8 @@ func (ap *alongPath) at(d float64) (point, float64, bool) {
 	if d < 0 || d > total {
 		return point{}, 0, false
 	}
-	i := 1
-	for i < len(ap.cum)-1 && ap.cum[i] < d {
-		i++
-	}
+	// The first point at or after d, from the second to the last.
+	i := 1 + sort.SearchFloat64s(ap.cum[1:len(ap.cum)-1], d)
 	a, b := ap.pts[i-1], ap.pts[i]
 	seg := ap.cum[i] - ap.cum[i-1]
 	t := 0.0
@@ -342,6 +353,7 @@ func (r *renderer) layoutText(n *node, st *style) *textLayout {
 	var spans []span
 	var walk func(n *node, st *style, shift float64)
 	walk = func(n *node, st *style, shift float64) {
+		r.checkDeadline()
 		start := len(tb.chars)
 		shift += baselineShift(st)
 		for _, c := range n.children {
@@ -362,8 +374,7 @@ func (r *renderer) layoutText(n *node, st *style) *textLayout {
 					ref := r.doc.lookup(c.href())
 					var ap *alongPath
 					if ref != nil && ref.name == "path" {
-						rs := r.styleOf(ref)
-						ap = newAlongPath(parsePathData(ref.attr("d")), rs.transform, c.attr("startOffset"), cs.lc())
+						ap = r.textPath(ref, c.attr("startOffset"), cs.lc())
 					}
 					if ap == nil {
 						tb.textPath = true // drawn straight
