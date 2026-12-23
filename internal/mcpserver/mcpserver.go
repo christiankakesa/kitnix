@@ -66,6 +66,7 @@ type running struct {
 func track(ctx context.Context, srv *mcp.Server) *running {
 	r := &running{}
 	r.ctx, r.cancel = context.WithCancel(ctx)
+	//nolint:contextcheck // a call has the context of its request; this ties it to ctx, too
 	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			r.mu.Lock()
