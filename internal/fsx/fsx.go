@@ -57,27 +57,31 @@ func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
 	return err
 }
 
-// Output is an empty file for another program to write, which then takes the
-// place of path as in WriteFileAtomic: Rename(tmp, real). It ends like path,
-// for programs that go by the name.
-func Output(path string, perm fs.FileMode) (tmp, real string, err error) {
+// Output is an empty file for another program to write. finish then gives it
+// the place and the permissions of path, as WriteFileAtomic does. Its name ends
+// like path, for programs that go by the name.
+func Output(path string, perm fs.FileMode) (tmp string, finish func() error, err error) {
 	real, old := target(path)
 	if old != nil {
-		perm = old.Mode().Perm()
+		perm = 0o600 // until it is written, also if path is read-only
 	}
 	tmp = filepath.Join(filepath.Dir(real), fmt.Sprintf(".kx-%016x%s", rand.Uint64(), filepath.Ext(path)))
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
-		return "", "", err
+		return "", nil, err
 	}
-	if err = f.Close(); err == nil && old != nil {
-		err = os.Chmod(tmp, perm)
-	}
-	if err != nil {
+	if err = f.Close(); err != nil {
 		_ = Remove(tmp)
-		return "", "", err
+		return "", nil, err
 	}
-	return tmp, real, nil
+	return tmp, func() error {
+		if old != nil {
+			if err := os.Chmod(tmp, old.Mode().Perm()); err != nil {
+				return err
+			}
+		}
+		return Rename(tmp, real)
+	}, nil
 }
 
 // target is the file that writing to path is about: what a symlink points to,
@@ -85,6 +89,11 @@ func Output(path string, perm fs.FileMode) (tmp, real string, err error) {
 // there is none yet.
 func target(path string) (real string, old fs.FileInfo) {
 	if to, err := filepath.EvalSymlinks(path); err == nil {
+		path = to
+	} else if to, err := os.Readlink(path); err == nil { // to a file yet to be made
+		if !filepath.IsAbs(to) {
+			to = filepath.Join(filepath.Dir(path), to)
+		}
 		path = to
 	}
 	if st, err := os.Stat(path); err == nil {

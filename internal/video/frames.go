@@ -117,6 +117,7 @@ type grabber struct {
 	timeout      time.Duration
 	last         float64 // about when the last frame starts; 0 = unknown
 	hold         bool    // after the last frame, take that one, as a player does
+	held         *held   // that frame's exact time
 }
 
 // lastFrame is about when the last frame of the video starts, rounded down to
@@ -134,18 +135,70 @@ func lastFrame(info *Info) float64 {
 }
 
 // png is the frame at t, empty if there is none.
-func (g grabber) png(ctx context.Context, t float64) ([]byte, error) {
+func (g grabber) png(ctx context.Context, t float64, whole bool) ([]byte, error) {
 	// -ss before -i seeks to the keyframe before t, then decodes up to t:
-	// fast and exact. The picture is turned as players turn it.
-	args := append([]string{"-hide_banner", "-loglevel", "error", "-nostdin", "-ss", secArg(t)}, inputArgs(g.path)...)
+	// fast and exact. After -i, it decodes the whole file up to t.
+	// The picture is turned as players turn it.
+	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin"}
+	seek := []string{"-ss", secArg(t)}
+	if whole {
+		args = append(append(args, inputArgs(g.path)...), seek...)
+	} else {
+		args = append(append(args, seek...), inputArgs(g.path)...)
+	}
 	return runTool(ctx, g.ffmpeg, g.timeout, append(args, "-frames:v", "1", "-an", "-sn", "-dn",
 		"-vf", g.scale, "-f", "image2pipe", "-c:v", "png", "pipe:1")...)
 }
 
+// held is found once per call, when it is needed.
+type held struct {
+	once sync.Once
+	at   float64
+	err  error
+}
+
+// lastExact is when the last frame starts, as -ss counts. It reads the times
+// of all frames, since the length of a file and its frame rate do not tell:
+// the sound may last longer, and frames may last unequally long.
+func (g grabber) lastExact(ctx context.Context) (float64, error) {
+	ffprobe, err := findTool(exttool.FFprobe)
+	if err != nil {
+		return 0, err
+	}
+	out, err := runTool(ctx, ffprobe, g.timeout, append([]string{"-v", "error", "-select_streams", "v:0",
+		"-show_entries", "format=start_time:packet=pts_time", "-of", "csv"}, inputArgs(g.path)...)...)
+	if err != nil {
+		return 0, err
+	}
+	start, last := 0.0, 0.0
+	for line := range strings.Lines(string(out)) {
+		kind, v, _ := strings.Cut(strings.TrimSpace(line), ",")
+		at, err := strconv.ParseFloat(strings.TrimRight(v, ","), 64)
+		if err != nil {
+			continue // N/A
+		}
+		if kind == "format" {
+			start = at
+		} else {
+			last = max(last, at)
+		}
+	}
+	return max(0, math.Floor((last-start)*1000-1)/1000), nil // 1 ms before: times are rounded
+}
+
 func (g grabber) grab(ctx context.Context, t float64) (image.Image, error) {
-	out, err := g.png(ctx, t)
-	if err == nil && len(out) == 0 && g.hold && g.last > 0 && g.last < t {
-		out, err = g.png(ctx, g.last)
+	out, err := g.png(ctx, t, false)
+	if err == nil && len(out) == 0 && g.hold {
+		g.held.once.Do(func() { g.held.at, g.held.err = g.lastExact(ctx) })
+		if g.held.err != nil {
+			return nil, g.held.err
+		}
+		t = min(t, g.held.at)
+		out, err = g.png(ctx, t, false)
+	}
+	if err == nil && len(out) == 0 && (g.hold || g.last == 0 || t <= g.last) {
+		// Some files, such as .ts, have no index: the seek went too far.
+		out, err = g.png(ctx, t, true)
 	}
 	if err != nil {
 		return nil, err
@@ -249,7 +302,7 @@ func frames(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, core.PathErr(out, err)
 	}
-	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: fitScale(maxDim), timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at")}
+	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: fitScale(maxDim), timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
 	sizes := make([]int, len(ts))
 	var dims image.Point
 	var mu sync.Mutex
@@ -341,7 +394,7 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 	}
 	sheetImg := image.NewRGBA(canvas)
 	draw.Draw(sheetImg, canvas, image.NewUniform(color.RGBA{32, 32, 32, 255}), image.Point{}, draw.Src)
-	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: fmt.Sprintf("scale=%d:%d", tileW, tileH), timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at")}
+	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: fmt.Sprintf("scale=%d:%d", tileW, tileH), timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
 	// Tiles do not overlap, so workers draw into the canvas concurrently.
 	err = g.grabEach(ctx, ts, func(i int, p image.Image) error {
 		x, y := gap+(i%cols)*(tileW+gap), gap+(i/cols)*(tileH+gap)

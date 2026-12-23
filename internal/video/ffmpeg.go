@@ -50,7 +50,8 @@ func fileArg(p string) string {
 func inputArgs(p string) []string {
 	if strings.Contains(filepath.Base(p), "%") {
 		switch strings.ToLower(filepath.Ext(p)) {
-		case ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff":
+		case ".png", ".jpg", ".jpeg", ".jpe", ".webp", ".bmp", ".tif", ".tiff", ".ppm", ".pgm", ".pbm", ".pnm", ".pam", ".pfm",
+			".tga", ".dpx", ".exr", ".hdr", ".jp2", ".j2k", ".j2c", ".jls", ".ljpg", ".jxl", ".qoi", ".pcx", ".sgi", ".ras", ".sun", ".xbm", ".xpm", ".xwd", ".dds":
 			return []string{"-pattern_type", "none", "-i", fileArg(p)}
 		}
 	}
@@ -90,14 +91,18 @@ func runTool(ctx context.Context, path string, timeout time.Duration, args ...st
 var encoders sync.Map // path -> string
 
 // hasEncoder reports whether ffmpeg was built with an encoder.
-func hasEncoder(ctx context.Context, name string) (bool, error) {
+func hasEncoder(ctx context.Context, in *core.Input, name string) (bool, error) {
 	p, err := findTool(exttool.FFmpeg)
 	if err != nil {
 		return false, err
 	}
 	list, ok := encoders.Load(p)
 	if !ok {
-		out, err := runTool(ctx, p, 30*time.Second, "-hide_banner", "-encoders")
+		limit := 30 * time.Second
+		if t := in.Duration("timeout"); t > 0 {
+			limit = min(limit, t)
+		}
+		out, err := runTool(ctx, p, limit, "-hide_banner", "-encoders")
 		if err != nil {
 			return false, err
 		}
