@@ -25,7 +25,10 @@ linters:
   settings:
     exhaustive:
       # Types of other modules, of which kx handles a few values.
-      ignore-enum-types: '^(golang\.org/x/net/html/atom\.Atom|golang\.org/x/net/html\.NodeType|reflect\.Kind)$'
+      ignore-types:
+        - '^golang\.org/x/net/html/atom\.Atom$'
+        - '^golang\.org/x/net/html\.NodeType$'
+        - '^reflect\.Kind$'
     errcheck:
       exclude-functions:
         - (*os.File).Close
