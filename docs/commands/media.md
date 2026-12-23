@@ -207,8 +207,10 @@ machine. What it could not draw is named in a `note:` line.
   under 1% of pixels and 2 in over 5% (a badge that looks the same, and an icon
   whose Arial text resvg sets in serif). A pixel counts as different when no
   resvg pixel within 1 px is within 40/255 per channel.
-- **Size:** 25 megapixels of output, one million shapes drawn (exit 8 past that)
-  and 64 MB of input. `--timeout` is 1 minute by default (exit 6).
+- **Size:** 25 megapixels of output, one million shapes drawn, one million
+  characters in a text, two million dashes in a shape, 4000 elements and
+  references inside each other (exit 8 past that) and 64 MB of input.
+  `--timeout` is 1 minute by default (exit 6).
 - **Memory:** about 35 bytes per output pixel, plus 16 for each group with opacity,
   a clip or a mask being drawn: about 900 MB at 25 megapixels. A 600-node
   Graphviz graph drawn 4000 px wide takes 1.4 s and 530 MB.

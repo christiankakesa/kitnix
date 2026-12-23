@@ -131,10 +131,14 @@ TypeScript, JavaScript, Java, C# and PHP.
   at most 50 matches per file (`--max-per-file`).
 - `edit` is for text you own. Do not use it on files that a tool writes, such as
   lockfiles or Unity scenes.
+- Commands read files, not devices, sockets or named pipes (exit 4). A pipe from
+  the shell, `kx json <(command)`, works on the command line.
 - `symbols` is exact for Go (`go/parser`), and lists its top-level declarations
   only. The other languages use tree-sitter.
 - Anonymous definitions (`export default function () {}`) and members of object
   literals have no name to show.
+- A file that takes tree-sitter over 10 seconds, or is one large syntax error,
+  has no outline; the header says so.
 - When tree-sitter cannot parse part of a file, the header says
   `unparsed code from line N`. That is a syntax error, or valid code its grammar
   misses: `~` in Rust macros (0.8% of 14,566 crate files), or C# `#if`/`#else`
