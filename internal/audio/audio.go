@@ -154,23 +154,36 @@ func channels(n int) string {
 func info(ctx context.Context, in *core.Input, paths []string) (*core.Result, error) {
 	res := &core.Result{}
 	var items []any
-	failed := 0
+	failed, late := 0, 0
 	for _, p := range paths {
 		s, err := Open(ctx, in.Path(p), p)
+		if err == nil {
+			m, merr := measure(ctx, s, in.Path(p), p)
+			if merr == nil {
+				s = m
+			} else if ctx.Err() != nil {
+				_ = s.Close()
+				err = runErr(in, p, ctx.Err())
+			} // else about right, as the file says
+		}
 		if err != nil {
-			if len(paths) == 1 {
+			if len(paths) == 1 || errors.Is(ctx.Err(), context.Canceled) {
 				return nil, err
 			}
+			msg := err.Error()
+			var ke *core.Error
+			if errors.As(err, &ke) && ke.Code == core.ExitTimeout {
+				late++
+				msg = p + ": " + msg
+				if ctx.Err() != nil { // not the limit of ffprobe itself
+					msg = p + ": stopped after " + in.Duration("timeout").String()
+				}
+			}
 			failed++
-			res.Lines = append(res.Lines, err.Error())
-			items = append(items, map[string]string{"path": p, "error": err.Error()})
+			res.Lines = append(res.Lines, msg)
+			items = append(items, map[string]string{"path": p, "error": msg})
 			continue
 		}
-		if m, err := measure(ctx, s, in.Path(p), p); err == nil {
-			s = m
-		} else if ctx.Err() != nil {
-			return nil, runErr(in, p, err)
-		} // else about right, as the file says
 		line := describe(s, p)
 		if s.Decoder == "ffmpeg" {
 			line += " (via ffmpeg)"
@@ -193,6 +206,10 @@ func info(ctx context.Context, in *core.Input, paths []string) (*core.Result, er
 		if failed == len(paths) {
 			res.Exit = core.ExitPrecondition
 		}
+	}
+	if late > 0 {
+		res.Exit = core.ExitTimeout
+		res.Notes = append(res.Notes, fmt.Sprintf("the time was up for %d of %d files. next: raise --timeout, or give fewer files", late, len(paths)))
 	}
 	return res, nil
 }
