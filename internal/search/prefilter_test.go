@@ -28,10 +28,10 @@ func TestPrefilterChangesNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 		o := Options{Pattern: regexp.MustCompile(patterns[i%len(patterns)]), MaxPerFile: 100}
-		with, _ := scanFile(job{osPath: p}, o, prefilter(o.Pattern))
-		without, _ := scanFile(job{osPath: p}, o, nil)
+		with := scanFile(job{osPath: p}, o, prefilter(o.Pattern))
+		without := scanFile(job{osPath: p}, o, nil)
 		if !reflect.DeepEqual(with, without) {
-			t.Fatalf("round %d: %s on %q: %+v with the prefilter, %+v without", i, o.Pattern, b.String(), with, without)
+			t.Fatalf("round %d: %s on %q: %+v with the prefilter, %+v without", i, o.Pattern, b.String(), with.file, without.file)
 		}
 	}
 }

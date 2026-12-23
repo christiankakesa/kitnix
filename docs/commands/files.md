@@ -35,6 +35,10 @@ internal/edit/edit.go
 
 Patterns use Go's RE2 syntax: no lookaround, no backreferences.
 
+The last line also counts what was not searched: binary files, files over 50 MB,
+and files and directories that cannot be read. With `--json` they are under
+`skipped`. If nothing you named can be read, the exit code is 3, not 1.
+
 ## tree
 
 ```sh

@@ -6,7 +6,9 @@ package search
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -92,7 +94,8 @@ type Summary struct {
 	SkippedBinary int
 	SkippedLarge  int
 	Total         int      // matching lines, all files
-	Missing       []string // paths that could not be read, when others could
+	Missing       []string // given paths that could not be read, when others could
+	Unreadable    []string // files and directories found below them that could not be read
 	Names         []string // without any match: files whose path matches the pattern
 	GlobHint      string   // when the globs left no file to search: which files there are
 }
@@ -100,6 +103,7 @@ type Summary struct {
 type job struct {
 	display, osPath string
 	idx             int
+	named           bool // given by the user, not found by walking
 }
 
 // Search runs the search. It returns files with at least one match, in walk order.
@@ -109,7 +113,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		return nil, core.UsageErr(fsx.GlobHelp, "bad --glob %q", bad)
 	}
 	var jobs []job
-	var missing []string
+	var missing, unreadable []string
 	for _, p := range o.Paths {
 		osPath := p
 		if !filepath.IsAbs(p) && o.Dir != "" {
@@ -128,21 +132,25 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 			continue
 		}
 		if !st.IsDir() {
-			jobs = append(jobs, job{display: filepath.ToSlash(p), osPath: osPath, idx: len(jobs)})
+			jobs = append(jobs, job{display: filepath.ToSlash(p), osPath: osPath, idx: len(jobs), named: true})
 			continue
 		}
-		err = fsx.Walk(osPath, o.Walk, func(e fsx.Entry) error {
+		display := func(rel string) string {
+			if p == "." || p == "./" {
+				return rel
+			}
+			return fsx.Display(p, rel)
+		}
+		walk := o.Walk
+		walk.OnUnreadable = func(rel string, _ error) { unreadable = append(unreadable, display(rel)+"/") }
+		err = fsx.Walk(osPath, walk, func(e fsx.Entry) error {
 			if e.Dir || !e.D.Type().IsRegular() && e.D.Type()&os.ModeSymlink == 0 {
 				return nil
 			}
 			if !globs.Match(e.Rel) {
 				return nil
 			}
-			disp := e.Rel
-			if p != "." && p != "./" {
-				disp = fsx.Display(p, e.Rel)
-			}
-			jobs = append(jobs, job{display: disp, osPath: e.Path, idx: len(jobs)})
+			jobs = append(jobs, job{display: display(e.Rel), osPath: e.Path, idx: len(jobs)})
 			return nil
 		})
 		if err != nil {
@@ -151,9 +159,8 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 	}
 
 	pre := prefilter(o.Pattern)
-	results := make([]*FileResult, len(jobs))
-	var mu sync.Mutex
-	sum := &Summary{Missing: missing}
+	results := make([]scanResult, len(jobs)) // each written by one worker
+	sum := &Summary{Missing: missing, Unreadable: unreadable}
 	if len(jobs) == 0 {
 		sum.GlobHint = globs.Hint()
 	}
@@ -164,18 +171,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		go func() {
 			defer wg.Done()
 			for j := range work {
-				r, status := scanFile(j, o, pre)
-				mu.Lock()
-				switch status {
-				case scanBinary:
-					sum.SkippedBinary++
-				case scanLarge:
-					sum.SkippedLarge++
-				case scanOK:
-					sum.Scanned++
-				}
-				mu.Unlock()
-				results[j.idx] = r
+				results[j.idx] = scanFile(j, o, pre)
 			}
 		}()
 	}
@@ -190,11 +186,31 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, core.Errf(core.ExitTimeout, "narrow the search with a path or --glob", "search interrupted: %v", err)
 	}
-	for _, r := range results {
-		if r != nil {
-			sum.Files = append(sum.Files, r)
-			sum.Total += r.Count
+	var failed error // the last given path that could not be read
+	for i, r := range results {
+		switch r.status {
+		case scanOK:
+			sum.Scanned++
+		case scanBinary:
+			sum.SkippedBinary++
+		case scanLarge:
+			sum.SkippedLarge++
+		case scanNothing:
+		case scanError:
+			if j := jobs[i]; j.named {
+				failed = core.PathErr(j.display, r.err)
+				sum.Missing = append(sum.Missing, core.AsError(failed).Msg)
+			} else {
+				sum.Unreadable = append(sum.Unreadable, j.display)
+			}
 		}
+		if r.file != nil {
+			sum.Files = append(sum.Files, r.file)
+			sum.Total += r.file.Count
+		}
+	}
+	if failed != nil && len(sum.Missing) == len(o.Paths) {
+		return nil, failed // nothing that was asked for could be searched
 	}
 	if sum.Total == 0 {
 		for _, j := range jobs {
@@ -246,26 +262,37 @@ const (
 	scanOK scanStatus = iota
 	scanBinary
 	scanLarge
-	scanError
+	scanNothing // no file: a link to a directory or to nothing
+	scanError   // see scanResult.err
 )
 
-func scanFile(j job, o Options, pre *regexp.Regexp) (*FileResult, scanStatus) {
+type scanResult struct {
+	status scanStatus
+	file   *FileResult // nil without a match
+	err    error
+}
+
+func scanFile(j job, o Options, pre *regexp.Regexp) scanResult {
 	st, err := os.Stat(j.osPath)
-	if err != nil || st.IsDir() {
-		return nil, scanError
-	}
-	if st.Size() > MaxFileSize {
-		return nil, scanLarge
+	switch {
+	case !j.named && errors.Is(err, fs.ErrNotExist):
+		return scanResult{status: scanNothing}
+	case err != nil:
+		return scanResult{status: scanError, err: err}
+	case st.IsDir():
+		return scanResult{status: scanNothing}
+	case st.Size() > MaxFileSize:
+		return scanResult{status: scanLarge}
 	}
 	data, err := os.ReadFile(j.osPath)
 	if err != nil {
-		return nil, scanError
+		return scanResult{status: scanError, err: err}
 	}
 	if fsx.IsBinary(data) {
-		return nil, scanBinary
+		return scanResult{status: scanBinary}
 	}
 	if pre != nil && !pre.Match(withoutCR(data)) {
-		return nil, scanOK
+		return scanResult{}
 	}
 	lines := bytes.Split(data, []byte("\n"))
 	if len(lines) > 0 && len(lines[len(lines)-1]) == 0 {
@@ -296,9 +323,9 @@ func scanFile(j job, o Options, pre *regexp.Regexp) (*FileResult, scanStatus) {
 		}
 	}
 	if r.Count == 0 {
-		return nil, scanOK
+		return scanResult{}
 	}
-	return r, scanOK
+	return scanResult{file: r}
 }
 
 // Compile builds the regexp from the user's pattern and flags.
@@ -375,7 +402,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	}
 	if sum.Total == 0 {
 		res := &core.Result{Exit: core.ExitNoMatch, Lines: []string{"no matches (" + scanned(sum) + ")"}}
-		data := map[string]any{"matches": []Match{}, "total": 0, "files": 0, "scanned": sum.Scanned}
+		data := withSkipped(map[string]any{"matches": []Match{}, "total": 0, "files": 0, "scanned": sum.Scanned}, sum)
 		hint := nameHint(in.Arg(0), sum.Names)
 		if sum.GlobHint != "" {
 			hint = sum.GlobHint
@@ -427,7 +454,35 @@ func scanned(s *Summary) string {
 	for _, m := range s.Missing {
 		parts = append(parts, "skipped "+m)
 	}
+	if n := len(s.Unreadable); n > 0 {
+		names := strings.Join(s.Unreadable[:min(n, 3)], ", ")
+		if n > 3 {
+			names += ", …"
+		}
+		parts = append(parts, fmt.Sprintf("%d not readable: %s", n, names))
+	}
 	return strings.Join(parts, ", ")
+}
+
+// withSkipped adds what was not searched to a --json payload, if anything.
+func withSkipped(data map[string]any, s *Summary) map[string]any {
+	skipped := map[string]any{}
+	if s.SkippedBinary > 0 {
+		skipped["binary"] = s.SkippedBinary
+	}
+	if s.SkippedLarge > 0 {
+		skipped["large"] = s.SkippedLarge
+	}
+	if len(s.Missing) > 0 {
+		skipped["missing"] = s.Missing
+	}
+	if len(s.Unreadable) > 0 {
+		skipped["unreadable"] = s.Unreadable
+	}
+	if len(skipped) > 0 {
+		data["skipped"] = skipped
+	}
+	return data
 }
 
 func plural(n int, word string) string {
@@ -457,7 +512,7 @@ func fileList(in *core.Input, sum *Summary) *core.Result {
 		data = append(data, fc{f.Path, f.Count})
 	}
 	res.Footer = []string{fmt.Sprintf("%s in %s (%s)", plural(sum.Total, "match"), plural(len(sum.Files), "file"), scanned(sum))}
-	res.Data = map[string]any{"files": data, "total": sum.Total, "file_count": len(sum.Files), "scanned": sum.Scanned}
+	res.Data = withSkipped(map[string]any{"files": data, "total": sum.Total, "file_count": len(sum.Files), "scanned": sum.Scanned}, sum)
 	res.Page = &core.Page{Unit: "files", Start: start, End: end, Total: len(sum.Files),
 		Next: map[string]string{"offset": strconv.Itoa(end)}}
 	return res
@@ -537,7 +592,7 @@ func matchList(in *core.Input, sum *Summary) *core.Result {
 	}
 	res.Footer = []string{fmt.Sprintf("%s in %s (%s)", plural(sum.Total, "match"), plural(len(sum.Files), "file"), scanned(sum))}
 	window := all[start:shown]
-	res.Data = map[string]any{"matches": nonNil(window), "total": sum.Total, "files": len(sum.Files), "scanned": sum.Scanned}
+	res.Data = withSkipped(map[string]any{"matches": nonNil(window), "total": sum.Total, "files": len(sum.Files), "scanned": sum.Scanned}, sum)
 	res.Page = &core.Page{Unit: "matches", Start: start, End: shown, Total: len(all),
 		Next: map[string]string{"offset": strconv.Itoa(shown)}}
 	return res

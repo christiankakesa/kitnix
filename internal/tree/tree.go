@@ -47,6 +47,8 @@ type Node struct {
 	Files    int   // files below a directory
 	Dirs     int   // directories below a directory
 	Children []*Node
+	// Unreadable: a directory whose content could not be listed.
+	Unreadable bool
 }
 
 // Build walks root and returns its tree. truncated is true if MaxWalk was hit.
@@ -54,6 +56,11 @@ func Build(root string, opt fsx.WalkOptions) (n *Node, truncated bool, err error
 	top := &Node{Name: ".", Dir: true}
 	byRel := map[string]*Node{"": top}
 	count := 0
+	opt.OnUnreadable = func(rel string, _ error) {
+		if n := byRel[rel]; n != nil {
+			n.Unreadable = true
+		}
+	}
 	err = fsx.Walk(root, opt, func(e fsx.Entry) error {
 		count++
 		if count > MaxWalk {
@@ -121,7 +128,9 @@ type Entry struct {
 	Size  int64  `json:"size"`
 	Files int    `json:"files,omitempty"`
 	More  int    `json:"more,omitempty"` // entries hidden by --max-entries
-	text  string
+	// Unreadable: a directory whose content could not be listed.
+	Unreadable bool `json:"unreadable,omitempty"`
+	text       string
 }
 
 // Lines flattens the tree to printable entries, expanding depth levels.
@@ -153,7 +162,7 @@ func Lines(root *Node, depth, maxEntries int, dirsOnly bool) []Entry {
 			p := prefix + c.Name
 			switch {
 			case c.Dir:
-				out = append(out, Entry{Path: p + "/", Dir: true, Size: c.Size, Files: c.Files,
+				out = append(out, Entry{Path: p + "/", Dir: true, Size: c.Size, Files: c.Files, Unreadable: c.Unreadable,
 					text: indent + c.Name + "/ " + dirSummary(c)})
 				if level < depth && len(c.Children) > 0 {
 					walk(c, p+"/", indent+"  ", level+1)
@@ -182,6 +191,9 @@ func Lines(root *Node, depth, maxEntries int, dirsOnly bool) []Entry {
 }
 
 func dirSummary(n *Node) string {
+	if n.Unreadable {
+		return "not readable"
+	}
 	if n.Files == 0 && n.Dirs == 0 {
 		return "empty"
 	}
@@ -223,7 +235,10 @@ func listFiles(in *core.Input, p, osPath string) (*core.Result, error) {
 		return nil, core.UsageErr(fsx.GlobHelp, "bad --glob %q", bad)
 	}
 	files, size, count, truncated := []Entry{}, int64(0), 0, false
-	err := fsx.Walk(osPath, fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore")}, func(e fsx.Entry) error {
+	var unreadable []string
+	opt := fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"),
+		OnUnreadable: func(rel string, _ error) { unreadable = append(unreadable, fsx.Display(p, rel)+"/") }}
+	err := fsx.Walk(osPath, opt, func(e fsx.Entry) error {
 		if count++; count > MaxWalk {
 			truncated = true
 			return filepath.SkipAll
@@ -261,6 +276,14 @@ func listFiles(in *core.Input, p, osPath string) (*core.Result, error) {
 	}
 	if truncated {
 		res.Footer = []string{fmt.Sprintf("… stopped after %d entries; the list is partial. next: run kx tree on a subdirectory", MaxWalk)}
+	}
+	if n := len(unreadable); n > 0 {
+		names := strings.Join(unreadable[:min(n, 3)], ", ")
+		if n > 3 {
+			names += ", …"
+		}
+		res.Footer = append(res.Footer, fmt.Sprintf("%d not readable: %s", n, names))
+		data["unreadable"] = unreadable
 	}
 	res.Data = data
 	res.Page = core.OffsetPage("files", start, end, len(files), 1)

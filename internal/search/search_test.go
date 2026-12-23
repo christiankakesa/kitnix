@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
@@ -104,5 +105,50 @@ func TestNoMatchHints(t *testing.T) {
 		if lines := strings.Count(out.Stdout, "\n"); c.want == "" && lines != 1 || !strings.Contains(out.Stdout, c.want) {
 			t.Errorf("%q: want hint %q in:\n%s%s", c.args, c.want, out.Stdout, out.Stderr)
 		}
+	}
+}
+
+// "no matches" is only said of files that were read.
+func TestUnreadable(t *testing.T) {
+	reg, dir := app.Registry(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hay\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A link to itself cannot be opened, not even by root.
+	if err := os.Symlink("loop.txt", filepath.Join(dir, "loop.txt")); err != nil {
+		t.Skip("no symlinks here: ", err)
+	}
+	if err := os.Symlink("gone", filepath.Join(dir, "dangling")); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"needle"}, {"hay"}, {"needle", "--json"}, {"hay", "--json"}} {
+		o := testutil.Exec(t, reg, dir, append([]string{"search"}, args...)...)
+		if !strings.Contains(o.Stdout, "loop.txt") || strings.Contains(o.Stdout, "dangling") {
+			t.Errorf("%q should name loop.txt only:\n%s", args, o.Stdout)
+		}
+	}
+
+	locked := filepath.Join(dir, "locked")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "locked.txt"), []byte("needle\n"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	if f, err := os.Open(filepath.Join(dir, "locked.txt")); err == nil {
+		_ = f.Close()
+		t.Skip("file modes do not stop this user")
+	}
+	for _, p := range []string{"locked.txt", "locked"} {
+		if o := testutil.Exec(t, reg, dir, "search", "needle", p); o.Code != core.ExitNotFound || !strings.Contains(o.Stderr, "permission denied") {
+			t.Errorf("%s: exit %d, want %d:\n%s%s", p, o.Code, core.ExitNotFound, o.Stdout, o.Stderr)
+		}
+	}
+	if o := testutil.Exec(t, reg, dir, "search", "needle"); o.Code != core.ExitNoMatch || !strings.Contains(o.Stdout, "locked/") || !strings.Contains(o.Stdout, "locked.txt") {
+		t.Errorf("exit %d, want %d and both names:\n%s%s", o.Code, core.ExitNoMatch, o.Stdout, o.Stderr)
 	}
 }
