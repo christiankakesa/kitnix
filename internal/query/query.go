@@ -300,8 +300,10 @@ func (out *Output) Result(in *core.Input, hint string) (*core.Result, error) {
 		res.Footer = append(res.Footer, fmt.Sprintf("query error after %s: %v", plural(out.Count, "result"), out.Err))
 		res.Exit = core.ExitFailed
 	}
-	res.Data = out.em.data(out.Lines, start, end)
+	data, items := out.em.data(out.Lines, start, end)
+	res.Data = data
 	res.Page = core.OffsetPage("lines", start, end, len(out.Lines), 0)
+	res.Page.Items = items
 	return res, nil
 }
 
@@ -341,7 +343,7 @@ type emitter struct {
 	raw, asCSV bool
 	columns    []string
 	lines      []string
-	results    []any // kept for --json, bounded by the renderer
+	results    []any // for --json: one per line, when neither raw, CSV nor laid out
 	width      int   // 0: one line per result
 
 	rows    [][]string       // --csv
@@ -351,7 +353,7 @@ type emitter struct {
 }
 
 func (e *emitter) add(v any) {
-	if len(e.results) < core.DefaultLimit*10 {
+	if e.perResult() {
 		e.results = append(e.results, v)
 	}
 	if e.asCSV {
@@ -469,17 +471,16 @@ func orderHeader(keys, columns []string) []string {
 	return append(out, rest...)
 }
 
-func (e *emitter) data(lines []string, start, end int) any {
-	if e.asCSV || e.raw {
-		return map[string]any{"lines": lines[start:end]}
+// perResult reports whether every result is exactly one line of the output.
+func (e *emitter) perResult() bool { return !e.asCSV && !e.raw && e.width <= 0 }
+
+// data returns the --json payload of the lines from start to end, and the
+// name of the array in it.
+func (e *emitter) data(lines []string, start, end int) (map[string]any, string) {
+	if e.perResult() {
+		return map[string]any{"results": e.results[start:end]}, "results"
 	}
-	if start == 0 && end >= len(e.lines) {
-		return map[string]any{"results": e.results}
-	}
-	if end <= len(e.results) {
-		return map[string]any{"results": e.results[start:end]}
-	}
-	return map[string]any{"lines": lines[start:end]}
+	return map[string]any{"lines": lines[start:end]}, "lines"
 }
 
 // normalize turns decoded YAML values into the value types gojq accepts.
