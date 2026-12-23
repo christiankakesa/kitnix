@@ -15,7 +15,6 @@ import (
 	"image/jpeg"
 	"image/png"
 	"runtime"
-	"runtime/debug"
 	"strings"
 	"sync"
 
@@ -29,6 +28,13 @@ import (
 // MaxPixels bounds a still image's decode (about 400 MB of RGBA). Animated
 // GIFs are streamed one frame at a time and bounded by maxGIFBytes instead.
 const MaxPixels = 100_000_000
+
+// TooBig reports whether a w×h image is over MaxPixels. It divides: the
+// product of two sizes from a file or a flag may not fit an int64.
+func TooBig(w, h int) bool { return w > 0 && h > MaxPixels/w }
+
+// maxInput bounds an image file, which is read as a whole.
+const maxInput = 1 << 30
 
 // maxGIFBytes bounds the decoded GIF source (one byte per frame pixel) and
 // the encoded output frames held in memory.
@@ -89,49 +95,40 @@ func (p *picture) each(fn func(i int, m image.Image) error) error {
 	if op == nil {
 		op = func(m image.Image) image.Image { return m }
 	}
+	type result struct {
+		m   image.Image
+		err error
+	}
 	type job struct {
 		canvas *image.NRGBA
-		out    chan image.Image
+		out    chan result
 	}
 	// Frames in flight (in jobs, being resampled, waiting in order) each hold
 	// a canvas copy: bound them by memory as well as by cores.
 	canvasBytes := int64(p.canvasW) * int64(p.canvasH) * 4
 	workers := int(max(1, min(int64(runtime.GOMAXPROCS(0)), 8, maxGIFBytes/(3*max(canvasBytes, 1)))))
 	jobs := make(chan job)
-	order := make(chan chan image.Image, workers)
+	order := make(chan chan result, workers)
 	done := make(chan struct{})
 	defer close(done)
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Go(func() {
 			for j := range jobs {
-				j.out <- op(j.canvas)
+				var r result
+				r.err = core.Guard("kx img (resampling frames)", func() { r.m = op(j.canvas) })
+				j.out <- r
 			}
 		})
 	}
 	var composeErr error
-	go func() {
-		defer func() {
-			close(jobs)
-			wg.Wait()
-			close(order)
-		}()
-		// A panic here would end the process: the command's own recover
-		// (core.safeRun) only covers its goroutine. Frames come from
-		// untrusted files, so turn it into the usual crash report.
-		defer func() {
-			if r := recover(); r != nil {
-				composeErr = &core.Error{Code: core.ExitInternal, Msg: fmt.Sprintf("kx img crashed composing frames: %v", r),
-					Next: "this is a kx bug; please report it with the command line",
-					Err:  fmt.Errorf("%v\n%s", r, debug.Stack())}
-			}
-		}()
+	compose := func() {
 		// emit hands a canvas snapshot to the workers, in order; false
 		// means the consumer stopped.
 		emit := func(canvas *image.NRGBA) bool {
 			snap := image.NewNRGBA(canvas.Bounds())
 			copy(snap.Pix, canvas.Pix)
-			j := job{snap, make(chan image.Image, 1)}
+			j := job{snap, make(chan result, 1)}
 			select {
 			case order <- j.out:
 			case <-done:
@@ -171,10 +168,25 @@ func (p *picture) each(fn func(i int, m image.Image) error) error {
 				canvas = saved
 			}
 		}
+	}
+	go func() {
+		defer func() {
+			close(jobs)
+			wg.Wait()
+			close(order) // composeErr is set by now
+		}()
+		if err := core.Guard("kx img (composing frames)", compose); err != nil {
+			composeErr = err
+		}
 	}()
 	i := 0
 	for out := range order {
-		if err := fn(i, <-out); err != nil {
+		r := <-out
+		err := r.err
+		if err == nil {
+			err = fn(i, r.m)
+		}
+		if err != nil {
 			if errors.Is(err, errStop) {
 				return nil
 			}
@@ -187,16 +199,19 @@ func (p *picture) each(fn func(i int, m image.Image) error) error {
 }
 
 // first returns the first output frame.
-func (p *picture) first() image.Image {
+func (p *picture) first() (image.Image, error) {
 	var m image.Image
-	_ = p.each(func(_ int, f image.Image) error { m = f; return errStop })
-	return m
+	err := p.each(func(_ int, f image.Image) error { m = f; return errStop })
+	if err == nil && m == nil {
+		err = errors.New("no frame")
+	}
+	return m, err
 }
 
 // load decodes an image as a viewer would show it (EXIF orientation applied).
 func load(data []byte, info *Info) (*picture, error) {
 	// For a GIF this is the canvas, allocated once per frame in flight.
-	if px := int64(info.Width) * int64(info.Height); px > MaxPixels {
+	if TooBig(info.Width, info.Height) {
 		return nil, core.Errf(core.ExitLimit, "kx img handles up to 100 megapixels",
 			"%s is %dx%d: too large to decode", info.Path, info.Width, info.Height)
 	}
@@ -341,12 +356,19 @@ func encode(ctx context.Context, p *picture, format string, o encodeOptions) ([]
 	}
 	switch format {
 	case "PNG":
-		if err := png.Encode(&buf, p.first()); err != nil {
+		first, err := p.first()
+		if err != nil {
+			return nil, "", nil, err
+		}
+		if err := png.Encode(&buf, first); err != nil {
 			return nil, "", nil, err
 		}
 		return buf.Bytes(), "", notes, nil
 	case "JPEG":
-		first := p.first()
+		first, err := p.first()
+		if err != nil {
+			return nil, "", nil, err
+		}
 		if !opaque(first) {
 			first = flatten(first)
 			notes = append(notes, "transparency flattened on white")
@@ -370,7 +392,11 @@ func encode(ctx context.Context, p *picture, format string, o encodeOptions) ([]
 		return b, "", notes, nil
 	case "WebP":
 		if !animated {
-			b, err := encodeStillWebP(ctx, p.first(), o.lossless, o.quality)
+			first, err := p.first()
+			if err != nil {
+				return nil, "", nil, err
+			}
+			b, err := encodeStillWebP(ctx, first, o.lossless, o.quality)
 			if err != nil {
 				return nil, "", nil, err
 			}

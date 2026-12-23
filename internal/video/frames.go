@@ -167,9 +167,14 @@ func (g grabber) grabEach(ctx context.Context, ts []float64, fn func(i int, m im
 			if ctx.Err() != nil {
 				return
 			}
-			m, err := g.grab(ctx, t)
-			if err == nil {
-				err = fn(i, m)
+			var err error
+			if crash := core.Guard("kx video (reading a frame)", func() {
+				var m image.Image
+				if m, err = g.grab(ctx, t); err == nil {
+					err = fn(i, m)
+				}
+			}); crash != nil {
+				err = crash
 			}
 			if err != nil {
 				errs[i] = err
@@ -320,9 +325,10 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 	}
 	tileH := (tileW*vh/vw + 1) &^ 1
 	canvas := image.Rect(0, 0, gap+cols*(tileW+gap), gap+rows*(tileH+gap))
-	if px := int64(canvas.Dx()) * int64(canvas.Dy()); px > img.MaxPixels {
+	if img.TooBig(canvas.Dx(), canvas.Dy()) {
 		return nil, core.Errf(core.ExitLimit, "fewer frames or a smaller --max",
-			"the sheet would be %dx%d (%d megapixels); the limit is %d", canvas.Dx(), canvas.Dy(), px/1_000_000, img.MaxPixels/1_000_000)
+			"the sheet would be %dx%d (%.0f megapixels); the limit is %d", canvas.Dx(), canvas.Dy(),
+			float64(canvas.Dx())*float64(canvas.Dy())/1e6, img.MaxPixels/1_000_000)
 	}
 	sheetImg := image.NewRGBA(canvas)
 	draw.Draw(sheetImg, canvas, image.NewUniform(color.RGBA{32, 32, 32, 255}), image.Point{}, draw.Src)

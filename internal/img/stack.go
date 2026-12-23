@@ -9,7 +9,6 @@ import (
 	"image"
 	"image/draw"
 	"math"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -55,7 +54,7 @@ func stack(ctx context.Context, in *core.Input, srcs []string) (*core.Result, er
 	sizes := make([]image.Point, len(srcs))
 	colW, rowH := make([]int, cols), make([]int, rows)
 	for i, src := range srcs {
-		data, err := os.ReadFile(in.Path(src))
+		data, err := fsx.ReadFile(in.Path(src), maxInput)
 		if err != nil {
 			return nil, core.PathErr(src, err)
 		}
@@ -81,7 +80,7 @@ func stack(ctx context.Context, in *core.Input, srcs []string) (*core.Result, er
 	}
 	at := func(v int) int { return int(math.Round(float64(v) * scale)) }
 	w, h := max(1, at(fullW)), max(1, at(fullH))
-	if int64(w)*int64(h) > MaxPixels {
+	if TooBig(w, h) {
 		return nil, core.Errf(core.ExitLimit, "add --max, e.g. --max 2000", "output %dx%d is over 100 megapixels", w, h)
 	}
 
@@ -91,7 +90,7 @@ func stack(ctx context.Context, in *core.Input, srcs []string) (*core.Result, er
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		data, err := os.ReadFile(in.Path(src))
+		data, err := fsx.ReadFile(in.Path(src), maxInput)
 		if err != nil {
 			return nil, core.PathErr(src, err)
 		}
@@ -102,9 +101,9 @@ func stack(ctx context.Context, in *core.Input, srcs []string) (*core.Result, er
 		if n := pic.count(); n > 1 {
 			notes = append(notes, fmt.Sprintf("%s: first frame only (of %d)", filepath.ToSlash(src), n))
 		}
-		m := pic.first()
-		if m == nil {
-			return nil, core.Errf(core.ExitPrecondition, "", "%s has no frame", src)
+		m, err := pic.first()
+		if err != nil {
+			return nil, err
 		}
 		x, y := xs[i%cols], ys[i/cols]
 		// Scaled edges, so neighbours meet without a gap or an overlap.
