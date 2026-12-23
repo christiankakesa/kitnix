@@ -21,13 +21,9 @@ const grace = 3 * time.Second // more than any WaitDelay in kx
 // Main runs kx with args (without the program name) and returns the exit code.
 func Main(reg *core.Registry, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// A kill or a closed terminal ends kx as Ctrl-C does: what it runs is
-	// stopped first. SIGHUP stays ignored if it is, as under nohup.
-	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
-	if !signal.Ignored(syscall.SIGHUP) {
-		signals = append(signals, syscall.SIGHUP)
-	}
+	// stopped first.
 	got := make(chan os.Signal, 2)
-	signal.Notify(got, signals...)
+	signal.Notify(got, core.StopSignals()...)
 	defer signal.Stop(got)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

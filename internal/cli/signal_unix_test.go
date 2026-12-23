@@ -247,3 +247,58 @@ func TestServerEndKillsFrozenScript(t *testing.T) {
 		}
 	}
 }
+
+// A closed terminal signals every process of the group: the one of the script
+// still cleans up after the tools it runs.
+func TestGroupSignalLeavesNothing(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := t.TempDir()
+	for name, sh := range map[string]string{
+		"ffmpeg": "#!/bin/sh\ncase \"$*\" in *-encoders*) echo ' A..... libmp3lame  MP3 '; exit;; esac\n" +
+			"for out; do :; done\necho begun > \"$out\"\nexec sleep 20\n",
+		"ffprobe": "#!/bin/sh\necho '{\"streams\":[{\"codec_type\":\"audio\",\"codec_name\":\"aac\",\"sample_rate\":\"8000\",\"channels\":1}],\"format\":{\"format_name\":\"mov\",\"duration\":\"60\"}}'\n",
+	} {
+		if err := os.WriteFile(filepath.Join(tools, name), []byte(sh), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT} {
+		t.Run(sig.String(), func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "in.m4a"), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			temps := func() []string {
+				m, err := filepath.Glob(filepath.Join(dir, ".kx-*"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return m
+			}
+			cmd := exec.Command(exe, "eval", `kx.Do("video", "convert", "in.m4a", "-o", "out.mp3")`)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "KX_TEST_MAIN=1", "KX_FFMPEG="+filepath.Join(tools, "ffmpeg"), "KX_FFPROBE="+filepath.Join(tools, "ffprobe"))
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			force := time.AfterFunc(30*time.Second, func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+			defer force.Stop()
+			for end := time.Now().Add(20 * time.Second); len(temps()) == 0; time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatal("the conversion does not start")
+				}
+			}
+			if err := syscall.Kill(-cmd.Process.Pid, sig); err != nil {
+				t.Fatal(err)
+			}
+			_ = cmd.Wait()
+			if left := temps(); len(left) > 0 {
+				t.Errorf("left behind: %v", left)
+			}
+		})
+	}
+}

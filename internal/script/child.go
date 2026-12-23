@@ -71,7 +71,9 @@ func Child(reg *core.Registry) bool {
 	_ = os.Unsetenv(childEnv) // not for what the script starts
 	fsx.NoPipes.Store(true)   // standard input is not the script's
 	debug.SetMaxStack(childStack)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	// A signal often goes to the whole group, so to this process, too: it must
+	// not end before what it runs.
+	ctx, stop := signal.NotifyContext(context.Background(), core.StopSignals()...)
 	defer stop()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
