@@ -69,7 +69,7 @@ The interpreter (yaegi v0.16.3) has its own limits:
 - The `min`, `max` and `clear` builtins are missing.
 - Where it crashes on code that Go rejects, such as `c["key"]` on a value of type
   `any`, kx reports Go's own error and what to write instead.
-- Two of its bugs give wrong answers without an error, so kx refuses such scripts
+- Some of its bugs give wrong answers without an error, so kx refuses such scripts
   (exit 2) and shows the rewrite.
   - A two-value type assertion or map lookup that fails (`v, ok := x.(T)`,
     `v, ok := m[k]`) leaves `v` with the value it had, instead of the zero
@@ -82,6 +82,18 @@ The interpreter (yaegi v0.16.3) has its own limits:
     use `v` only when `ok` is true, or set it yourself.
   - In a switch with no tag, `case a, b:` tests only `a`
     ([yaegi#1789](https://github.com/traefik/yaegi/issues/1789)): write `a || b`.
+  - An assignment of several values can lose some: `n, s := 5, []int{4}` leaves
+    `n` at 0, and `a, b = x, f()` leaves `a` as it was. kx refuses `:=` and `var`
+    with a literal such as `[]T{…}` or a receive `<-c` among other values, and `=`
+    also with a call. Give each variable its own assignment. `a, b := f(), g()`,
+    `a, b = b, a` and `v, err := f()` are fine.
+  - `m[k], err = f()` stores nothing in a map: write `v, err := f()`, then
+    `m[k] = v`. Slices are fine; where kx cannot tell which of them it is, it
+    refuses, too.
+  - `for i = range x`, with `=`, does not set the `i` of outside the loop: use
+    `:=` and copy it.
+  - A loop with an empty body, `for range c {}`, ends the script there: write
+    `continue` in it. `for f() {}` is fine.
 - `os.Stdout`, `os.Stderr` and `os.Stdin` are kx's captured streams, and stdin is
   empty. Relative paths start from the process's working directory.
 - Paging with `--offset` runs the script again.
