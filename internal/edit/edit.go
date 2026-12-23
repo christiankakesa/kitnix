@@ -12,8 +12,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -445,25 +447,61 @@ func textFlag(in *core.Input, name string) (string, error) {
 	return in.String(name), nil
 }
 
+// parseEdits reads the JSON of --edits. Every key must be known and both texts
+// given: a mistyped "new" would otherwise count as empty and delete the text.
 func parseEdits(raw string) ([]Edit, error) {
 	raw = strings.TrimSpace(raw)
-	bad := func(err error) error {
-		return core.UsageErr(`give a JSON array like [{"old":"a","new":"b"}]`, "bad edits JSON: %v", err)
+	bad := func(format string, args ...any) error {
+		return core.UsageErr(`give a JSON array like [{"old":"a","new":"b"}]`, "bad edits JSON: "+format, args...)
 	}
-	var edits []Edit
+	list := []byte(raw)
 	if strings.HasPrefix(raw, "{") {
-		var wrap struct {
-			Edits []Edit `json:"edits"`
+		var wrap map[string]json.RawMessage
+		if err := json.Unmarshal(list, &wrap); err != nil {
+			return nil, bad("%v", err)
 		}
-		if err := json.Unmarshal([]byte(raw), &wrap); err != nil {
-			return nil, bad(err)
+		if k := unknownKey(wrap, "edits"); k != "" {
+			return nil, bad("unknown key %q", k)
 		}
-		edits = wrap.Edits
-	} else if err := json.Unmarshal([]byte(raw), &edits); err != nil {
-		return nil, bad(err)
+		list = wrap["edits"]
 	}
-	if len(edits) == 0 {
-		return nil, bad(fmt.Errorf("no edits"))
+	var objects []map[string]json.RawMessage
+	if len(list) > 0 {
+		if err := json.Unmarshal(list, &objects); err != nil {
+			return nil, bad("%v", err)
+		}
+	}
+	if len(objects) == 0 {
+		return nil, bad("no edits")
+	}
+	edits := make([]Edit, len(objects))
+	for i, o := range objects {
+		if k := unknownKey(o, "old", "new", "all"); k != "" {
+			return nil, bad("edit %d: unknown key %q; the keys are old, new and all", i+1, k)
+		}
+		for _, k := range []string{"old", "new"} {
+			if v, ok := o[k]; !ok || string(v) == "null" {
+				return nil, bad(`edit %d: no %q; to delete text give "new":""`, i+1, k)
+			}
+		}
+		for k, dst := range map[string]any{"old": &edits[i].Old, "new": &edits[i].New, "all": &edits[i].All} {
+			if v, ok := o[k]; ok {
+				if err := json.Unmarshal(v, dst); err != nil {
+					return nil, bad("edit %d: %q: %v", i+1, k, err)
+				}
+			}
+		}
 	}
 	return edits, nil
+}
+
+// unknownKey returns the first key of o, in alphabetical order, that is not
+// one of known; "" if there is none.
+func unknownKey(o map[string]json.RawMessage, known ...string) string {
+	for _, k := range slices.Sorted(maps.Keys(o)) {
+		if !slices.Contains(known, k) {
+			return k
+		}
+	}
+	return ""
 }

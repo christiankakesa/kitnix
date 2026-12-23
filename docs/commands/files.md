@@ -87,7 +87,8 @@ EOF
   changed. Each file is then entirely old or entirely new.
 
 `--edits` also takes JSON, for one file:
-`kx edit main.go --edits '[{"old":"a","new":"b"}]'`.
+`kx edit main.go --edits '[{"old":"a","new":"b"}]'`. `"all":true` replaces every
+occurrence. An unknown key, or a missing `old` or `new`, is an error (exit 2).
 
 `--dry-run` checks without writing, and `--show` prints the changed lines. Files
 with Windows line endings keep them, even when the text you pass has none.
