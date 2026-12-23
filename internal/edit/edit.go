@@ -67,6 +67,12 @@ type Change struct {
 	NewLines int   `json:"new_lines"` // lines spanned by the new text
 }
 
+// allCRLF reports whether every line of s ends as on Windows.
+func allCRLF(s string) bool {
+	n := strings.Count(s, "\n")
+	return n > 0 && n == strings.Count(s, "\r\n")
+}
+
 // Apply applies edits in order to content. It returns the new content and one
 // Change per edit, or an *core.Error naming the first edit that failed.
 func Apply(path, content string, edits []Edit) (string, []Change, error) {
@@ -86,6 +92,9 @@ func Apply(path, content string, edits []Edit) (string, []Change, error) {
 			old = strings.ReplaceAll(old, "\n", "\r\n")
 			nw = strings.ReplaceAll(strings.ReplaceAll(nw, "\r\n", "\n"), "\n", "\r\n")
 			n = strings.Count(content, old)
+		}
+		if !strings.Contains(old, "\n") && strings.Contains(nw, "\n") && !strings.Contains(nw, "\r\n") && allCRLF(content) {
+			nw = strings.ReplaceAll(nw, "\n", "\r\n")
 		}
 		if n == 0 {
 			return "", nil, notFound(path, content, e, prefix)

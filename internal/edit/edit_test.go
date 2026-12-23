@@ -250,3 +250,19 @@ func TestEditsKeys(t *testing.T) {
 		})
 	}
 }
+
+// New lines in a file with Windows line endings get them, too.
+func TestCRLF(t *testing.T) {
+	for _, c := range []struct{ content, old, nw, want string }{
+		{"a\r\nb\r\n", "b", "b1\nb2", "a\r\nb1\r\nb2\r\n"},
+		{"a\r\nb\r\n", "a\nb", "x\ny", "x\r\ny\r\n"},
+		{"a\r\nb\r\n", "b", "b1\r\nb2", "a\r\nb1\r\nb2\r\n"},
+		{"a\r\nb\n", "b", "b1\nb2", "a\r\nb1\nb2\n"}, // mixed: as given
+		{"a\nb\n", "b", "b1\nb2", "a\nb1\nb2\n"},
+	} {
+		got, _, err := edit.Apply("f", c.content, []edit.Edit{{Old: c.old, New: c.nw}})
+		if err != nil || got != c.want {
+			t.Errorf("%q: %q -> %q gives %q, want %q (%v)", c.content, c.old, c.nw, got, c.want, err)
+		}
+	}
+}
