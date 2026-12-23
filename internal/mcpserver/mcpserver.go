@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -39,11 +41,61 @@ func Command(reg *core.Registry) *core.Command {
 				return nil, err
 			}
 			fsx.NoPipes.Store(true)
-			if err := ServerWith(reg, set, in.Limit).Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
+			srv := ServerWith(reg, set, in.Limit)
+			calls := track(ctx, srv)
+			err = srv.Run(ctx, &mcp.StdioTransport{})
+			calls.end()
+			if err != nil && ctx.Err() == nil {
 				return nil, core.Errf(core.ExitInternal, "check that the client speaks MCP over stdio", "mcp server stopped: %v", err)
 			}
 			return &core.Result{}, nil
 		},
+	}
+}
+
+// running are the calls that a server works on. The SDK does not end them when
+// the server's own context does, and the programs they started would live on.
+type running struct {
+	ctx    context.Context // ends the calls, whose own context is the SDK's
+	cancel context.CancelFunc
+	mu     sync.Mutex
+	n      sync.WaitGroup
+}
+
+// track ends the calls of srv with ctx.
+func track(ctx context.Context, srv *mcp.Server) *running {
+	r := &running{}
+	r.ctx, r.cancel = context.WithCancel(ctx)
+	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			r.mu.Lock()
+			if err := r.ctx.Err(); err != nil {
+				r.mu.Unlock()
+				return nil, err
+			}
+			r.n.Add(1)
+			r.mu.Unlock()
+			defer r.n.Done()
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			defer context.AfterFunc(r.ctx, cancel)()
+			return next(ctx, method, req)
+		}
+	})
+	return r
+}
+
+// end stops the calls and waits until they stopped what they run, but not for
+// one that does not listen.
+func (r *running) end() {
+	r.cancel()
+	r.mu.Lock() // no call begins from here on
+	defer r.mu.Unlock()
+	done := make(chan struct{})
+	go func() { r.n.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
 	}
 }
 

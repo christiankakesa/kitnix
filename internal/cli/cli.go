@@ -16,7 +16,7 @@ import (
 
 // grace is how long a command has to end after a signal: enough to stop the
 // programs it runs and to remove its temporary files.
-const grace = 2 * time.Second
+const grace = 3 * time.Second // more than any WaitDelay in kx
 
 // Main runs kx with args (without the program name) and returns the exit code.
 func Main(reg *core.Registry, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -47,6 +47,13 @@ func Main(reg *core.Registry, args []string, stdin io.Reader, stdout, stderr io.
 			// ends it.
 			return signalCode(s)
 		}
+	}
+	// From here on a signal ends kx at once: nobody may be reading the output.
+	signal.Stop(got)
+	select {
+	case s := <-got:
+		return signalCode(s)
+	default:
 	}
 	io.WriteString(stdout, out.Stdout)
 	io.WriteString(stderr, out.Stderr)
