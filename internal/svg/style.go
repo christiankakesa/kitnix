@@ -75,6 +75,8 @@ type style struct {
 	stopColor                         paint
 	stopOpacity                       float64
 	overflowVisible                   bool
+	blend                             bool // mix-blend-mode: not normal
+	vertical                          bool // writing-mode
 	strokeFirst                       bool // paint-order: stroke before fill
 	nonScaling                        bool // vector-effect: non-scaling-stroke
 	maskAlpha                         bool
@@ -121,6 +123,7 @@ func computeStyle(n *node, parent *style) *style {
 	s.baselineShift = ""
 	s.alignBaseline = ""
 	s.overflowVisible = false
+	s.blend = false
 	s.nonScaling = false
 	s.maskAlpha = false
 	s.transform, s.hasTransform = identity, false
@@ -261,6 +264,10 @@ func computeStyle(n *node, parent *style) *style {
 			s.pixelated = v == "pixelated" || v == "crisp-edges" || v == "optimizeSpeed" || v == "optimizespeed"
 		case "color-interpolation-filters":
 			s.colorInterp = v
+		case "mix-blend-mode":
+			s.blend = v != "normal"
+		case "writing-mode":
+			s.vertical = strings.HasPrefix(v, "tb") || strings.HasPrefix(v, "vertical") || strings.HasPrefix(v, "sideways")
 		case "mask-type":
 			s.maskAlpha = v == "alpha"
 		case "white-space":

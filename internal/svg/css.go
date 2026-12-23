@@ -49,7 +49,7 @@ var presentation = map[string]bool{
 	"clip-path": true, "clip-rule": true, "mask": true, "filter": true, "marker-start": true,
 	"marker-mid": true, "marker-end": true, "stop-color": true, "stop-opacity": true, "overflow": true,
 	"paint-order": true, "vector-effect": true, "mask-type": true, "font-variant": true,
-	"white-space": true, "text-transform": true, "flood-color": true, "flood-opacity": true,
+	"white-space": true, "text-transform": true, "writing-mode": true, "mix-blend-mode": true, "flood-color": true, "flood-opacity": true,
 	"color-interpolation-filters": true, "image-rendering": true,
 }
 
@@ -60,7 +60,9 @@ func (doc *document) collectStyles(root *node) {
 		if n.name == "style" && !n.foreign {
 			t := strings.ToLower(strings.TrimSpace(n.attr("type")))
 			if t == "" || t == "text/css" {
-				for _, r := range parseSheet(textContent(n)) {
+				css := textContent(n)
+				doc.imports = doc.imports || strings.Contains(stripComments(css), "@import")
+				for _, r := range parseSheet(css) {
 					r.order = order
 					order++
 					doc.sheet = append(doc.sheet, r)

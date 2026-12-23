@@ -196,7 +196,7 @@ machine. What it could not draw is named in a `note:` line.
 - **Not drawn, and named in a `note:`:** `feTurbulence`, lighting and other filter
   primitives (the filter is skipped), CSS `filter:` functions, external images
   and files, SVG inside `<image>`, animation (the static frame is drawn), marker
-  clipping. HTML in `foreignObject` becomes centered plain text, enough for
+  clipping, blend modes, vertical text, rotated glyphs. HTML in `foreignObject` becomes centered plain text, enough for
   Mermaid labels, else it is skipped.
 - **Fonts:** three embedded families (serif, sans, mono, from Liberation Fonts),
   regular and bold; italic is slanted. Scripts beyond Latin, Greek and Cyrillic,

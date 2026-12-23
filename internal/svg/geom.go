@@ -170,6 +170,7 @@ func (p *path) bounds() bbox {
 			cubicBounds(&b, cur, p.pts[i], p.pts[i+1], p.pts[i+2])
 			cur = p.pts[i+2]
 			i += 3
+		case segClose: // adds no point
 		}
 	}
 	return b

@@ -78,6 +78,8 @@ type document struct {
 	ids   map[string]*node
 	sheet []rule
 	count int
+	// imports: a style sheet asks for another one, from outside
+	imports bool
 }
 
 var errLimit = errors.New("limit")
@@ -262,12 +264,18 @@ func elements(n *node) []*node {
 	return out
 }
 
-// lookup resolves "#id" (or url(#id)) to an element.
-func (doc *document) lookup(ref string) *node {
+// target is what url(…) refers to, or a plain reference such as #id.
+func target(ref string) string {
 	ref = strings.TrimSpace(ref)
 	if strings.HasPrefix(ref, "url(") && strings.HasSuffix(ref, ")") {
 		ref = strings.Trim(strings.TrimSpace(ref[4:len(ref)-1]), `"'`)
 	}
+	return ref
+}
+
+// lookup resolves "#id" (or url(#id)) to an element.
+func (doc *document) lookup(ref string) *node {
+	ref = target(ref)
 	if !strings.HasPrefix(ref, "#") {
 		return nil
 	}
