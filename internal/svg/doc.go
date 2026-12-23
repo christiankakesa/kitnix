@@ -4,6 +4,7 @@ package svg
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ const (
 const (
 	maxElements = 1_000_000
 	maxDepth    = 512
+	maxExpanded = 64 << 20 // bytes of entity values
 )
 
 // node is an element, or a text node when name is "".
@@ -70,7 +72,10 @@ var entityDecl = regexp.MustCompile(`<!ENTITY\s+([A-Za-z_][\w.-]*)\s+(?:"([^"]*)
 // parseDocument reads the XML into a tree. It never fetches external
 // entities or DTDs: encoding/xml does not, and internal entity values
 // are inserted as literal text, never expanded further.
-func parseDocument(data []byte) (*document, error) {
+//
+// An entity is short and can be used often: maxExpanded bounds what a file may
+// grow to, before anything is expanded.
+func parseDocument(ctx context.Context, data []byte) (*document, error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	dec.Strict = true
 	ent := map[string]string{}
@@ -80,6 +85,17 @@ func parseDocument(data []byte) (*document, error) {
 	dec.Entity = ent
 	doc := &document{ids: map[string]*node{}}
 	var stack []*node
+	longest := 0 // entity value
+	// Comments and CDATA split a text into many tokens: they are put together
+	// here, and become one node at the next tag.
+	var text []byte
+	flush := func() {
+		if len(text) > 0 && len(stack) > 0 {
+			p := stack[len(stack)-1]
+			p.children = append(p.children, &node{text: string(text), parent: p})
+		}
+		text = text[:0]
+	}
 	for {
 		tok, err := dec.Token()
 		if errors.Is(err, io.EOF) {
@@ -104,8 +120,16 @@ func parseDocument(data []byte) (*document, error) {
 					v = string(m[3])
 				}
 				ent[string(m[1])] = v
+				longest = max(longest, len(v))
+			}
+			if longest > 0 && bytes.Count(data, []byte("&")) > maxExpanded/longest {
+				return nil, &limitErr{fmt.Sprintf("entities could expand to more than %d MB", maxExpanded>>20)}
 			}
 		case xml.StartElement:
+			flush()
+			if doc.count&1023 == 0 && ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			doc.count++
 			if doc.count > maxElements {
 				return nil, &limitErr{fmt.Sprintf("more than %d elements", maxElements)}
@@ -156,18 +180,13 @@ func parseDocument(data []byte) (*document, error) {
 			}
 			stack = append(stack, n)
 		case xml.EndElement:
+			flush()
 			if len(stack) > 0 {
 				stack = stack[:len(stack)-1]
 			}
 		case xml.CharData:
 			if len(stack) > 0 {
-				p := stack[len(stack)-1]
-				// Merge adjacent text (entities split CharData).
-				if k := len(p.children); k > 0 && p.children[k-1].name == "" {
-					p.children[k-1].text += string(t)
-				} else {
-					p.children = append(p.children, &node{text: string(t), parent: p})
-				}
+				text = append(text, t...)
 			}
 		}
 	}
@@ -176,7 +195,9 @@ func parseDocument(data []byte) (*document, error) {
 	}
 	doc.indexSiblings(doc.root)
 	doc.collectStyles(doc.root)
-	doc.cascade(doc.root)
+	if err := doc.cascade(ctx, doc.root); err != nil {
+		return nil, err
+	}
 	return doc, nil
 }
 

@@ -3,6 +3,7 @@
 package svg
 
 import (
+	"context"
 	"strings"
 )
 
@@ -77,9 +78,9 @@ func (doc *document) collectStyles(root *node) {
 }
 
 // cascade fills n.decls for every SVG element.
-func (doc *document) cascade(n *node) {
+func (doc *document) cascade(ctx context.Context, n *node) error {
 	if n.name == "" {
-		return
+		return nil
 	}
 	d := map[string]decl{}
 	set := func(name, value string, prio [3]int) {
@@ -96,7 +97,11 @@ func (doc *document) cascade(n *node) {
 	if t, ok := n.attrs["transform"]; ok {
 		set("transform", t, [3]int{0, 0, 0})
 	}
-	for _, r := range doc.sheet {
+	for i := range doc.sheet {
+		if i&1023 == 0 && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		r := &doc.sheet[i]
 		if !r.matches(n) {
 			continue
 		}
@@ -123,8 +128,11 @@ func (doc *document) cascade(n *node) {
 	}
 	n.decls = d
 	for _, c := range n.children {
-		doc.cascade(c)
+		if err := doc.cascade(ctx, c); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func less(a, b [3]int) bool {
@@ -218,16 +226,23 @@ func parseSheet(css string) []rule {
 }
 
 func stripComments(s string) string {
+	var b strings.Builder
 	for {
 		i := strings.Index(s, "/*")
 		if i < 0 {
-			return s
+			if b.Len() == 0 {
+				return s
+			}
+			b.WriteString(s)
+			return b.String()
 		}
+		b.WriteString(s[:i])
 		j := strings.Index(s[i+2:], "*/")
 		if j < 0 {
-			return s[:i]
+			return b.String()
 		}
-		s = s[:i] + " " + s[i+2+j+2:]
+		b.WriteByte(' ')
+		s = s[i+2+j+2:]
 	}
 }
 
@@ -381,28 +396,36 @@ func isIdent(b byte) bool {
 	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_' || b >= 0x80 || b == '\\'
 }
 
+// matches goes through the selector from its end, with all the ancestors that
+// the part so far can end at. Trying them one after the other instead takes
+// time exponential in the length of "g g g g ...".
 func (r *rule) matches(n *node) bool {
-	return matchFrom(r, len(r.sel)-1, n)
-}
-
-func matchFrom(r *rule, k int, n *node) bool {
-	if !r.sel[k].matches(n) {
+	last := len(r.sel) - 1
+	if !r.sel[last].matches(n) {
 		return false
 	}
-	if k == 0 {
-		return true
-	}
-	switch r.comb[k] {
-	case '>':
-		return n.parent != nil && matchFrom(r, k-1, n.parent)
-	default:
-		for p := n.parent; p != nil; p = p.parent {
-			if matchFrom(r, k-1, p) {
-				return true
+	at := []*node{n} // the nearest first
+	for k := last; k > 0; k-- {
+		var up []*node
+		if r.comb[k] == '>' {
+			for _, m := range at {
+				if m.parent != nil && r.sel[k-1].matches(m.parent) {
+					up = append(up, m.parent)
+				}
+			}
+		} else {
+			for p := at[0].parent; p != nil; p = p.parent {
+				if r.sel[k-1].matches(p) {
+					up = append(up, p)
+				}
 			}
 		}
-		return false
+		if len(up) == 0 {
+			return false
+		}
+		at = up
 	}
+	return true
 }
 
 func (c *compound) matches(n *node) bool {
