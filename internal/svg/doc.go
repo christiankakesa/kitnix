@@ -46,6 +46,9 @@ func (n *node) attr(k string) string { return n.attrs[k] }
 // hasWord reports whether attribute k, a list of words, holds w. The list is
 // split once: a style sheet asks for every rule it has.
 func (n *node) hasWord(k, w string) bool {
+	if !n.has(k) {
+		return false
+	}
 	words, ok := n.words[k]
 	if !ok {
 		words = map[string]bool{}
