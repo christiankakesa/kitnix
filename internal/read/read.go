@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 
@@ -100,7 +99,7 @@ type File struct {
 // Read reads the lines of osPath selected by r, showing at most limit lines.
 // path is the name used in messages (as the user wrote it).
 func Read(osPath, path string, r Range, limit int) (*File, error) {
-	f, err := os.Open(osPath)
+	f, err := fsx.Open(osPath)
 	if err != nil {
 		return nil, core.PathErr(path, err)
 	}

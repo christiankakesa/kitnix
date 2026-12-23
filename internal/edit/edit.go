@@ -286,6 +286,9 @@ func createReport(in *core.Input, name, text string, dry bool) *core.Result {
 	return res
 }
 
+// maxFile is the largest file edit changes: it holds the text several times.
+const maxFile = 1 << 30
+
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	raw, err := rawEdits(in)
 	if err != nil {
@@ -311,7 +314,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		return nil, err
 	}
 	defer unlock()
-	data, err := os.ReadFile(p)
+	data, err := fsx.ReadFile(p, maxFile)
 	if err != nil {
 		e := core.PathErr(name, err)
 		if e.Code == core.ExitNotFound {
@@ -477,7 +480,7 @@ func textFlag(in *core.Input, name string) (string, error) {
 			return "", core.UsageErr("use one of them", "--%s and --%s-file cannot be combined", name, name)
 		}
 		f := in.String(name + "-file")
-		b, err := os.ReadFile(in.Path(f))
+		b, err := fsx.ReadFile(in.Path(f), maxFile)
 		if err != nil {
 			return "", core.PathErr(f, err)
 		}

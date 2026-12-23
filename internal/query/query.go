@@ -15,7 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -114,7 +113,7 @@ func readInput(in *core.Input, name string) ([]byte, error) {
 		}
 		r = in.Stdin
 	} else {
-		f, err := os.Open(in.Path(name))
+		f, err := fsx.Open(in.Path(name))
 		if err != nil {
 			return nil, core.PathErr(name, err)
 		}

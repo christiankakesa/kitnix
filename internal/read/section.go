@@ -7,11 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"regexp"
 	"strings"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // heading is a Markdown heading and the last line of its section: the one
@@ -155,7 +155,7 @@ func section(in *core.Input) (*core.Result, error) {
 	if _, err := Read(in.Path(name), name, Range{Start: 1, End: 1}, 1); err != nil {
 		return nil, err
 	}
-	f, err := os.Open(in.Path(name))
+	f, err := fsx.Open(in.Path(name))
 	if err != nil {
 		return nil, core.PathErr(name, err)
 	}

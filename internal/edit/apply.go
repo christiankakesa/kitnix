@@ -153,7 +153,7 @@ func open(in *core.Input, s section, seen []*target) (*target, error) {
 			return t, nil
 		}
 	}
-	data, err := os.ReadFile(real)
+	data, err := fsx.ReadFile(real, maxFile)
 	if err != nil {
 		return nil, core.PathErr(s.path, err)
 	}
