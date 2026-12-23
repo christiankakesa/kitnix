@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
@@ -232,4 +233,39 @@ func TestInstallHint(t *testing.T) {
 	if h := installHint(exttool.FFmpeg); h != exttool.FFmpeg.Install {
 		t.Errorf("ffmpeg without a pinned build: %q", h)
 	}
+}
+
+// Nothing is installed when one of the downloads is bad.
+func TestInstallAllOrNothing(t *testing.T) {
+	ffm, ffp := gz(fakeTool("ffmpeg")), gz(fakeTool("ffprobe"))
+	url, bin := setup(t, map[string][]byte{"ffmpeg.gz": ffm, "ffprobe.gz": gz(fakeTool("evil"))})
+	sources = map[string]source{platform(): {"6.1.1", "test", []asset{
+		pin(url+"ffmpeg.gz", ffm, "gz", "ffmpeg"), pin(url+"ffprobe.gz", ffp, "gz", "ffprobe")}}}
+	if o := runInstall(t, "--yes"); o.Code != core.ExitFailed || !strings.Contains(o.Stderr, "nothing was installed") {
+		t.Fatalf("exit %d\n%s%s", o.Code, o.Stdout, o.Stderr)
+	}
+	if left, err := os.ReadDir(bin); err != nil || len(left) > 0 {
+		t.Errorf("in the folder: %v (%v)", left, err)
+	}
+}
+
+// A download that stands still ends.
+func TestInstallStalled(t *testing.T) {
+	good := gz(fakeTool("ffmpeg"))
+	_, bin := setup(t, nil)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(good[:10])
+		w.(http.Flusher).Flush()
+		<-release
+	}))
+	defer srv.Close()
+	defer close(release)
+	defer func(d time.Duration) { stallTime = d }(stallTime)
+	stallTime = 200 * time.Millisecond
+	sources = map[string]source{platform(): {"6.1.1", "test", []asset{pin(srv.URL+"/ffmpeg.gz", good, "gz", "ffmpeg")}}}
+	if o := runInstall(t, "--yes"); o.Code != core.ExitFailed || !strings.Contains(o.Stderr, "nothing arrived for 200ms") {
+		t.Fatalf("exit %d\n%s%s", o.Code, o.Stdout, o.Stderr)
+	}
+	leftovers(t, bin)
 }
