@@ -425,7 +425,10 @@ func openFFmpeg(ctx context.Context, path, display, why string) (*Source, error)
 		if n > 0 {
 			return n / (4 * ch), nil
 		}
-		if werr := cmd.Wait(); werr != nil && ctx.Err() == nil {
+		if werr := cmd.Wait(); werr != nil {
+			if err := ctx.Err(); err != nil {
+				return 0, err // killed: what came before is not the whole audio
+			}
 			return 0, core.Errf(core.ExitFailed, "", "ffmpeg failed decoding %s: %s", display, lastLine(stderr.String()))
 		}
 		if err == nil || errors.Is(err, io.ErrUnexpectedEOF) {
