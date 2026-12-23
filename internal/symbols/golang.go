@@ -30,7 +30,7 @@ func goSymbols(_ context.Context, src []byte) ([]Symbol, error) {
 		return nil, err
 	}
 	lines := splitLines(src)
-	line := func(p token.Pos) int { return fset.Position(p).Line }
+	line := func(p token.Pos) int { return fset.PositionFor(p, false).Line } // as in the file: no //line directives
 	var out []Symbol
 	for _, d := range f.Decls {
 		switch d := d.(type) {
