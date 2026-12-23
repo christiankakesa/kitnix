@@ -34,10 +34,15 @@ func Open(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if IsSpecial(st) && path != os.DevNull && (st.Mode()&fs.ModeNamedPipe == 0 || !inherited(path)) {
+	if IsSpecial(st) && !isNull(path, st) && (st.Mode()&fs.ModeNamedPipe == 0 || !inherited(path)) {
 		return nil, &fs.PathError{Op: "open", Path: path, Err: ErrSpecial}
 	}
 	return os.Open(path)
+}
+
+func isNull(path string, st fs.FileInfo) bool {
+	null, err := os.Stat(os.DevNull)
+	return path == os.DevNull || err == nil && os.SameFile(st, null)
 }
 
 // IsSpecial reports whether a file is a device, a named pipe or a socket.

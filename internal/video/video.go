@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,6 +79,9 @@ func checkInput(in *core.Input, src string) error {
 	st, err := os.Stat(in.Path(src))
 	if err != nil {
 		return core.PathErr(src, err)
+	}
+	if fsx.IsSpecial(st) {
+		return core.PathErr(src, &fs.PathError{Op: "open", Path: src, Err: fsx.ErrSpecial})
 	}
 	if st.IsDir() {
 		return core.UsageErr("give a media file", "%s is a directory", src)
