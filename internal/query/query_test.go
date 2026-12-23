@@ -58,6 +58,7 @@ func TestGolden(t *testing.T) {
 		{Name: "yaml_invalid", Args: []string{"yaml", "-"}, Stdin: "a: [1, 2\nb: c\n"},
 		// csv
 		{Name: "csv_summary", Args: []string{"csv", "sales.csv"}},
+		{Name: "csv_same_names", Args: []string{"csv", "-", ".[0]"}, Stdin: "a,a,a_2,,c4,a\n1,2,3,4,5,6\n"},
 		{Name: "csv_semicolon", Args: []string{"csv", "cities.csv"}},
 		{Name: "csv_query", Args: []string{"csv", "sales.csv", "map(select(.paid and .amount > 50)) | map(.product)"}},
 		{Name: "csv_group", Args: []string{"csv", "sales.csv", "group_by(.region) | map({region: .[0].region, n: length, total: (map(.amount // 0) | add)})", "--csv"}},
