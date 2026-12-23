@@ -95,8 +95,9 @@ EOF
 occurrence. An unknown key, or a missing `old` or `new`, is an error (exit 2).
 
 Parallel edits of the same file wait for each other, also from different kx
-processes, so none is lost. Changes by other programs are not covered by this: if
-one happens while kx edits, kx stops (exit 4) and writes nothing.
+processes, so none is lost (some network shares have no locks). Changes by other
+programs are not covered by this: if one happens while kx edits, kx stops
+(exit 4) and writes nothing.
 
 `--dry-run` checks without writing, and `--show` prints the changed lines. Files
 with Windows line endings keep them, even when the text you pass has none.

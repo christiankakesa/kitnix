@@ -22,7 +22,10 @@ const (
 // that nobody else can open meanwhile. The file to edit cannot be used: an open
 // file cannot be replaced. Windows deletes the lock file when the handle is
 // closed, also if kx is killed. busy means: try again.
-func tryLock(path string, waited time.Duration) (unlock func(), busy bool) {
+//
+// denied is when the lock file was first refused in a row of refusals; the zero
+// time if it was not.
+func tryLock(path string, denied *time.Time) (unlock func(), busy bool) {
 	none := func() {}
 	sum := sha256.Sum256([]byte(strings.ToLower(path)))
 	dir := filepath.Join(os.TempDir(), "kx-locks")
@@ -39,11 +42,15 @@ func tryLock(path string, waited time.Duration) (unlock func(), busy bool) {
 	case err == nil:
 		return func() { _ = syscall.CloseHandle(h) }, false
 	case errors.Is(err, errSharingViolation):
+		*denied = time.Time{}
 		return none, true
 	case errors.Is(err, syscall.ERROR_ACCESS_DENIED):
 		// The file is being deleted, which takes a moment; or the folder is
 		// not writable, and then there are no locks.
-		return none, waited < time.Second
+		if denied.IsZero() {
+			*denied = time.Now()
+		}
+		return none, time.Since(*denied) < time.Second
 	}
 	return none, false
 }
