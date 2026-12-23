@@ -5,6 +5,7 @@ package fsx
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,17 +15,36 @@ import (
 // ErrBusy is returned by Lock when another kx kept a file locked too long.
 var ErrBusy = errors.New("another kx is changing it")
 
-// lockWait is how long Lock waits for one file. An edit takes milliseconds.
+// lockWait is how long Lock waits in all. An edit takes milliseconds.
 var lockWait = 10 * time.Second
+
+// holdWait is how long Lock waits for a file while it holds others.
+const holdWait = 250 * time.Millisecond
 
 // Lock makes the calling kx the only one to change these files, in this
 // process or another, until unlock is called. Hold it from before a file is
 // read until its new content is in place, or an edit made meanwhile is lost.
 //
 // The locks are advisory: other programs do not see them. A file that does not
-// exist, or that is on a file system without locks, is not locked. The error is
-// ErrBusy or that of ctx.
+// exist, or that is on a file system without locks, as some network shares are,
+// is not locked. The error is ErrBusy or that of ctx.
 func Lock(ctx context.Context, paths ...string) (unlock func(), err error) {
+	end := time.Now().Add(lockWait)
+	for {
+		unlock, err = lockAll(ctx, paths, end)
+		if !errors.Is(err, ErrBusy) || time.Now().After(end) {
+			return unlock, err
+		}
+		// Two calls may each hold what the other waits for. Both let go, and
+		// try again at different times.
+		if err := sleep(ctx, time.Duration(rand.Int64N(int64(20*time.Millisecond)))); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// lockAll locks all files or none.
+func lockAll(ctx context.Context, paths []string, end time.Time) (unlock func(), err error) {
 	var held []func()
 	unlock = func() {
 		for _, u := range slices.Backward(held) {
@@ -33,7 +53,11 @@ func Lock(ctx context.Context, paths ...string) (unlock func(), err error) {
 		held = nil
 	}
 	for _, p := range lockOrder(paths) {
-		u, err := lockOne(ctx, p)
+		until := end
+		if t := time.Now().Add(holdWait); len(held) > 0 && t.Before(end) {
+			until = t
+		}
+		u, err := lockOne(ctx, p, until)
 		if err != nil {
 			unlock()
 			return nil, err
@@ -43,8 +67,19 @@ func Lock(ctx context.Context, paths ...string) (unlock func(), err error) {
 	return unlock, nil
 }
 
-// lockOrder resolves links and gives every file once, in an order that is the
-// same for all callers: two of them never wait for each other.
+func sleep(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
+// lockOrder resolves links and gives every file once, by path: callers that
+// lock the same files take them in the same order and hardly ever block each
+// other. A file with two names (a hard link, or another case) can still come
+// in another order; Lock deals with that.
 func lockOrder(paths []string) []string {
 	var real []string
 	for _, p := range paths {
@@ -71,20 +106,19 @@ func lockOrder(paths []string) []string {
 	return out
 }
 
-func lockOne(ctx context.Context, path string) (func(), error) {
-	start, pause := time.Now(), time.Millisecond
+func lockOne(ctx context.Context, path string, until time.Time) (func(), error) {
+	pause := time.Millisecond
+	var denied time.Time // see tryLock on Windows
 	for {
-		unlock, busy := tryLock(path, time.Since(start))
+		unlock, busy := tryLock(path, &denied)
 		if !busy {
 			return unlock, nil
 		}
-		if time.Since(start) > lockWait {
+		if time.Now().After(until) {
 			return nil, &os.PathError{Op: "lock", Path: path, Err: ErrBusy}
 		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(pause):
+		if err := sleep(ctx, pause); err != nil {
+			return nil, err
 		}
 		pause = min(2*pause, 20*time.Millisecond)
 	}

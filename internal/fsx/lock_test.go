@@ -77,3 +77,37 @@ func TestLockFollowsRename(t *testing.T) {
 		t.Errorf("%d of %d changes are in the file, %v", len(b), n, err)
 	}
 }
+
+// Calls that take the same two files in opposite orders do not stall each
+// other: the path order differs when the files have other names.
+func TestLockOppositeOrder(t *testing.T) {
+	dir := t.TempDir()
+	at := func(n string) string { return filepath.Join(dir, n) }
+	for _, n := range []string{"1", "2"} {
+		if err := os.WriteFile(at(n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for old, name := range map[string]string{"1": "4", "2": "3"} { // 1 < 2, but 4 > 3
+		if err := os.Link(at(old), at(name)); err != nil {
+			t.Skip("no hard links here: ", err)
+		}
+	}
+	var wg sync.WaitGroup
+	for i := range 40 {
+		names := []string{at("1"), at("2")}
+		if i%2 == 1 {
+			names = []string{at("3"), at("4")}
+		}
+		wg.Go(func() {
+			unlock, err := Lock(context.Background(), names...)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			time.Sleep(time.Millisecond)
+			unlock()
+		})
+	}
+	wg.Wait()
+}
