@@ -70,7 +70,7 @@ type File struct {
 type extractor struct {
 	lang   string
 	method string
-	fn     func(src []byte) ([]Symbol, error)
+	fn     func(ctx context.Context, src []byte) ([]Symbol, error)
 }
 
 var byExt = map[string]extractor{
@@ -109,7 +109,7 @@ var hiddenByDefault = map[string]bool{"constant": true, "variable": true}
 const MaxFileSize = 4 << 20
 
 // Extract returns the outline of one file.
-func Extract(osPath, display string) (*File, error) {
+func Extract(ctx context.Context, osPath, display string) (*File, error) {
 	ext, ok := byExt[strings.ToLower(filepath.Ext(osPath))]
 	if !ok {
 		return nil, core.Errf(core.ExitUsage, "supported: "+strings.Join(Supported(), " "),
@@ -128,7 +128,7 @@ func Extract(osPath, display string) (*File, error) {
 		return nil, core.PathErr(display, err)
 	}
 	f := &File{Path: display, Language: ext.lang, Method: ext.method, Lines: countLines(src)}
-	syms, err := ext.fn(src)
+	syms, err := ext.fn(ctx, src)
 	var om *omitted
 	switch {
 	case errors.As(err, &om):
@@ -181,7 +181,7 @@ func extractAll(ctx context.Context, jobs []job) []job {
 	for range min(runtime.GOMAXPROCS(0), max(len(jobs), 1)) {
 		wg.Go(func() {
 			for i := range next {
-				jobs[i].file, jobs[i].err = Extract(jobs[i].osPath, jobs[i].display)
+				jobs[i].file, jobs[i].err = Extract(ctx, jobs[i].osPath, jobs[i].display)
 			}
 		})
 	}

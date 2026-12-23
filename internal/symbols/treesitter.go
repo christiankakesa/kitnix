@@ -3,8 +3,11 @@
 package symbols
 
 import (
+	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	ts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars/c_sharp"
@@ -135,8 +138,12 @@ func (l *tsLang) get() (*ts.Outliner, error) {
 	return l.outliner, l.err
 }
 
-func tsFor(name string) func([]byte) ([]Symbol, error) {
-	return func(src []byte) (out []Symbol, err error) {
+// parseTime is how long one file may take. Some input takes the parser
+// quadratic time: 200,000 open brackets in Python are half a minute.
+var parseTime = 10 * time.Second
+
+func tsFor(name string) func(context.Context, []byte) ([]Symbol, error) {
+	return func(ctx context.Context, src []byte) (out []Symbol, err error) {
 		// One odd file must not take down a directory run.
 		defer func() {
 			if r := recover(); r != nil {
@@ -148,11 +155,25 @@ func tsFor(name string) func([]byte) ([]Symbol, error) {
 		if err != nil {
 			return nil, fmt.Errorf("kx bug: %s tags query does not compile: %w", name, err)
 		}
-		tree, err := ts.NewParser(o.Language()).Parse(src)
+		p := ts.NewParser(o.Language())
+		var stop uint32
+		p.SetCancellationFlag(&stop)
+		defer context.AfterFunc(ctx, func() { atomic.StoreUint32(&stop, 1) })()
+		p.SetTimeoutMicros(uint64(parseTime.Microseconds()))
+		tree, err := p.Parse(src)
 		if err != nil {
 			return nil, err
 		}
 		defer tree.Release()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if tree.ParseStopReason() == ts.ParseStopTimeout || tree.RetryStopReason() == ts.ParseStopTimeout {
+			return nil, fmt.Errorf("not parsed in %s", parseTime)
+		}
+		if tooBroken(tree.RootNode()) {
+			return nil, fmt.Errorf("no outline: too much unparsed code, from line %d", firstErrorLine(tree.RootNode()))
+		}
 		outline, report := o.OutlineTree(tree)
 		if report.Declined() {
 			return nil, fmt.Errorf("outline declined: %s", report.DeclineReason)
@@ -189,6 +210,32 @@ func tsFor(name string) func([]byte) ([]Symbol, error) {
 		}
 		return out, nil
 	}
+}
+
+// tooBroken reports whether the outline would take too long. The query, which
+// cannot be stopped, takes time by the square of the children of an ERROR
+// node, and code that does not parse at all is one such node: 20,000 children
+// take a second. The children of other nodes cost little.
+func tooBroken(root *ts.Node) bool {
+	const most = 20_000 * 20_000
+	cost := 0
+	for todo := []*ts.Node{root}; len(todo) > 0; {
+		n := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if n == nil || !n.HasErrorOrMissing() {
+			continue
+		}
+		k := n.ChildCount()
+		if n.IsError() {
+			if cost += k * k; cost > most {
+				return true
+			}
+		}
+		for i := range k {
+			todo = append(todo, n.Child(i))
+		}
+	}
+	return false
 }
 
 // firstErrorLine returns the 1-based line of the first ERROR or MISSING node.
