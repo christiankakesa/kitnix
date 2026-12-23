@@ -40,6 +40,12 @@ Nothing needs to be excluded from the scan.
 - Windows PowerShell 5.1 turns accented letters into `?` in text piped to a
   program. For `kx edit --stdin`, use Git Bash or MCP.
 
+## "the query needs more than 3.0 GB of memory"
+
+A jq query that collects a lot in one array can need many times the size of the
+file. kx stops it before the memory runs out. Let the query print results one by
+one (`.[] | …`), or allow more, in GB: `KX_MAX_MEMORY=8 kx json big.json …`.
+
 ## A tool call stops after 30 seconds
 
 Some agents limit every tool call (ZCode: Timeout MS, 30 seconds by default).

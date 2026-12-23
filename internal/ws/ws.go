@@ -457,6 +457,9 @@ func verdict(o options, s *session) (int, []string) {
 			return core.ExitTimeout, append(notes, fmt.Sprintf("timeout after %s, still waiting for %s. next: check what was sent, or raise --timeout", o.timeout, waiting))
 		}
 	case stopLimit:
+		if errors.Is(s.err, errTooMany) {
+			return core.ExitLimit, append(notes, fmt.Sprintf("stopped after %d messages. next: ask the server for less, or stop sooner with --until or --count", maxMessages))
+		}
 		return core.ExitLimit, append(notes, "stopped: the messages are larger than --max-size. next: raise it, or ask the server for less")
 	case stopClosed:
 		why := "the server closed the connection"

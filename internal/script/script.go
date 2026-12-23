@@ -579,14 +579,14 @@ func shiftLines(err error, n int) error {
 	var p interp.Panic
 	if errors.As(err, &p) {
 		if s, ok := p.Value.(string); ok && !started(&p) {
-			p.Value = shiftPos(s, n)
+			p.Value, _ = shiftPos(s, n)
 		}
 		return p
 	}
 	if !isCompileErr(err) {
 		return err
 	}
-	if s := shiftPos(err.Error(), n); s != err.Error() {
+	if s, ok := shiftPos(err.Error(), n); ok {
 		return errors.New(s)
 	}
 	return err
@@ -605,13 +605,13 @@ func sameLine(a, b string) bool {
 	return ma != nil && mb != nil && ma[2] == mb[2]
 }
 
-func shiftPos(s string, n int) string {
+func shiftPos(s string, n int) (shifted string, ok bool) {
 	m := errPos.FindStringSubmatch(s)
 	if m == nil {
-		return s
+		return s, false
 	}
 	line, _ := strconv.Atoi(m[2])
-	return fmt.Sprintf("%d:%s:%s", max(1, line-n), m[3], s[len(m[0]):])
+	return fmt.Sprintf("%d:%s:%s", max(1, line-n), m[3], s[len(m[0]):]), true
 }
 
 // withJSON adds --json right after the command name, where it is a flag even

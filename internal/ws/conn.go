@@ -47,6 +47,9 @@ const maxControl = 125 // bytes in the payload of a control frame
 // errTooBig: the messages exceed --max-size.
 var errTooBig = errors.New("messages over the size limit")
 
+// errTooMany: more messages than maxMessages.
+var errTooMany = fmt.Errorf("too many messages: %w", errTooBig)
+
 // closedError is a close frame from the server.
 type closedError struct {
 	code   int
@@ -220,7 +223,7 @@ func (c *conn) next() (message, error) {
 		m.data = append(m.data, f.payload...)
 		if f.fin {
 			if c.more--; c.more < 0 {
-				return message{}, errTooBig
+				return message{}, errTooMany
 			}
 			return m, nil
 		}

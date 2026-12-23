@@ -80,6 +80,8 @@ type document struct {
 	count int
 	// imports: a style sheet asks for another one, from outside
 	imports bool
+	// outside: what references lead to, if not into this document
+	outside map[string]bool
 }
 
 var errLimit = errors.New("limit")
@@ -147,6 +149,10 @@ func parseDocument(ctx context.Context, data []byte) (*document, error) {
 			}
 			if longest > 0 && bytes.Count(data, []byte("&")) > maxExpanded/longest {
 				return nil, &limitErr{fmt.Sprintf("entities could expand to more than %d MB", maxExpanded>>20)}
+			}
+		case xml.ProcInst:
+			if t.Target == "xml-stylesheet" && !bytes.Contains(t.Inst, []byte(`href="#`)) {
+				doc.imports = true
 			}
 		case xml.StartElement:
 			flush()
@@ -276,6 +282,12 @@ func target(ref string) string {
 // lookup resolves "#id" (or url(#id)) to an element.
 func (doc *document) lookup(ref string) *node {
 	ref = target(ref)
+	if ref != "" && ref != "none" && ref[0] != '#' && !strings.Contains(ref, "(") && !strings.HasPrefix(ref, "data:") {
+		if doc.outside == nil {
+			doc.outside = map[string]bool{}
+		}
+		doc.outside[ref] = true
+	}
 	if !strings.HasPrefix(ref, "#") {
 		return nil
 	}
