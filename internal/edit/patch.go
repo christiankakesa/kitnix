@@ -191,9 +191,11 @@ func applyBlock(path, content string, b block) (string, Change, error) {
 		for _, i := range at[:min(len(at), 10)] {
 			nums = append(nums, i+1)
 		}
-		return "", Change{}, core.Errf(core.ExitPrecondition,
+		e := core.Errf(core.ExitPrecondition,
 			fmt.Sprintf("add surrounding lines so it is unique, or write old all to replace all %d", len(at)),
 			"old text found %d times in %s (%s)", len(at), path, fmtLines(nums, len(at)))
+		e.Err = errManyMatches
+		return "", Change{}, e
 	}
 	ch := Change{Count: len(at), OldLines: len(old), NewLines: len(nw)}
 	var out strings.Builder

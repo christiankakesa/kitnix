@@ -85,12 +85,13 @@ func TestFolderIsNamed(t *testing.T) {
 		{"no such text", []string{"a.txt", "--old", "z", "--new", "b"}, true, true},
 		{"no such text, absolute", []string{abs, "--old", "z", "--new", "b"}, false, true},
 		{"text there twice", []string{"a.txt", "--old", "a", "--new", "b"}, false, true},
+		{"text there twice, as text", []string{"--edits", "@@@ file a.txt\n@@@ old\na\n@@@ new\nb\n"}, false, true},
 		{"several that fail", []string{"--edits", "@@@ file a.txt\n@@@ old\nz\n@@@ new\n@@@ file b.txt\n@@@ old\nz\n@@@ new\n"}, true, true},
 		{"several, absolute", []string{"--edits", "@@@ file " + abs + "\n@@@ old\na\n@@@ new\nb\n"}, false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			text := "a\n"
-			if c.name == "text there twice" {
+			if strings.HasPrefix(c.name, "text there twice") {
 				text = "a\na\n"
 			}
 			if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte(text), 0o644); err != nil {

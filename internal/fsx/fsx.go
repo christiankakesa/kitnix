@@ -65,16 +65,27 @@ func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
 }
 
 // MakeFolders is os.MkdirAll that returns the folders it made, outermost
-// first, for RemoveFolders.
-func MakeFolders(dir string) ([]string, error) {
+// first, for RemoveFolders. It returns them with an error, too.
+func MakeFolders(dir string) (made []string, err error) {
 	var missing []string
 	for d := dir; ; d = filepath.Dir(d) {
 		if _, err := os.Stat(d); err == nil || !errors.Is(err, fs.ErrNotExist) || d == filepath.Dir(d) {
 			break
 		}
+		if st, err := os.Lstat(d); err == nil && st.Mode()&fs.ModeSymlink != 0 {
+			return nil, &fs.PathError{Op: "mkdir", Path: d, Err: fmt.Errorf("the folder %s is a link to nothing", filepath.ToSlash(d))}
+		}
 		missing = append([]string{d}, missing...)
 	}
-	return missing, os.MkdirAll(dir, 0o755)
+	for _, d := range missing {
+		switch err := os.Mkdir(d, 0o755); {
+		case err == nil:
+			made = append(made, d)
+		case !errors.Is(err, fs.ErrExist): // another program may have made it
+			return made, err
+		}
+	}
+	return made, os.MkdirAll(dir, 0o755) // an error if a file is there
 }
 
 // RemoveFolders removes what MakeFolders made. A folder that something else is

@@ -241,6 +241,7 @@ func TestLogWriteFails(t *testing.T) {
 // Folders missing on the way to the log are made, but not for a program that
 // does not start.
 func TestSaveMakesFolders(t *testing.T) {
+	t.Setenv("KX_TEST_HELPER", "lines:5")
 	dir := t.TempDir()
 	if o := testutil.Exec(t, app.Registry(), dir, "run", "--save", "no/a.log", "--", filepath.Join(dir, "gone")); o.Code == 0 {
 		t.Errorf("a missing program started: %s", o.Stdout)
@@ -252,10 +253,12 @@ func TestSaveMakesFolders(t *testing.T) {
 	if o := testutil.Exec(t, app.Registry(), dir, "run", "--save", "no/a.log", "--", prog); o.Code != core.ExitNotFound {
 		t.Errorf("exit %d: %s%s", o.Code, o.Stdout, o.Stderr)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "no")); err == nil {
-		t.Error("a folder is left for a program that did not start")
+	if o := testutil.Exec(t, app.Registry(), dir, "run", "--save", filepath.ToSlash(dir)+"/no/", "--", os.Args[0]); o.Code == 0 {
+		t.Errorf("a log with the name of a folder: %s", o.Stdout)
 	}
-	t.Setenv("KX_TEST_HELPER", "lines:5")
+	if _, err := os.Stat(filepath.Join(dir, "no")); err == nil {
+		t.Error("a folder is left without a log")
+	}
 	_ = testutil.Exec(t, app.Registry(), dir, "run", "--save", "new/dir/a.log", os.Args[0])
 	if _, err := os.Stat(filepath.Join(dir, "new", "dir", "a.log")); err != nil {
 		t.Error(err)

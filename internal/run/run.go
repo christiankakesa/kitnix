@@ -161,6 +161,7 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 	if err != nil {
 		pr.Close()
 		pw.Close()
+		fsx.RemoveFolders(folders)
 		return nil, core.PathErr(logPath, err)
 	}
 	logPath = logFile.Name()
