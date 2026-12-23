@@ -74,7 +74,7 @@ func TestReadFile(t *testing.T) {
 // No command waits for a named pipe or reads a device without end.
 func TestSpecialFiles(t *testing.T) {
 	dir := t.TempDir()
-	for _, ext := range []string{"txt", "json", "csv", "yaml", "go", "py", "png", "wav", "svg"} {
+	for _, ext := range []string{"txt", "json", "csv", "yaml", "go", "py", "png", "wav", "svg", "mp4"} {
 		if err := syscall.Mkfifo(filepath.Join(dir, "pipe."+ext), 0o600); err != nil {
 			t.Skip("no named pipes here: ", err)
 		}
@@ -112,6 +112,7 @@ func TestSpecialFiles(t *testing.T) {
 			{"symbols", kind + ".go"}, {"symbols", kind + ".py"}, {"img", "info", kind + ".png"},
 			{"img", "resize", kind + ".png", "--max", "9", "-o", "o.png"}, {"img", "stack", kind + ".png", kind + ".png", "-o", "o.png"},
 			{"audio", "info", kind + ".wav"}, {"svg", "render", kind + ".svg", "-o", "o.png"},
+			{"video", "info", kind + ".mp4"}, {"video", "convert", kind + ".mp4", "-o", "o.gif"},
 			{"edit", kind + ".txt", "--old", "a", "--new", "b"}, {"eval", "--file", kind + ".txt"},
 			{"edit", "a.go", "--old-file", kind + ".txt", "--new", "b"},
 			{"edit", "--edits", "@@@ file " + kind + ".txt\n@@@ old\na\n@@@ new\nb\n"},
