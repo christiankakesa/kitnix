@@ -125,16 +125,16 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	session, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
 	start := time.Now()
-	c, err := dial(ctx, u, in.Strings("header"), o.timeout, maxSize)
+	c, err := dial(session, u, in.Strings("header"), o.timeout, maxSize)
 	if err != nil {
 		return nil, err
 	}
-	s := talk(ctx, c, o)
+	s := talk(session, c, o)
 	s.took = time.Since(start)
-	return present(in, o, s)
+	return present(ctx, in, o, s)
 }
 
 func parseURL(raw string) (*url.URL, error) {
@@ -296,7 +296,7 @@ func (m message) text() string {
 	return strings.ToValidUTF8(string(m.data), "�")
 }
 
-func present(in *core.Input, o options, s *session) (*core.Result, error) {
+func present(ctx context.Context, in *core.Input, o options, s *session) (*core.Result, error) {
 	head := fmt.Sprintf("sent %d, received %s, %s in %s", s.sent, plural(len(s.msgs), "message"), fsx.HumanSize(s.bytes), s.took.Round(time.Millisecond))
 	data := map[string]any{"sent": s.sent, "received": len(s.msgs), "bytes": s.bytes, "ms": s.took.Milliseconds(), "stopped": s.stop}
 	res := &core.Result{Data: data}
@@ -326,10 +326,7 @@ func present(in *core.Input, o options, s *session) (*core.Result, error) {
 				msgs = s.msgs[s.matched : s.matched+1]
 			}
 		}
-		out, footer, err := runJQ(q, in.Bool("raw") && !in.Bool("base64"), msgs)
-		if err != nil {
-			return nil, err
-		}
+		out, footer := runJQ(ctx, q, in.Bool("raw") && !in.Bool("base64"), jqTime(o.timeout), msgs)
 		res.Footer = append(footer, res.Footer...)
 		if out.Err != nil {
 			res.Exit = max(res.Exit, core.ExitFailed)
@@ -482,18 +479,24 @@ func verdict(o options, s *session) (int, []string) {
 	return core.ExitOK, notes
 }
 
-// runJQ runs q on the messages that are JSON.
-func runJQ(q string, raw bool, msgs []message) (*query.Output, []string, error) {
+// jqTime is the time limit of the query. It is not what is left of the
+// session's, which may be nothing, and not much more than was asked for.
+func jqTime(session time.Duration) time.Duration {
+	return min(max(session, 5*time.Second), 30*time.Second)
+}
+
+// runJQ runs q on the messages that are JSON. A query that fails is no error
+// of the call: the messages are there, and must be shown.
+func runJQ(ctx context.Context, q string, raw bool, limit time.Duration, msgs []message) (*query.Output, []string) {
 	var vals []any
 	for _, m := range msgs {
 		if v, ok := decode(m); ok {
 			vals = append(vals, v)
 		}
 	}
-	// Its own time limit: the session's may be used up.
-	out, err := query.Run(context.Background(), vals, query.Options{Query: q, Raw: raw})
+	out, err := query.Run(ctx, vals, query.Options{Query: q, Raw: raw, Timeout: limit})
 	if err != nil {
-		return nil, nil, err
+		out = &query.Output{Err: err}
 	}
 	var footer []string
 	if n := len(msgs) - len(vals); n > 0 {
@@ -505,7 +508,7 @@ func runJQ(q string, raw bool, msgs []message) (*query.Output, []string, error) 
 	if out.Err != nil {
 		footer = append(footer, fmt.Sprintf("query error after %s: %v", plural(out.Count, "result"), out.Err))
 	}
-	return out, footer, nil
+	return out, footer
 }
 
 // jsonItems keeps JSON as JSON for --json, and other text as strings.
