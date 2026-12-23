@@ -9,8 +9,14 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/cli"
+	"github.com/christiankakesa/kitnix/internal/script"
 )
 
 func main() {
-	os.Exit(cli.Main(app.Registry(), cli.Args(), os.Stdin, os.Stdout, os.Stderr))
+	reg := app.Registry()
+	if script.Child(reg) {
+		return // it ran a script for another kx
+	}
+	script.Isolate()
+	os.Exit(cli.Main(reg, cli.Args(), os.Stdin, os.Stdout, os.Stderr))
 }
