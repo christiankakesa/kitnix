@@ -2,7 +2,7 @@ $ kx svg render unsupported.svg fallback_fonts.svg foreign.svg
 ok unsupported.png: 240x160, 2.4 KB (from unsupported.svg, 240 x 160 px)
   note: CSS filter functions not applied (1); animation ignored (static frame) (1); external images not loaded (data: URIs only) (1); filters with unsupported effects not applied (1); HTML (foreignObject) not drawn (1); text on a missing path drawn straight (1)
 ok fallback_fonts.png: 260x90, 4.3 KB (from fallback_fonts.svg, 260 x 90 px)
-  note: 3 characters not in the embedded fonts, drawn as boxes
+  note: 3 characters not in the embedded fonts, drawn as boxes; fonts replaced by the embedded ones: "Fira Code" (as mono), "Unknown Font" (as serif)
 ok foreign.png: 260x100, 2.2 KB (from foreign.svg, 260 x 100 px)
   note: HTML labels drawn as plain centered text (2)
 [exit 0]

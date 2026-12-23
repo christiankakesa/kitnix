@@ -12,8 +12,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -179,7 +181,7 @@ func renderOne(ctx context.Context, in *core.Input, src, dst string, opt Options
 	data2 := map[string]any{
 		"path": filepath.ToSlash(dst), "width": rep.Width, "height": rep.Height, "bytes": len(b),
 		"source":    map[string]any{"path": filepath.ToSlash(src), "width": rep.DocW, "height": rep.DocH},
-		"not_drawn": noteData(rep), "missing_glyphs": rep.Missing,
+		"not_drawn": noteData(rep), "missing_glyphs": rep.Missing, "fonts_replaced": rep.Fonts,
 	}
 	return lines, data2, nil
 }
@@ -228,10 +230,27 @@ func describeNotes(rep *Report) string {
 	if rep.Missing > 0 {
 		parts = append(parts, fmt.Sprintf("%d characters not in the embedded fonts, drawn as boxes", rep.Missing))
 	}
+	if len(rep.Fonts) > 0 {
+		parts = append(parts, replacedFonts(rep.Fonts))
+	}
 	if len(parts) == 0 {
 		return ""
 	}
 	return "note: " + strings.Join(parts, "; ")
+}
+
+// replacedFonts lists the fonts that text was not drawn with.
+func replacedFonts(fonts map[string]string) string {
+	const most = 5
+	var list []string
+	for _, name := range slices.Sorted(maps.Keys(fonts)) {
+		if len(list) == most {
+			list = append(list, fmt.Sprintf("%d more", len(fonts)-most))
+			break
+		}
+		list = append(list, fmt.Sprintf("%q (as %s)", core.ClipLine(name, 40), fonts[name]))
+	}
+	return "fonts replaced by the embedded ones: " + strings.Join(list, ", ")
 }
 
 func noteData(rep *Report) map[string]int {

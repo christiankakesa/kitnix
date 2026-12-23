@@ -29,6 +29,8 @@ const (
 	famMono
 )
 
+var famNames = [3]string{"serif", "sans", "mono"}
+
 type face struct {
 	f       *sfnt.Font
 	upem    float64
@@ -54,8 +56,7 @@ var (
 
 func loadFaces() error {
 	facesOnce.Do(func() {
-		names := [3]string{"serif", "sans", "mono"}
-		for fam, name := range names {
+		for fam, name := range famNames {
 			for b, w := range []string{"regular", "bold"} {
 				data, err := fontFiles.ReadFile("fonts/" + name + "-" + w + ".ttf")
 				if err != nil {
@@ -87,19 +88,48 @@ func loadFaces() error {
 
 // pickFace maps a CSS font-family list onto the embedded faces.
 func pickFace(families string, weight int) *face {
-	fam := famSerif // browsers fall back to a serif face
-	for _, f := range strings.Split(families, ",") {
-		f = strings.ToLower(strings.Trim(strings.TrimSpace(f), `"'`))
-		if k, ok := familyOf(f); ok {
-			fam = k
-			break
-		}
-	}
 	b := 0
 	if weight >= 600 {
 		b = 1
 	}
-	return faces[fam][b]
+	return faces[pickFamily(families)][b]
+}
+
+func pickFamily(families string) int {
+	for _, f := range strings.Split(families, ",") {
+		if k, ok := familyOf(strings.ToLower(familyName(f))); ok {
+			return k
+		}
+	}
+	return famSerif // as browsers do
+}
+
+// familyName is one entry of a font-family list without its quotes.
+func familyName(f string) string {
+	return strings.TrimSpace(strings.Trim(strings.TrimSpace(f), `"'`))
+}
+
+// replacedFont is the first font of a font-family list, if the embedded one
+// drawn for it has other letter widths; else "".
+func replacedFont(families string) string {
+	first, _, _ := strings.Cut(families, ",")
+	name := familyName(first)
+	if sameWidths[strings.ToLower(name)] {
+		return ""
+	}
+	return name
+}
+
+// sameWidths are the names that the embedded fonts stand for: the CSS generic
+// ones, which leave the choice to the renderer, and those of fonts with the
+// same letter widths.
+var sameWidths = map[string]bool{
+	"serif": true, "sans-serif": true, "sans": true, "monospace": true, "cursive": true, "fantasy": true,
+	"system-ui": true, "ui-serif": true, "ui-sans-serif": true, "ui-monospace": true, "ui-rounded": true,
+	"-apple-system": true, "blinkmacsystemfont": true,
+	"times": true, "times new roman": true, "liberation serif": true, "tinos": true, "nimbus roman": true,
+	"arial": true, "helvetica": true, "liberation sans": true, "arimo": true, "nimbus sans": true,
+	"courier": true, "courier new": true, "liberation mono": true, "cousine": true, "nimbus mono": true,
 }
 
 func familyOf(f string) (int, bool) {
