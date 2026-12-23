@@ -219,6 +219,8 @@ func zeroOf(k Kind) any {
 		return time.Duration(0)
 	case Strings:
 		return []string(nil)
+	case String:
+		return ""
 	default:
 		return ""
 	}
@@ -238,6 +240,8 @@ func parseValue(f *Flag, s string) (any, error) {
 		return time.ParseDuration(s)
 	case Strings:
 		return []string{s}, nil
+	case String:
+		return s, nil
 	default:
 		return s, nil
 	}

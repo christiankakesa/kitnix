@@ -21,7 +21,7 @@ import (
 type Result struct {
 	Lines  []string // body
 	Footer []string // summary lines, always shown after the body
-	Data   any      // payload for --json; if nil, Lines are used
+	Data   any      // any-ok: payload for --json, of any shape; if nil, Lines are used
 	Exit   int      // ExitOK, ExitNoMatch, or a failure code when there is still output to show
 	Page   *Page    // nil when the output is complete by nature
 	Width  int      // characters shown per line; 0 = MaxLineRunes

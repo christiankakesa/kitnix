@@ -76,6 +76,7 @@ func CommandHelp(c *Command) string {
 			l += " D"
 		case String, Strings:
 			l += " S"
+		case Bool: // takes no value
 		}
 		labels[i] = l
 		width = max(width, len(l))

@@ -27,12 +27,12 @@ func (e *Error) Unwrap() error { return e.Err }
 func (e *Error) Kind() string { return kindOf(e.Code) }
 
 // Errf builds an Error with an exit code, a next-step hint and a message.
-func Errf(code int, next, format string, args ...any) *Error {
+func Errf(code int, next, format string, args ...any) *Error { // any-ok: as fmt.Sprintf
 	return &Error{Code: code, Msg: fmt.Sprintf(format, args...), Next: next}
 }
 
 // UsageErr is a usage error (exit 2).
-func UsageErr(next, format string, args ...any) *Error {
+func UsageErr(next, format string, args ...any) *Error { // any-ok: as fmt.Sprintf
 	return Errf(ExitUsage, next, format, args...)
 }
 

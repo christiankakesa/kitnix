@@ -81,7 +81,7 @@ func ParseArgs(cmd *Command, argv []string) (*Input, error) {
 
 // ParseParams builds an Input from named JSON parameters (MCP mode).
 // Positional arguments are addressed by their Arg.Name.
-func ParseParams(cmd *Command, params map[string]any) (*Input, error) {
+func ParseParams(cmd *Command, params map[string]any) (*Input, error) { // any-ok: decoded JSON
 	in := newInput(cmd)
 	in.Mode = ModeMCP
 	params = fileAlias(cmd, params)

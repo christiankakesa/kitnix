@@ -8,7 +8,9 @@ linters:
   default: standard
   enable:
     - bodyclose
+    - contextcheck
     - errorlint
+    - exhaustive
     - gocritic
     - misspell
     - nilerr
@@ -21,6 +23,9 @@ linters:
       - path: _test\.go
         linters: [errcheck, unparam]
   settings:
+    exhaustive:
+      # Types of other modules, of which kx handles a few values.
+      ignore-enum-types: '^(golang\.org/x/net/html/atom\.Atom|golang\.org/x/net/html\.NodeType|reflect\.Kind)$'
     errcheck:
       exclude-functions:
         - (*os.File).Close
