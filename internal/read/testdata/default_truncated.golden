@@ -200,5 +200,5 @@ big.txt L1-200 of 250
 198	line 198
 199	line 199
 200	line 200
-… truncated: lines 1-200 of 250 shown. next: kx read big.txt --lines 201:250
+… truncated: lines 1-200 of 250 shown. next: kx read big.txt --lines 201:
 [exit 0]

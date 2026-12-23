@@ -11,7 +11,7 @@ to do next. It is a contract, held by golden tests
   commands that have it, shows more. Query results (`json`, `yaml`, `csv`,
   `http --jq`) and `eval` output are never clipped up to 4 KB in all.
 - When something is cut, the last line says so and gives the next call:
-  `… truncated: lines 1-200 of 1843 shown. next: kx read big.log --lines 201:400`.
+  `… truncated: lines 1-200 of 1843 shown. next: kx read big.log --lines 201:`.
 - Errors are two lines on stderr: `error: …` and `next: …`.
 
 ## JSON
@@ -24,9 +24,10 @@ to do next. It is a contract, held by golden tests
 | failure | `{"ok":false,"error":{"code","kind","message","next"}}` |
 
 Long strings are clipped as in text, and the whole is capped at 64 KiB: arrays
-are shortened, with a note. A command that failed but still has output (HTTP
-404, a query error after some results) gives `"ok":true` with `"exit":N`, and
-the reason in `"notes"`.
+and long objects are shortened, with a note. A command that failed but still has
+output (HTTP 404, a query error after some results) gives `"ok":true` with
+`"exit":N`, and the reason in `"notes"`. JSON has no infinity and no NaN: they
+become the largest number and `null`, as in jq.
 
 ## Flags
 

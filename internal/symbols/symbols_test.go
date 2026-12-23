@@ -5,6 +5,7 @@ package symbols_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/app"
@@ -27,6 +28,7 @@ func TestGolden(t *testing.T) {
 		{Name: "kind", Args: []string{"symbols", "-k", "method", "-k", "func"}},
 		{Name: "name", Args: []string{"symbols", "--name", "^(area|Area)$"}},
 		{Name: "paged", Args: []string{"symbols", "--limit", "5", "--offset", "3"}},
+		{Name: "paged_json", Args: []string{"symbols", "example.go", "--json", "--limit", "2", "--offset", "3"}},
 		{Name: "broken", Args: []string{"symbols", "broken.go"}},
 		{Name: "unsupported", Args: []string{"symbols", "broken.go.txt"}},
 		{Name: "mixed", Args: []string{"symbols", "example.py", "broken.go.txt"}},
@@ -42,4 +44,15 @@ func TestGolden(t *testing.T) {
 		cases = append(cases, testutil.Case{Name: "file_" + f, Args: []string{"symbols", f}})
 	}
 	testutil.RunGolden(t, app.Registry(), dir, cases, nil)
+}
+
+// Lines are those of the file, whatever a //line comment of a generator says.
+func TestLineComments(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n\n//line other.go:900\nfunc G() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "symbols", "a.go"); !strings.Contains(o.Stdout, "\n4 func G() {}\n") {
+		t.Errorf("%s", o.Stdout)
+	}
 }

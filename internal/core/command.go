@@ -9,7 +9,9 @@ package core
 
 import (
 	"context"
+	"errors"
 	"io"
+	"math"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -201,6 +203,12 @@ func (in *Input) Window(total int) (start, end int) {
 	return start, end
 }
 
+// WholeData reports whether --json data that is not paged by nature is wanted
+// whole: a script (kx.Data in kx eval) gets it so unless it asks for a page.
+func (in *Input) WholeData() bool {
+	return in.Mode == ModeScript && !in.IsSet("limit") && !in.IsSet("offset")
+}
+
 func zeroOf(k Kind) any {
 	switch k {
 	case Bool:
@@ -221,10 +229,11 @@ func parseValue(f *Flag, s string) (any, error) {
 	case Bool:
 		return strconv.ParseBool(s)
 	case Int:
-		return strconv.Atoi(s)
+		return ParseInt(s)
 	case Duration:
-		if n, err := strconv.Atoi(s); err == nil { // bare number = seconds
-			return time.Duration(n) * time.Second, nil
+		if n, err := ParseInt(s); err == nil { // bare number = seconds
+			const most = math.MaxInt64 / int64(time.Second)
+			return time.Duration(max(-most, min(int64(n), most))) * time.Second, nil
 		}
 		return time.ParseDuration(s)
 	case Strings:
@@ -232,6 +241,17 @@ func parseValue(f *Flag, s string) (any, error) {
 	default:
 		return s, nil
 	}
+}
+
+// ParseInt reads an integer. One that is out of reach means "all there is":
+// it becomes the largest that can still be added to without an overflow.
+func ParseInt(s string) (int, error) {
+	const most = math.MaxInt / 4
+	n, err := strconv.Atoi(s)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return 0, err
+	}
+	return max(-most, min(n, most)), nil
 }
 
 // Registry holds the commands of the program, in help order.

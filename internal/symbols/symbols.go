@@ -12,6 +12,7 @@ package symbols
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -353,6 +354,8 @@ func render(in *core.Input, files []*File, problems []string, filtered bool) *co
 	type item struct {
 		text   string
 		header bool
+		file   *File
+		symbol *Symbol
 	}
 	var items []item
 	total := 0
@@ -367,23 +370,39 @@ func render(in *core.Input, files []*File, problems []string, filtered bool) *co
 		if f.Omitted > 0 {
 			h += fmt.Sprintf(", %d definitions omitted (ambiguous)", f.Omitted)
 		}
-		items = append(items, item{text: h, header: true})
+		items = append(items, item{text: h, header: true, file: f})
 		// Several definitions on one line (const a = …, b = …) would print the
 		// same text; their names tell them apart.
 		shared := map[int]int{}
 		for _, s := range f.Symbols {
 			shared[s.Start]++
 		}
-		for _, s := range f.Symbols {
+		for k, s := range f.Symbols {
 			total++
 			text := strings.Repeat("  ", s.Depth) + lineRange(s) + " " + s.Signature
 			if shared[s.Start] > 1 && s.End == s.Start {
 				text += "  [" + s.Name + "]"
 			}
-			items = append(items, item{text: text})
+			items = append(items, item{text: text, file: f, symbol: &f.Symbols[k]})
 		}
 	}
 	start, end := in.Window(len(items))
+	if in.JSON && !in.WholeData() {
+		// Symbols are lists inside a list of files: only a page that fits has
+		// an end that can be told.
+		size := 4096
+		for i, it := range items[start:end] {
+			var v any = it.symbol
+			if it.symbol == nil {
+				v = it.text + strings.Repeat(" ", 100) // its file, about
+			}
+			b, _ := json.Marshal(v)
+			if size += len(b) + 1; size > core.MaxJSONBytes && i > 0 {
+				end = start + i
+				break
+			}
+		}
+	}
 	res := &core.Result{}
 	// Keep context: when a page starts inside a file, repeat its header.
 	if start > 0 && start < len(items) && !items[start].header {
@@ -410,6 +429,27 @@ func render(in *core.Input, files []*File, problems []string, filtered bool) *co
 	}
 	if total == 0 {
 		res.Exit = core.ExitNoMatch
+	}
+	if !in.WholeData() {
+		// The same page as in the text. A file that goes on is there again.
+		var page []*File
+		var last *File
+		for _, it := range items[start:end] {
+			if it.file != last {
+				last = it.file
+				f := *it.file
+				f.Symbols = []Symbol{}
+				page = append(page, &f)
+			}
+			if it.symbol != nil {
+				f := page[len(page)-1]
+				f.Symbols = append(f.Symbols, *it.symbol)
+			}
+		}
+		files = page
+	}
+	if files == nil {
+		files = []*File{}
 	}
 	res.Data = map[string]any{"files": files, "symbols": total, "skipped": nonNil(problems)}
 	res.Page = core.OffsetPage("lines", start, end, len(items), head)

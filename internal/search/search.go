@@ -516,8 +516,8 @@ func fileList(in *core.Input, sum *Summary) *core.Result {
 	}
 	res.Footer = []string{fmt.Sprintf("%s in %s (%s)", plural(sum.Total, "match"), plural(len(sum.Files), "file"), scanned(sum))}
 	res.Data = withSkipped(map[string]any{"files": data, "total": sum.Total, "file_count": len(sum.Files), "scanned": sum.Scanned}, sum)
-	res.Page = &core.Page{Unit: "files", Start: start, End: end, Total: len(sum.Files),
-		Next: map[string]string{"offset": strconv.Itoa(end)}}
+	res.Page = core.OffsetPage("files", start, end, len(sum.Files), 0)
+	res.Page.Items = "files"
 	return res
 }
 
@@ -543,6 +543,7 @@ func matchList(in *core.Input, sum *Summary) *core.Result {
 	}
 	start := min(in.Offset, len(all))
 	res := &core.Result{}
+	var ends []int
 	budget := in.Limit
 	shown := start
 	curPath := ""
@@ -589,6 +590,7 @@ func matchList(in *core.Input, sum *Summary) *core.Result {
 		if (i+1 == len(all) || all[i+1].Path != m.Path) && f.Count > shownPer[f.Path] {
 			res.Lines = append(res.Lines, fmt.Sprintf("… %d more matches in this file (raise --max-per-file)", f.Count-shownPer[f.Path]))
 		}
+		ends = append(ends, len(res.Lines))
 		if budget <= 0 {
 			break
 		}
@@ -596,7 +598,7 @@ func matchList(in *core.Input, sum *Summary) *core.Result {
 	res.Footer = []string{fmt.Sprintf("%s in %s (%s)", plural(sum.Total, "match"), plural(len(sum.Files), "file"), scanned(sum))}
 	window := all[start:shown]
 	res.Data = withSkipped(map[string]any{"matches": nonNil(window), "total": sum.Total, "files": len(sum.Files), "scanned": sum.Scanned}, sum)
-	res.Page = &core.Page{Unit: "matches", Start: start, End: shown, Total: len(all),
+	res.Page = &core.Page{Unit: "matches", Start: start, End: shown, Total: len(all), Items: "matches", LineEnds: ends,
 		Next: map[string]string{"offset": strconv.Itoa(shown)}}
 	return res
 }
@@ -617,5 +619,6 @@ func contextLines(in *core.Input) (before, after int) {
 	if in.IsSet("after") {
 		after = in.Int("after")
 	}
-	return before, after
+	const most = 100_000 // more than any output shows
+	return min(before, most), min(after, most)
 }

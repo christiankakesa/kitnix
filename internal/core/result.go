@@ -6,6 +6,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,6 +43,38 @@ type Page struct {
 	// JSON byte cap shortens it, the page ends at the last element kept. A
 	// dot goes one level down: "results.lines".
 	Items string
+	// LineEnds gives, for a body with several lines per item, how many of its
+	// lines are shown when an item is complete. It does for such a body what
+	// PerLine does.
+	LineEnds []int
+}
+
+// upTo is the page if only that many lines of the body are shown, or nil if it
+// cannot be told, or if not even one item is complete.
+func (p *Page) upTo(lines int) *Page {
+	if p == nil || p.Next["offset"] == "" {
+		return nil
+	}
+	n := 0
+	switch {
+	case p.PerLine:
+		n = lines - p.Header
+	default:
+		n = sort.SearchInts(p.LineEnds, lines+1)
+	}
+	if n <= 0 {
+		return nil
+	}
+	return p.endAt(p.Start + n)
+}
+
+// endAt is the page with another end, and the next: for it.
+func (p *Page) endAt(end int) *Page {
+	shown := *p
+	shown.End = end
+	shown.Next = maps.Clone(p.Next)
+	shown.Next["offset"] = strconv.Itoa(end)
+	return &shown
 }
 
 // OffsetPage is a one-line-per-item page continued with --offset.
@@ -61,6 +96,11 @@ func Render(in *Input, r *Result) string {
 	cut := 0
 	for i, l := range r.Lines {
 		l = ClipLine(l, width)
+		if b.Len()+len(l)+1 > MaxBytes && (i <= 1 || r.Page != nil && i <= r.Page.Header) {
+			// The first line, after a header, is too long alone: show its
+			// start, or a next: call would show nothing again.
+			l = clipBytes(r.Lines[i], MaxBytes-b.Len()-1)
+		}
 		if b.Len()+len(l)+1 > MaxBytes {
 			cut = len(r.Lines) - i
 			break
@@ -69,15 +109,8 @@ func Render(in *Input, r *Result) string {
 		b.WriteByte('\n')
 	}
 	page := r.Page
-	if cut > 0 && page != nil && page.PerLine && page.Next["offset"] != "" {
-		shown := *page
-		shown.End = page.Start + max(0, len(r.Lines)-cut-page.Header)
-		shown.Next = map[string]string{}
-		for k, v := range page.Next {
-			shown.Next[k] = v
-		}
-		shown.Next["offset"] = strconv.Itoa(shown.End)
-		page, cut = &shown, 0
+	if shown := page.upTo(len(r.Lines) - cut); cut > 0 && shown != nil {
+		page, cut = shown, 0
 		fmt.Fprintf(&b, "… output cut at %d KiB\n", MaxBytes/1024)
 	}
 	if cut > 0 {
@@ -135,13 +168,16 @@ type jsonOK struct {
 func renderJSON(in *Input, r *Result) string {
 	// The 64 KiB bound protects an agent's context. A script (kx.Data in
 	// kx eval) gets the whole payload: what it prints is capped anyway.
-	data, cut := r.Data, false
+	data, cut := r.Data, ""
+	if _, err := json.Marshal(data); err != nil {
+		data = finite(data)
+	}
 	if in.Mode != ModeScript {
-		data, cut = boundJSON(r.Data, r.width())
+		data, cut = boundJSON(data, r.width())
 	}
 	out := jsonOK{OK: true, Exit: r.Exit, Data: data}
-	if cut {
-		out.Notes = append(out.Notes, fmt.Sprintf("output cut at %d KiB: arrays shortened. next: lower --limit or narrow the request", MaxJSONBytes/1024))
+	if cut != "" {
+		out.Notes = append(out.Notes, fmt.Sprintf("output cut at %d KiB: %s shortened. next: lower --limit or narrow the request", MaxJSONBytes/1024, cut))
 	}
 	if out.Data == nil {
 		out.Data = map[string]any{"lines": nonNil(r.Lines)}
@@ -152,18 +188,14 @@ func renderJSON(in *Input, r *Result) string {
 	}
 	if r.Page != nil {
 		page := r.Page
-		if cut {
-			shown := *page
-			shown.Next = nil
+		if cut != "" {
 			if n, ok := itemsKept(data, page.Items); ok && page.Next["offset"] != "" {
-				shown.End = page.Start + n
-				shown.Next = map[string]string{}
-				for k, v := range page.Next {
-					shown.Next[k] = v
-				}
-				shown.Next["offset"] = strconv.Itoa(shown.End)
+				page = page.endAt(page.Start + n)
+			} else {
+				shown := *page
+				shown.Next = nil
+				page = &shown
 			}
-			page = &shown
 		}
 		jp := &jsonPage{Unit: page.Unit, Start: page.Start, End: page.End, Total: page.Total}
 		if page.More() && page.Next != nil {
@@ -230,6 +262,43 @@ func RenderError(jsonOut bool, err error) string {
 	return s
 }
 
+// finite replaces the numbers that JSON does not have as jq does: infinity by
+// the largest number, NaN by null.
+func finite(v any) any {
+	switch t := v.(type) {
+	case float64:
+		switch {
+		case math.IsNaN(t):
+			return nil
+		case math.IsInf(t, 0):
+			return math.Copysign(math.MaxFloat64, t)
+		}
+	case []any:
+		out := make([]any, len(t))
+		for i := range t {
+			out[i] = finite(t[i])
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k := range t {
+			out[k] = finite(t[k])
+		}
+		return out
+	}
+	return v
+}
+
+// clipBytes shortens s to at most n bytes, the note about it included.
+func clipBytes(s string, n int) string {
+	const note = 40 // bytes, at most
+	cut := max(0, min(n-note, len(s)))
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + fmt.Sprintf("…(+%d chars)", utf8.RuneCountInString(s[cut:]))
+}
+
 // Clipped reports whether a line is long enough to be shortened to width
 // runes. A line up to a tenth longer is shown whole: cutting a few characters
 // saves nothing, as the marker is about as long, and loses the end.
@@ -288,41 +357,99 @@ func ClipAround(s string, from, to, width int) string {
 // spends bytes on quotes, keys and escapes.
 const MaxJSONBytes = 64 * 1024
 
+// minObject is the size up to which the keys of an object are taken for its
+// structure, not for data that can be shortened.
+const minObject = 16
+
 // boundJSON applies the output rules to a JSON payload: strings too long for
 // width are clipped, and if the encoding still exceeds MaxJSONBytes the
-// largest arrays are shortened. It reports whether arrays were shortened.
-// Object keys come out sorted.
-func boundJSON(v any, width int) (any, bool) {
+// largest arrays are shortened, and objects with many keys. It says what was
+// shortened. Object keys come out sorted.
+func boundJSON(v any, width int) (any, string) {
 	if v == nil {
-		return nil, false
+		return nil, ""
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
-		return v, false
+		return v, ""
 	}
 	var g any
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	if err := dec.Decode(&g); err != nil {
-		return v, false
+		return v, ""
 	}
 	g = clipStrings(g, width)
-	cut := false
+	cut := ""
+	note := func(object bool) {
+		if object || cut == "arrays and objects" {
+			cut = "arrays and objects"
+		} else {
+			cut = "arrays"
+		}
+	}
 	for range 20 {
 		size := len(marshal(g))
 		if size <= MaxJSONBytes {
-			break
+			return g, cut
 		}
-		n := maxArrayLen(g)
+		n, object := longest(g)
 		if n <= 1 {
 			break
 		}
 		keep := min(max(1, n*MaxJSONBytes*9/(size*10)), n-1)
+		if object {
+			keep = max(keep, minObject)
+		}
 		done := false
-		g = truncateFirst(g, n, keep, &done)
-		cut = true
+		g = truncateFirst(g, n, keep, object, &done)
+		note(object)
+	}
+	// Many small ones: shorten them all, more and more.
+	for most := 64; most > 0 && len(marshal(g)) > MaxJSONBytes; most /= 2 {
+		m, isObject := g.(map[string]any)
+		if !isObject {
+			g = shorten(g, most, note)
+			continue
+		}
+		for k := range m { // the keys of the payload itself stay
+			m[k] = shorten(m[k], most, note)
+		}
 	}
 	return g, cut
+}
+
+// shorten cuts every array and every object with data for keys to most.
+func shorten(v any, most int, note func(object bool)) any {
+	switch t := v.(type) {
+	case []any:
+		if len(t) > most {
+			t = t[:most]
+			note(false)
+		}
+		for i := range t {
+			t[i] = shorten(t[i], most, note)
+		}
+		return t
+	case map[string]any:
+		if keep := max(most, minObject); len(t) > keep {
+			t = firstKeys(t, keep)
+			note(true)
+		}
+		for k := range t {
+			t[k] = shorten(t[k], most, note)
+		}
+		return t
+	}
+	return v
+}
+
+func firstKeys(m map[string]any, n int) map[string]any {
+	out := make(map[string]any, n)
+	for _, k := range slices.Sorted(maps.Keys(m))[:n] {
+		out[k] = m[k]
+	}
+	return out
 }
 
 func clipStrings(v any, width int) any {
@@ -341,43 +468,51 @@ func clipStrings(v any, width int) any {
 	return v
 }
 
-// maxArrayLen is the length of the longest array in v.
-func maxArrayLen(v any) int {
-	n := 0
+// longest is the length of the longest array in v, or of the longest object
+// with data for keys if that is longer.
+func longest(v any) (n int, object bool) {
+	more := func(e any) {
+		if m, o := longest(e); m > n {
+			n, object = m, o
+		}
+	}
 	switch t := v.(type) {
 	case []any:
 		n = len(t)
 		for _, e := range t {
-			n = max(n, maxArrayLen(e))
+			more(e)
 		}
 	case map[string]any:
-		for _, e := range t {
-			n = max(n, maxArrayLen(e))
+		if len(t) > minObject {
+			n, object = len(t), true
+		}
+		for _, k := range slices.Sorted(maps.Keys(t)) {
+			more(t[k])
 		}
 	}
-	return n
+	return n, object
 }
 
-// truncateFirst shortens to keep elements the first array (in key order) of length n.
-func truncateFirst(v any, n, keep int, done *bool) any {
+// truncateFirst shortens to keep elements the first array, or object, of
+// length n (in key order).
+func truncateFirst(v any, n, keep int, object bool, done *bool) any {
 	switch t := v.(type) {
 	case []any:
-		if !*done && len(t) == n {
+		if !*done && !object && len(t) == n {
 			*done = true
 			t = t[:keep]
 		}
 		for i := range t {
-			t[i] = truncateFirst(t[i], n, keep, done)
+			t[i] = truncateFirst(t[i], n, keep, object, done)
 		}
 		return t
 	case map[string]any:
-		keys := make([]string, 0, len(t))
-		for k := range t {
-			keys = append(keys, k)
+		if !*done && object && len(t) == n {
+			*done = true
+			t = firstKeys(t, keep)
 		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			t[k] = truncateFirst(t[k], n, keep, done)
+		for _, k := range slices.Sorted(maps.Keys(t)) {
+			t[k] = truncateFirst(t[k], n, keep, object, done)
 		}
 		return t
 	}
