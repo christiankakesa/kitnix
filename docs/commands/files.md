@@ -47,6 +47,9 @@ kx tree internal --depth 3 --dirs
 kx tree --glob '*.test.ts'               # find files by name, at any depth
 ```
 
+A directory that cannot be read says `not readable` (`unreadable` with `--json`)
+instead of its counts; with `--glob`, the last line names it.
+
 ## edit
 
 One exact replacement. If the text is missing, or is there more than once,
