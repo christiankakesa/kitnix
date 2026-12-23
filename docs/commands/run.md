@@ -90,13 +90,14 @@ The interpreter (yaegi v0.16.3) has its own limits:
   - `m[k], err = f()` stores nothing in a map: write `v, err := f()`, then
     `m[k] = v`. Slices are fine; where kx cannot tell which of them it is, it
     refuses, too.
-  - `a, c := b, a` with an `a` from before, `k, m[k] = x, y` and `return b, a` with
-    named results use a value that was just replaced.
+  - `a, c := b, a` with an `a` from before, `k, m[k] = x, y`, and `return b, a` or
+    `return a / b, a % b` with named results use a value that was just replaced.
+    Swapping elements, `s[i], s[j] = s[j], s[i]`, is fine.
   - `s[i] = <-c` sets nothing, and neither does `v = T{…}` of a struct for a `v`
     that a closure or a pointer shares: use a new variable, `t := T{…}; v = t`.
   - `m[k] = -x` into a value of type `any` can end the script: write `v := -x` first.
   - A function deferred in a loop sees the last turn. So does a closure that is
-    kept, for `v := []T{…}` in the loop and for `j` in `for i, j := …`.
+    kept, or a deferred call, for `v := []T{…}` in the loop, and a kept closure for `j` in `for i, j := …`.
   - `for i = range x`, with `=`, does not set the `i` of outside the loop, and
     `case v = <-c:` in a select does not set `v`: use `:=` and copy it.
   - A loop with an empty body, `for range list {}`, ends the script there: write

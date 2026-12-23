@@ -109,6 +109,14 @@ var lost = []snippet{
 	{"for_second_counter_captured", `var fs []func() int; for i, j := 0, 9; i < 2; i, j = i+1, j-1 { fs = append(fs, func() int { return i*10 + j }) }; fmt.Println(fs[0](), fs[1]())`, "9 18"},
 	{"defer_in_loop", `func() { for i := 0; i < 3; i++ { defer func() { fmt.Print(i, " ") }() } }()`, "2 1 0"},
 	{"defer_in_range_copy", `func() { for i := range 3 { v := i; defer func() { fmt.Print(v, " ") }() } }()`, "2 1 0"},
+	{"return_two_operators", `f := func() (a, b int) { a, b = 5, 2; return a / b, a % b }; q, r := f(); fmt.Println(q, r)`, "2 1"},
+	{"return_plain_before_operator", `f := func() (a, b int) { a, b = 5, 2; return b, a + 1 }; q, r := f(); fmt.Println(q, r)`, "2 6"},
+	{"return_literal_and_part", `f := func() (p P, n int) { p.A = 7; return P{A: 4}, p.A }; p, n := f(); fmt.Println(p.A, n)`, "4 7"},
+	{"defer_literal_argument", `func() { for i := range 3 { r := []int{i}; defer func(v []int) { fmt.Print(v) }(r) } }()`, "[2][1][0]"},
+	{"assign_moves_field_key", `m := make(map[int]int); p := P{A: 5}; p.A, m[p.A] = 1, 2; fmt.Println(m)`, "map[5:2]"},
+	{"assign_moves_element_key", `m := make(map[int]int); s := []int{5}; s[0], m[s[0]] = 1, 2; fmt.Println(m)`, "map[5:2]"},
+	{"loop_slice_in_kept_helper", `var fs []func() int; for i := range 2 { r := []int{i}; get := func() int { return r[0] }; fs = append(fs, get) }; fmt.Println(fs[0](), fs[1]())`, "0 1"},
+	{"loop_slice_in_helper_of_kept", `var fs []func() int; for i := range 2 { r := []int{i}; get := func() int { return r[0] }; fs = append(fs, func() int { return get() }) }; fmt.Println(fs[0](), fs[1]())`, "0 1"},
 }
 
 // kept are patterns close to those that the interpreter gets right.
@@ -166,6 +174,21 @@ var kept = []snippet{
 	{"for_empty_without_init", `n := 0; for ; n < 3; n++ {}; fmt.Println(n)`, "3"},
 	{"defer_argument", `func() { for i := range 3 { defer func(v int) { fmt.Print(v, " ") }(i); defer fmt.Print(i, " ") } }()`, "2 2 1 1 0 0"},
 	{"defer_outside_loop", `n := 0; func() { defer func() { fmt.Println(n) }(); for range 2 { n++ } }()`, "2"},
+	{"assign_swaps_unknown", `s := strings.Split("a,b", ","); s[0], s[1] = s[1], s[0]; fmt.Println(s)`, "[b a]"},
+	{"assign_swaps_map_elements", `m := map[string]int{"a": 1, "b": 2}; m["a"], m["b"] = m["b"], m["a"]; m["c"], m["d"] = 3, 4; fmt.Println(m)`, "map[a:2 b:1 c:3 d:4]"},
+	{"assign_swaps_field_map", `p := P{M: map[string]int{"a": 1, "b": 2}}; p.M["a"], p.M["b"] = p.M["b"], p.M["a"]; fmt.Println(p.M)`, "map[a:2 b:1]"},
+	{"assign_reverses_unknown", `s := strings.Fields("a b c"); for i, j := 0, len(s)-1; i < j; i, j = i+1, j-1 { s[i], s[j] = s[j], s[i] }; fmt.Println(s)`, "[c b a]"},
+	{"assign_copied_key", `m, k := make(map[string]int), "a"; old := k; k, m[old] = "b", 1; fmt.Println(k, m)`, "b map[a:1]"},
+	{"define_splits", `line := "abcd"; line, key := line[2:], line[:1]; line, n := line[1:], len(line); fmt.Println(line, key, n)`, "d a 2"},
+	{"define_computes_from_redeclared", `a, b := 1, 5; a, c := b, a+1; a, d := c, float64(a); a, e := b, id(a); fmt.Println(a, c, d, e)`, "5 2 5 2"},
+	{"loop_helper_closure", `for _, w := range []string{"a", "b"} { out := []string{}; add := func(s string) { out = append(out, s) }; add(w); fmt.Print(out, " ") }`, "[a] [b]"},
+	{"loop_recursive_helper", `for i := range 2 { seen := map[int]bool{}; var walk func(int); walk = func(n int) { seen[n] = true; if n > 0 { walk(n - 1) } }; walk(i); fmt.Print(len(seen), " ") }`, "1 2"},
+	{"loop_less_helper", `for i := range 2 { r := []int{2, 1 - i}; less := func(a, b int) bool { return r[a] < r[b] }; sort.Slice(r, less); fmt.Print(r, " ") }`, "[1 2] [0 2]"},
+	{"for_swap_helper", `s := []int{1, 2, 3}; for i, j := 0, 2; i < j; i, j = i+1, j-1 { swap := func() { s[i], s[j] = s[j], s[i] }; swap() }; fmt.Println(s)`, "[3 2 1]"},
+	{"select_and_ok", `n, ok, c := 0, false, give(4); select { case n, ok = <-c: _ = n }; fmt.Println(n, ok)`, "4 true"},
+	{"return_new_variables", `f := func() (a, b int) { a, b = 5, 2; x, y := a/b, a%b; return x, y }; q, r := f(); fmt.Println(q, r)`, "2 1"},
+	{"defer_copied_literal", `func() { for i := range 3 { r := append([]int(nil), i); defer func(v []int) { fmt.Print(v) }(r) } }()`, "[2][1][0]"},
+	{"loop_array_declared", `var fs []func() int; for i := range 2 { var r [2]int; r[0] = i; fs = append(fs, func() int { return r[0] }) }; fmt.Println(fs[0](), fs[1]())`, "0 1"},
 }
 
 func TestLostAssignmentsAreRefused(t *testing.T) {
