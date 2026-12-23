@@ -56,7 +56,37 @@ func TestGolden(t *testing.T) {
 				}
 				out += "[" + c.file + " after]\n" + string(b)
 			}
-			testutil.Golden(t, c.name, out)
+			testutil.Golden(t, c.name, strings.ReplaceAll(out, filepath.ToSlash(dir), "$SAMPLE"))
+		})
+	}
+}
+
+// The folder of a relative name shows, so that an edit in another checkout
+// than the one meant is noticed.
+func TestFolderIsNamed(t *testing.T) {
+	dir := t.TempDir()
+	abs := filepath.ToSlash(filepath.Join(dir, "a.txt"))
+	in := "\nin " + filepath.ToSlash(dir) + "\n"
+	for _, c := range []struct {
+		name  string
+		args  []string
+		named bool
+	}{
+		{"relative", []string{"a.txt", "--old", "a", "--new", "b"}, true},
+		{"absolute", []string{abs, "--old", "a", "--new", "b"}, false},
+		{"dry run", []string{"a.txt", "--old", "a", "--new", "b", "--dry-run"}, true},
+		{"create", []string{"new/c.txt", "--create", "--new", "x"}, true},
+		{"several, one relative", []string{"--edits", "@@@ file " + abs + "\n@@@ old\na\n@@@ new\nb\n@@@ create d.txt\nx\n"}, true},
+		{"several, absolute", []string{"--edits", "@@@ file " + abs + "\n@@@ old\na\n@@@ new\nb\n"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			o := testutil.Exec(t, app.Registry(), dir, append([]string{"edit"}, c.args...)...)
+			if o.Code != 0 || strings.Contains(o.Stdout, in) != c.named {
+				t.Errorf("exit %d, want the folder named: %v\n%s%s", o.Code, c.named, o.Stdout, o.Stderr)
+			}
 		})
 	}
 }

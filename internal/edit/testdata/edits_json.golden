@@ -2,6 +2,7 @@ $ kx edit util/strings.go --edits '[{"old":"Reverse reverses","new":"Reverse fli
 ok util/strings.go: 2 edits applied
   1: 1 replacement at L5
   2: 1 replacement at L15
+in $SAMPLE
 [exit 0]
 [util/strings.go after]
 package util

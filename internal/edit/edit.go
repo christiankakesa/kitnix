@@ -275,7 +275,7 @@ func create(in *core.Input) (*core.Result, error) {
 			return nil, core.PathErr(name, err)
 		}
 	}
-	return createReport(in, name, text, dry), nil
+	return withFolder(in, createReport(in, name, text, dry), name), nil
 }
 
 func createReport(in *core.Input, name, text string, dry bool) *core.Result {
@@ -351,13 +351,25 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		}
 		res := report(in, name, out, changes, changed)
 		res.Notes = notes
-		return res, nil
+		return withFolder(in, res, name), nil
 	}
 	res := report(in, name, out, changes, changed)
 	if changed {
 		res.Notes = fileNotes(name, p)
 	}
-	return res, nil
+	return withFolder(in, res, name), nil
+}
+
+// withFolder adds the folder that relative names start from. An MCP server can
+// run in another checkout of the project than the agent works in, where the
+// same names are other files.
+func withFolder(in *core.Input, res *core.Result, names ...string) *core.Result {
+	if slices.ContainsFunc(names, func(n string) bool { return !filepath.IsAbs(n) }) {
+		if dir, err := filepath.Abs(in.Path(".")); err == nil {
+			res.Notes = append(res.Notes, "in "+filepath.ToSlash(dir))
+		}
+	}
+	return res
 }
 
 // fileNotes says what is special about a file before it is replaced.

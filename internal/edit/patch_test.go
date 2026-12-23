@@ -103,7 +103,7 @@ func TestPatchGolden(t *testing.T) {
 			} else if c.name != "patch_json" && snapshot(t, dir) != before {
 				t.Error("files changed")
 			}
-			testutil.Golden(t, c.name, out)
+			testutil.Golden(t, c.name, strings.ReplaceAll(out, filepath.ToSlash(dir), "$SAMPLE"))
 		})
 	}
 }
