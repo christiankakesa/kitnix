@@ -57,6 +57,9 @@ type Report struct {
 	DocW, DocH    float64 // the document's own size, in px
 	Notes         map[string]int
 	Missing       int // characters with no glyph in the embedded fonts
+	// Fonts are the fonts the document asks for that were drawn with an
+	// embedded one of other letter widths: "serif", "sans" or "mono".
+	Fonts map[string]string
 }
 
 type renderer struct {
@@ -70,8 +73,9 @@ type renderer struct {
 	maxLayers int
 	notes     map[string]int
 	missing   int
-	active    map[*node]bool // references being expanded (cycle guard)
-	boxing    map[*node]bool // the same for bboxOf, which also measures what is being drawn
+	fonts     map[string]string // Report.Fonts
+	active    map[*node]bool    // references being expanded (cycle guard)
+	boxing    map[*node]bool    // the same for bboxOf, which also measures what is being drawn
 	styles    map[*node]*style
 	rootStyle *style
 	canvas    image.Rectangle
@@ -170,7 +174,7 @@ func Render(ctx context.Context, data []byte, opt Options) (img *image.RGBA, rep
 	}
 	w, h := int(fw), int(fh)
 	rep.Width, rep.Height = w, h
-	r := &renderer{ctx: ctx, doc: doc, w: w, h: h, notes: map[string]int{}, active: map[*node]bool{}, boxing: map[*node]bool{},
+	r := &renderer{ctx: ctx, doc: doc, w: w, h: h, notes: map[string]int{}, fonts: map[string]string{}, active: map[*node]bool{}, boxing: map[*node]bool{},
 		styles: map[*node]*style{}, canvas: image.Rect(0, 0, w, h), rb: &rasterBuf{},
 		tiles: &tileCache{m: map[tileKey]*layer{}}, textPaths: &textPaths{m: map[*node]*alongPath{}}}
 	r.rb.check = r.checkDeadline
@@ -230,7 +234,7 @@ func Render(ctx context.Context, data []byte, opt Options) (img *image.RGBA, rep
 	if n := len(doc.outside); n > 0 {
 		r.notes["external reference"] = n
 	}
-	rep.Notes, rep.Missing = r.notes, r.missing
+	rep.Notes, rep.Missing, rep.Fonts = r.notes, r.missing, r.fonts
 	return r.target.image(), rep, nil
 }
 
@@ -1226,6 +1230,9 @@ func (r *renderer) drawText(tl *textLayout, ctm matrix, op float64) {
 		}
 		gs := tl.glyphs[i].st
 		if gs.visible {
+			if name := replacedFont(gs.fontFamily); name != "" {
+				r.fonts[name] = famNames[pickFamily(gs.fontFamily)]
+			}
 			p := &path{}
 			for _, g := range tl.glyphs[i:j] {
 				if g.hidden {

@@ -199,7 +199,8 @@ machine. What it could not draw is named in a `note:` line.
   clipping, blend modes, vertical text, rotated glyphs. HTML in `foreignObject` becomes centered plain text, enough for
   Mermaid labels, else it is skipped.
 - **Fonts:** three embedded families (serif, sans, mono, from Liberation Fonts),
-  regular and bold; italic is slanted. Scripts beyond Latin, Greek and Cyrillic,
+  regular and bold; italic is slanted. Installed fonts are not used, and the
+  `note:` names the fonts replaced by one with other letter widths. Scripts beyond Latin, Greek and Cyrillic,
   right-to-left text and complex shaping are not supported: missing characters
   are drawn as boxes and counted.
 - **Accuracy:** Graphviz, Mermaid and chart-library output, icons and logos render
