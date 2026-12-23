@@ -3,6 +3,11 @@
 package query_test
 
 import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -78,4 +83,53 @@ func longText() string {
 		b[i] = 'x'
 	}
 	return string(b)
+}
+
+// --json gives every result of the page, as values, whatever their number.
+func TestJSONManyResults(t *testing.T) {
+	type page struct {
+		Start, End, Total int
+		Next              string
+	}
+	type reply struct {
+		Data struct {
+			Results []json.Number
+			Lines   []string
+		}
+		Page page
+	}
+	dir := t.TempDir()
+	get := func(n int, args ...string) reply {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "n.json"), []byte(fmt.Sprintf("%d", n)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		o := testutil.Exec(t, app.Registry(), dir, append([]string{"json", "n.json", "range(.)", "--json"}, args...)...)
+		var r reply
+		if err := json.Unmarshal([]byte(o.Stdout), &r); err != nil || o.Code != 0 {
+			t.Fatalf("%q: exit %d, %v:\n%.300s%s", args, o.Code, err, o.Stdout, o.Stderr)
+		}
+		if len(r.Data.Lines) > 0 {
+			t.Errorf("%q: text lines instead of results", args)
+		}
+		for i, v := range r.Data.Results {
+			if v.String() != strconv.Itoa(r.Page.Start+i) {
+				t.Fatalf("%q: result %d is %s, want %d", args, i, v, r.Page.Start+i)
+			}
+		}
+		if len(r.Data.Results) != r.Page.End-r.Page.Start {
+			t.Errorf("%q: %d results on a page %d-%d", args, len(r.Data.Results), r.Page.Start, r.Page.End)
+		}
+		return r
+	}
+	if r := get(3000, "--limit", "5000"); r.Page != (page{0, 3000, 3000, ""}) {
+		t.Errorf("page %+v", r.Page)
+	}
+	if r := get(3000, "--limit", "10", "--offset", "2500"); r.Page.Start != 2500 || r.Page.End != 2510 || !strings.Contains(r.Page.Next, "--offset 2510") {
+		t.Errorf("page %+v", r.Page)
+	}
+	// Over 64 KiB the page ends at the last result kept.
+	if r := get(50000, "--limit", "50000"); r.Page.End >= 50000 || !strings.Contains(r.Page.Next, "--offset "+strconv.Itoa(r.Page.End)) {
+		t.Errorf("page %+v", r.Page)
+	}
 }
