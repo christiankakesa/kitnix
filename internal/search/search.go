@@ -114,6 +114,13 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 	}
 	var jobs []job
 	var missing, unreadable []string
+	// One bad path among several should not hide the others: it is only an
+	// error when all are bad.
+	var failed error // of the last bad path
+	giveUp := func(p string, err error) {
+		failed = core.PathErr(p, err)
+		missing = append(missing, core.AsError(failed).Msg)
+	}
 	for _, p := range o.Paths {
 		osPath := p
 		if !filepath.IsAbs(p) && o.Dir != "" {
@@ -121,14 +128,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		}
 		st, err := os.Stat(osPath)
 		if err != nil {
-			// One bad path among several should not hide the others.
-			if len(o.Paths) == 1 {
-				return nil, core.PathErr(p, err)
-			}
-			if len(missing) == len(o.Paths)-1 && len(jobs) == 0 && p == o.Paths[len(o.Paths)-1] {
-				return nil, core.PathErr(p, err) // every path is missing
-			}
-			missing = append(missing, core.AsError(core.PathErr(p, err)).Msg)
+			giveUp(p, err)
 			continue
 		}
 		if !st.IsDir() {
@@ -154,13 +154,13 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 			return nil
 		})
 		if err != nil {
-			return nil, core.PathErr(p, err)
+			giveUp(p, err)
 		}
 	}
 
 	pre := prefilter(o.Pattern)
 	results := make([]scanResult, len(jobs)) // each written by one worker
-	sum := &Summary{Missing: missing, Unreadable: unreadable}
+	sum := &Summary{Unreadable: unreadable}
 	if len(jobs) == 0 {
 		sum.GlobHint = globs.Hint()
 	}
@@ -186,7 +186,6 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, core.Errf(core.ExitTimeout, "narrow the search with a path or --glob", "search interrupted: %v", err)
 	}
-	var failed error // the last given path that could not be read
 	for i, r := range results {
 		switch r.status {
 		case scanOK:
@@ -198,8 +197,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		case scanNothing:
 		case scanError:
 			if j := jobs[i]; j.named {
-				failed = core.PathErr(j.display, r.err)
-				sum.Missing = append(sum.Missing, core.AsError(failed).Msg)
+				giveUp(j.display, r.err)
 			} else {
 				sum.Unreadable = append(sum.Unreadable, j.display)
 			}
@@ -209,9 +207,10 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 			sum.Total += r.file.Count
 		}
 	}
-	if failed != nil && len(sum.Missing) == len(o.Paths) {
-		return nil, failed // nothing that was asked for could be searched
+	if failed != nil && len(missing) == len(o.Paths) {
+		return nil, failed
 	}
+	sum.Missing = missing
 	if sum.Total == 0 {
 		for _, j := range jobs {
 			if o.Pattern.MatchString(j.display) {

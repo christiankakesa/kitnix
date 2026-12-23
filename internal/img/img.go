@@ -102,7 +102,10 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 			return nil
 		})
 		if err != nil {
-			return nil, core.PathErr(p, err)
+			if len(paths) == 1 {
+				return nil, core.PathErr(p, err)
+			}
+			problems = append(problems, core.AsError(core.PathErr(p, err)).Msg)
 		}
 	}
 	start, end := in.Window(len(items))
