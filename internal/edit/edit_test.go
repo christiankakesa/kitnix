@@ -266,3 +266,42 @@ func TestCRLF(t *testing.T) {
 		}
 	}
 }
+
+// What an edit does to a read-only file and to hard links is said.
+func TestFileNotes(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs permissions that hold")
+	}
+	const patch = "@@@ file ro.txt\n@@@ old\none\n@@@ new\ntwo\n@@@ file a.txt\n@@@ old\none\n@@@ new\ntwo\n"
+	for name, calls := range map[string][][]string{
+		"one":     {{"edit", "ro.txt", "--old", "one", "--new", "two"}, {"edit", "a.txt", "--old", "one", "--new", "two"}},
+		"several": {{"edit", "--edits", patch}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for f, mode := range map[string]os.FileMode{"ro.txt": 0o444, "a.txt": 0o644} {
+				if err := os.WriteFile(filepath.Join(dir, f), []byte("one\n"), mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Link(filepath.Join(dir, "a.txt"), filepath.Join(dir, "b.txt")); err != nil {
+				t.Fatal(err)
+			}
+			out := ""
+			for _, args := range calls {
+				o := testutil.Exec(t, app.Registry(), dir, args...)
+				out += o.Stdout + o.Stderr
+			}
+			for _, want := range []string{"ro.txt is read-only", "a.txt was one of 2 hard links"} {
+				if strings.Count(out, want) != 1 {
+					t.Errorf("want %q once:\n%s", want, out)
+				}
+			}
+			for f, want := range map[string]string{"ro.txt": "two\n", "a.txt": "two\n", "b.txt": "one\n"} {
+				if b, err := os.ReadFile(filepath.Join(dir, f)); err != nil || string(b) != want {
+					t.Errorf("%s: %q (%v)", f, b, err)
+				}
+			}
+		})
+	}
+}

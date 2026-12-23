@@ -34,27 +34,77 @@ func Display(root, rel string) string {
 
 // WriteFileAtomic replaces path with data so that readers see either the old
 // or the new content, never a mix: write a temp file in the same directory,
-// fsync it, then rename it over path. An existing file keeps its mode bits.
-func WriteFileAtomic(path string, data []byte, perm fs.FileMode) (err error) {
-	// Write through symlinks: renaming over a link would replace the link
-	// itself with a regular file.
-	if real, evalErr := filepath.EvalSymlinks(path); evalErr == nil {
-		path = real
+// fsync it, then rename it over path. An existing file keeps its permissions;
+// a new one gets perm, less the umask.
+func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
+	real, old := target(path)
+	if old != nil {
+		perm = old.Mode().Perm()
 	}
-	if st, statErr := os.Stat(path); statErr == nil {
-		perm = st.Mode().Perm()
-	}
-	name, err := Stage(path, data, perm)
+	name, err := Stage(real, data, perm)
 	if err != nil {
 		return err
 	}
-	if err = os.Chmod(name, perm); err == nil {
-		err = Rename(name, path)
+	if old != nil { // without the umask
+		err = os.Chmod(name, perm)
+	}
+	if err == nil {
+		err = Rename(name, real)
 	}
 	if err != nil {
 		_ = Remove(name)
 	}
 	return err
+}
+
+// Output is an empty file for another program to write, which then takes the
+// place of path as in WriteFileAtomic: Rename(tmp, real). It ends like path,
+// for programs that go by the name.
+func Output(path string, perm fs.FileMode) (tmp, real string, err error) {
+	real, old := target(path)
+	if old != nil {
+		perm = old.Mode().Perm()
+	}
+	tmp = filepath.Join(filepath.Dir(real), fmt.Sprintf(".kx-%016x%s", rand.Uint64(), filepath.Ext(path)))
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return "", "", err
+	}
+	if err = f.Close(); err == nil && old != nil {
+		err = os.Chmod(tmp, perm)
+	}
+	if err != nil {
+		_ = Remove(tmp)
+		return "", "", err
+	}
+	return tmp, real, nil
+}
+
+// target is the file that writing to path is about: what a symlink points to,
+// since renaming over the link would make it a regular file. old is nil if
+// there is none yet.
+func target(path string) (real string, old fs.FileInfo) {
+	if to, err := filepath.EvalSymlinks(path); err == nil {
+		path = to
+	}
+	if st, err := os.Stat(path); err == nil {
+		return path, st
+	}
+	return path, nil
+}
+
+// ReadOnly reports whether the user may not write to a file. A rename does not
+// care: it asks for the right to write to the folder only.
+func ReadOnly(path string) bool {
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return false
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err == nil {
+		_ = f.Close()
+	}
+	return errors.Is(err, fs.ErrPermission)
 }
 
 // Stage writes data, synced, to a new temporary file next to path and returns

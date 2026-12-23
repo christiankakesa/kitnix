@@ -345,11 +345,26 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		} else if !bytes.Equal(now, data) {
 			return nil, changedMeanwhile(name, "the edit")
 		}
+		notes := fileNotes(name, p)
 		if err := fsx.WriteFileAtomic(p, []byte(out), 0o644); err != nil {
 			return nil, core.PathErr(name, err)
 		}
+		res := report(in, name, out, changes, changed)
+		res.Footer = append(res.Footer, notes...)
+		return res, nil
 	}
 	return report(in, name, out, changes, changed), nil
+}
+
+// fileNotes says what is special about a file before it is replaced.
+func fileNotes(name, path string) (notes []string) {
+	if fsx.ReadOnly(path) {
+		notes = append(notes, name+" is read-only; it was changed all the same")
+	}
+	if n := fsx.Links(path); n > 1 {
+		notes = append(notes, fmt.Sprintf("%s was one of %d hard links to the same file; the others keep the old text", name, n))
+	}
+	return notes
 }
 
 // lock keeps other kx calls away from the files, from before they are read

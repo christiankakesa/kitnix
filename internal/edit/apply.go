@@ -26,7 +26,8 @@ type target struct {
 	after   string
 	changes []Change
 	info    fs.FileInfo
-	tmp     string // the staged new content
+	tmp     string   // the staged new content
+	notes   []string // about the file, from before the edit
 }
 
 func (t *target) changed() bool { return t.create || t.after != string(t.before) }
@@ -214,6 +215,7 @@ func commit(targets []*target) error {
 		perm := fs.FileMode(0o644)
 		if !t.create {
 			perm = t.info.Mode().Perm()
+			t.notes = fileNotes(t.name, t.path)
 		}
 		tmp, err := fsx.Stage(t.path, []byte(t.after), perm)
 		if err != nil {
@@ -324,7 +326,7 @@ func mkdirs(dir string) ([]string, error) {
 
 func patchReport(in *core.Input, targets []*target, dry bool) *core.Result {
 	edits, created := 0, 0
-	var body []string
+	var body, notes []string
 	files := make([]any, 0, len(targets))
 	for _, t := range targets {
 		var r *core.Result
@@ -336,6 +338,7 @@ func patchReport(in *core.Input, targets []*target, dry bool) *core.Result {
 			r = report(in, t.name, t.after, t.changes, t.changed())
 		}
 		body = append(body, r.Lines...)
+		notes = append(notes, t.notes...)
 		files = append(files, r.Data)
 	}
 	if len(targets) > 1 {
@@ -352,5 +355,5 @@ func patchReport(in *core.Input, targets []*target, dry bool) *core.Result {
 		}
 		body = append([]string{s}, body...)
 	}
-	return &core.Result{Lines: body, Data: map[string]any{"files": files}}
+	return &core.Result{Lines: body, Footer: notes, Data: map[string]any{"files": files}}
 }
