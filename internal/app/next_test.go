@@ -67,7 +67,7 @@ func TestNextShowsAll(t *testing.T) {
 		for _, asJSON := range []bool{false, true} {
 			call := slices.Clone(args)
 			if asJSON {
-				call = append(args[:1:1], append([]string{"--json"}, args[1:]...)...)
+				call = slices.Insert(call, 1, "--json")
 			}
 			first := strings.Join(call, " ")
 			var got []string
