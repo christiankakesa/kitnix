@@ -217,7 +217,7 @@ func compile(src string, args []string) (*gojq.Code, []any, error) {
 
 // Matcher compiles a jq condition. The function it returns reports whether
 // the first result on v is neither false nor null; a query error is no match.
-func Matcher(src string) (func(ctx context.Context, v any) bool, error) {
+func Matcher(src string) (func(ctx context.Context, v any) bool, error) { // any-ok: decoded JSON
 	code, _, err := compile(src, nil)
 	if err != nil {
 		return nil, err
@@ -231,8 +231,11 @@ func Matcher(src string) (func(ctx context.Context, v any) bool, error) {
 	}, nil
 }
 
+// maxMemory bounds what a query may take on top of its input.
+var maxMemory uint64 = 3 << 30
+
 // Run evaluates a jq query on each value in turn.
-func Run(ctx context.Context, values []any, o Options) (*Output, error) {
+func Run(ctx context.Context, values []any, o Options) (*Output, error) { // any-ok: decoded JSON
 	code, vars, err := compile(o.Query, o.Args)
 	if err != nil {
 		return nil, err
@@ -242,6 +245,8 @@ func Run(ctx context.Context, values []any, o Options) (*Output, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
+	ctx, stop := core.LimitMemory(ctx, maxMemory)
+	defer stop()
 
 	em := &emitter{raw: o.Raw, asCSV: o.CSV, columns: o.Columns, width: o.Width, seen: map[string]bool{}}
 	out := &Output{em: em}
@@ -268,6 +273,10 @@ loop:
 				break loop
 			}
 		}
+	}
+	if errors.Is(context.Cause(ctx), core.ErrMemory) {
+		return nil, core.Errf(core.ExitLimit, "narrow the query: let it print results one by one instead of collecting them in an array",
+			"the query needs more than %s of memory", fsx.HumanSize(int64(maxMemory)))
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, core.Errf(core.ExitTimeout, "narrow the query, or raise --timeout",
