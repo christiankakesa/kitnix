@@ -3,6 +3,7 @@
 package symbols
 
 import (
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -22,7 +23,7 @@ func compileName(pattern string) (*regexp.Regexp, error) {
 
 // goSymbols lists top-level declarations with go/parser. It keeps going on
 // syntax errors: the parser returns a partial file and the error is reported.
-func goSymbols(src []byte) ([]Symbol, error) {
+func goSymbols(_ context.Context, src []byte) ([]Symbol, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
 	if f == nil {
