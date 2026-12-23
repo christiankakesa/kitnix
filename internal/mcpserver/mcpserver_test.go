@@ -14,7 +14,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/net/websocket"
@@ -487,5 +489,41 @@ func TestLenientListsAndLimit(t *testing.T) {
 		if !strings.Contains(text(r), c.want) {
 			t.Errorf("%s %v: no %q in:\n%s", c.tool, c.args, c.want, text(r))
 		}
+	}
+}
+
+// Calls run side by side, each with its own answer, and a call that the client
+// gives up ends what it runs without harm to the others.
+func TestConcurrentCallsAndCancel(t *testing.T) {
+	dir := testutil.Sample(t)
+	t.Chdir(dir)
+	cs := connect(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stopped := make(chan error, 1)
+	start := time.Now()
+	go func() {
+		_, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "json", Arguments: map[string]any{"file": "-", "query": "last(repeat(1))", "timeout": "20s"}})
+		stopped <- err
+	}()
+	var wg sync.WaitGroup
+	for i := 1; i <= 40; i++ {
+		wg.Go(func() {
+			line := fmt.Sprintf("%d:%d", i, i)
+			r, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "read", Arguments: map[string]any{"file": []any{"big.txt"}, "lines": line}})
+			if err != nil || r.IsError || !strings.Contains(text(r), fmt.Sprintf("%d\t", i)) {
+				t.Errorf("lines %s: %v", line, err)
+			}
+		})
+	}
+	wg.Wait()
+	cancel()
+	select {
+	case err := <-stopped:
+		if err == nil {
+			t.Log("the endless query ended by itself")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("not cancelled after %s", time.Since(start))
 	}
 }
