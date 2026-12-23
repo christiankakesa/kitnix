@@ -54,7 +54,15 @@ func TestWebPStill(t *testing.T) {
 			src, _ := os.ReadFile(filepath.Join(dir, "alpha.png"))
 			si, _ := Probe(src, "alpha.png")
 			sp, _ := load(src, si)
-			a, b := toNRGBA(sp.first()), toNRGBA(m.first())
+			want, err := sp.first()
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := m.first()
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, b := toNRGBA(want), toNRGBA(got)
 			for i := 0; i < len(a.Pix); i += 4 {
 				if a.Pix[i+3] != b.Pix[i+3] || (a.Pix[i+3] != 0 && string(a.Pix[i:i+4]) != string(b.Pix[i:i+4])) {
 					t.Fatalf("lossless WebP differs at pixel %d", i/4)
