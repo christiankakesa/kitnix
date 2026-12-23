@@ -62,3 +62,11 @@ func TestFileArg(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTimeHuge(t *testing.T) {
+	for _, in := range []string{"99999999999999999999:00", "9999999999:00:00", "1e300", "1e10", "inf", "nan"} {
+		if got, err := ParseTime(in); err == nil {
+			t.Errorf("ParseTime(%q) = %v", in, got)
+		}
+	}
+}

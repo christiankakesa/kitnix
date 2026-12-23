@@ -331,7 +331,8 @@ func runSample(ctx context.Context, ffmpeg, path string, regions []region, from,
 	// One second more than the window: the last sample is the first frame
 	// at or after its time, which may start after the window ends.
 	// -frames:v stops ffmpeg at the last sample.
-	args = append(args, "-t", secArg(length+1), "-i", fileArg(path), "-an", "-sn", "-dn",
+	args = append(append(args, "-t", secArg(length+1)), inputArgs(path)...)
+	args = append(args, "-an", "-sn", "-dn",
 		"-filter_complex", g.String(), "-frames:v", strconv.Itoa(total), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
 
 	if timeout > 0 {

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -235,5 +236,94 @@ func TestSample(t *testing.T) {
 	}
 	if want := "time_s,A\n0,100\n0.5,100\n1,0\n1.5,0\n"; string(b) != want {
 		t.Errorf("s.csv:\n%s\nwant:\n%s", b, want)
+	}
+}
+
+// oneFPS makes five seconds with one frame each.
+func oneFPS(t *testing.T, ff, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	out, err := exec.Command(ff, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=1:duration=5", "-c:v", "mpeg4", filepath.Join(dir, name)).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return dir
+}
+
+// The last frame is what a player shows until the end.
+func TestSlowFrameRate(t *testing.T) {
+	dir := oneFPS(t, needFFmpeg(t), "slow.mp4")
+	for _, args := range [][]string{
+		{"video", "frames", "slow.mp4", "-o", "a"},
+		{"video", "frames", "slow.mp4", "-o", "b", "--every", "0.5"},
+		{"video", "sheet", "slow.mp4", "-o", "sheet.png"},
+	} {
+		if o := testutil.Exec(t, app.Registry(), dir, args...); o.Code != 0 {
+			t.Errorf("%v: exit %d\n%s", args, o.Code, o.Stderr)
+		}
+	}
+}
+
+// --force changes the file that a link points to, and keeps it private.
+func TestForceKeepsLinkAndMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs links and permissions")
+	}
+	dir := oneFPS(t, needFFmpeg(t), "in.mp4")
+	real := filepath.Join(dir, "real.mp4")
+	if err := os.WriteFile(real, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real.mp4", filepath.Join(dir, "link.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "video", "cut", "in.mp4", "--to", "2", "-o", "link.mp4", "--force"); o.Code != 0 {
+		t.Fatalf("exit %d\n%s", o.Code, o.Stderr)
+	}
+	if st, err := os.Lstat(filepath.Join(dir, "link.mp4")); err != nil || st.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link is gone (%v)", err)
+	}
+	if st, err := os.Stat(real); err != nil || st.Mode().Perm() != 0o600 || st.Size() < 100 {
+		t.Errorf("the file: %v (%v)", st, err)
+	}
+}
+
+// ffmpeg takes this name for a numbered series.
+func TestPercentName(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	if out, err := exec.Command(ff, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=32x32:rate=1:duration=3", filepath.Join(dir, "a%d.png")).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "video", "info", "a%d.png"); o.Code == 0 {
+		t.Errorf("a file that is not there is described:\n%s", o.Stdout)
+	}
+	if err := os.Rename(filepath.Join(dir, "a2.png"), filepath.Join(dir, "a%d.png")); err != nil {
+		t.Fatal(err)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "video", "info", "a%d.png"); !strings.Contains(o.Stdout, "0.04 s") {
+		t.Errorf("not one picture:\n%s%s", o.Stdout, o.Stderr)
+	}
+}
+
+// Without the list of encoders, no other encoder is taken in silence.
+func TestEncodersUnknown(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell scripts as fake tools")
+	}
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"ffprobe": `echo '{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":64,"height":64}],"format":{"format_long_name":"fake","duration":"9"}}'`,
+		"ffmpeg":  `case "$*" in *-encoders*) echo broken >&2; exit 1;; *) for last; do :; done; echo made > "${last#file:}";; esac`,
+		"in.mp4":  "x",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("KX_FFPROBE", filepath.Join(dir, "ffprobe"))
+	t.Setenv("KX_FFMPEG", filepath.Join(dir, "ffmpeg"))
+	if o := testutil.Exec(t, app.Registry(), dir, "video", "convert", "in.mp4", "-o", "out.mp4"); o.Code == 0 || !strings.Contains(o.Stderr, "broken") {
+		t.Errorf("exit %d\n%s%s", o.Code, o.Stdout, o.Stderr)
 	}
 }

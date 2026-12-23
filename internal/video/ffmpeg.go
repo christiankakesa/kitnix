@@ -45,6 +45,18 @@ func fileArg(p string) string {
 	return "file:" + abs
 }
 
+// inputArgs are the arguments for an input file. ffmpeg takes a%d.png for the
+// name of a numbered series, unless it is told not to.
+func inputArgs(p string) []string {
+	if strings.Contains(filepath.Base(p), "%") {
+		switch strings.ToLower(filepath.Ext(p)) {
+		case ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff":
+			return []string{"-pattern_type", "none", "-i", fileArg(p)}
+		}
+	}
+	return []string{"-i", fileArg(p)}
+}
+
 // runTool runs a tool with a timeout. Failures carry the tool's own message.
 func runTool(ctx context.Context, path string, timeout time.Duration, args ...string) ([]byte, error) {
 	if timeout > 0 {
@@ -55,6 +67,7 @@ func runTool(ctx context.Context, path string, timeout time.Duration, args ...st
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind
 	err := cmd.Run()
 	if err == nil {
 		return stdout.Bytes(), nil
@@ -77,20 +90,20 @@ func runTool(ctx context.Context, path string, timeout time.Duration, args ...st
 var encoders sync.Map // path -> string
 
 // hasEncoder reports whether ffmpeg was built with an encoder.
-func hasEncoder(name string) bool {
-	p, err := exttool.Find(exttool.FFmpeg)
+func hasEncoder(ctx context.Context, name string) (bool, error) {
+	p, err := findTool(exttool.FFmpeg)
 	if err != nil {
-		return false
+		return false, err
 	}
 	list, ok := encoders.Load(p)
 	if !ok {
-		out, err := runTool(context.Background(), p, 10*time.Second, "-hide_banner", "-encoders")
+		out, err := runTool(ctx, p, 30*time.Second, "-hide_banner", "-encoders")
 		if err != nil {
-			return false
+			return false, err
 		}
 		list, _ = encoders.LoadOrStore(p, string(out))
 	}
-	return strings.Contains(list.(string), " "+name+" ")
+	return strings.Contains(list.(string), " "+name+" "), nil
 }
 
 var clockRe = regexp.MustCompile(`^(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$`)
@@ -99,14 +112,17 @@ var clockRe = regexp.MustCompile(`^(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$`)
 // 500ms) as seconds.
 func ParseTime(s string) (float64, error) {
 	s = strings.TrimSpace(s)
-	if f, err := strconv.ParseFloat(s, 64); err == nil && f >= 0 && !math.IsInf(f, 0) {
+	const most = 1e9 // 30 years: no sum or product overflows
+	if f, err := strconv.ParseFloat(s, 64); err == nil && f >= 0 && f <= most {
 		return f, nil
 	}
 	if m := clockRe.FindStringSubmatch(s); m != nil {
-		h, _ := strconv.Atoi("0" + m[1])
-		mi, _ := strconv.Atoi(m[2])
+		h, _ := strconv.ParseFloat("0"+m[1], 64)
+		mi, _ := strconv.ParseFloat(m[2], 64)
 		sec, _ := strconv.ParseFloat(m[3], 64)
-		return float64(h*3600+mi*60) + sec, nil
+		if f := h*3600 + mi*60 + sec; f <= most {
+			return f, nil
+		}
 	}
 	if d, err := time.ParseDuration(s); err == nil && d >= 0 {
 		return d.Seconds(), nil
