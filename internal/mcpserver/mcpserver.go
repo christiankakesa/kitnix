@@ -62,7 +62,13 @@ type running struct {
 	n      sync.WaitGroup
 }
 
-// track ends the calls of srv with ctx.
+// callGrace is how long a cancelled call has to stop what it runs. It is less
+// than what kx itself has after a signal.
+const callGrace = 2500 * time.Millisecond
+
+// track ends the calls of srv with ctx. The server waits for a cancelled call
+// for callGrace at most: some, such as the encoding of a large image, cannot
+// be interrupted, and the SDK waits for all calls before it ends.
 func track(ctx context.Context, srv *mcp.Server) *running {
 	r := &running{}
 	r.ctx, r.cancel = context.WithCancel(ctx)
@@ -80,24 +86,40 @@ func track(ctx context.Context, srv *mcp.Server) *running {
 			ctx, cancel := context.WithCancel(ctx)
 			defer cancel()
 			defer context.AfterFunc(r.ctx, cancel)()
-			return next(ctx, method, req)
+
+			type answer struct {
+				res mcp.Result
+				err error
+			}
+			done := make(chan answer, 1) // room for the answer nobody waits for any more
+			go func() {
+				res, err := next(ctx, method, req)
+				done <- answer{res, err}
+			}()
+			select {
+			case a := <-done:
+				return a.res, a.err
+			case <-ctx.Done():
+			}
+			late := time.NewTimer(callGrace)
+			defer late.Stop()
+			select {
+			case a := <-done:
+				return a.res, a.err
+			case <-late.C:
+				return nil, ctx.Err()
+			}
 		}
 	})
 	return r
 }
 
-// end stops the calls and waits until they stopped what they run, but not for
-// one that does not listen.
+// end stops the calls and waits for them, which takes callGrace at most.
 func (r *running) end() {
 	r.cancel()
 	r.mu.Lock() // no call begins from here on
 	defer r.mu.Unlock()
-	done := make(chan struct{})
-	go func() { r.n.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-	}
+	r.n.Wait()
 }
 
 // ToolSet turns --tools values into the set of tools to serve: names,
