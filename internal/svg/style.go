@@ -4,6 +4,7 @@ package svg
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -265,7 +266,7 @@ func computeStyle(n *node, parent *style) *style {
 		case "color-interpolation-filters":
 			s.colorInterp = v
 		case "mix-blend-mode":
-			s.blend = v != "normal"
+			s.blend = !slices.Contains([]string{"normal", "initial", "unset", "revert", "inherit"}, v)
 		case "writing-mode":
 			s.vertical = strings.HasPrefix(v, "tb") || strings.HasPrefix(v, "vertical") || strings.HasPrefix(v, "sideways")
 		case "mask-type":

@@ -157,13 +157,30 @@ func install(ctx context.Context, in *core.Input) (*core.Result, error) {
 		}
 		files = append(files, f)
 	}
-	var written []string
+	// So are the programs in them.
+	var programs []staged
+	defer func() {
+		for _, p := range programs {
+			_ = os.Remove(p.tmp)
+		}
+	}()
 	for i, a := range src.Assets {
-		names, err := unpack(files[i], a, dir)
+		ps, err := unpack(files[i], a, dir)
+		programs = append(programs, ps...)
 		if err != nil {
 			return nil, err
 		}
-		written = append(written, names...)
+	}
+	var written []string
+	for _, p := range programs {
+		if err := fsx.Rename(p.tmp, p.dst); err != nil {
+			next := ""
+			if len(written) > 0 {
+				next = "run it again; already installed: " + strings.Join(written, ", ")
+			}
+			return nil, core.Errf(core.ExitFailed, next, "installing %s: %v", p.dst, err)
+		}
+		written = append(written, p.dst)
 	}
 	res := &core.Result{Lines: append([]string{"downloaded " + fsx.HumanSize(total) + ", sha256 verified:"}, plan...)}
 	for _, s := range Check(ctx, []exttool.Tool{exttool.FFmpeg, exttool.FFprobe}) {
@@ -231,9 +248,12 @@ type readerFunc func(p []byte) (int, error)
 
 func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
 
-// unpack installs the executables of a downloaded asset atomically in dir. It
-// returns their paths.
-func unpack(tmp *os.File, a asset, dir string) ([]string, error) {
+// staged is an unpacked program that is not in its place yet.
+type staged struct{ tmp, dst string }
+
+// unpack writes the programs of a downloaded asset to temporary files in dir.
+// The caller removes them, also those that come with an error.
+func unpack(tmp *os.File, a asset, dir string) ([]staged, error) {
 	switch a.Kind {
 	case "gz":
 		if _, err := tmp.Seek(0, io.SeekStart); err != nil {
@@ -243,17 +263,17 @@ func unpack(tmp *os.File, a asset, dir string) ([]string, error) {
 		if err != nil {
 			return nil, core.Errf(core.ExitFailed, "", "%s: %v", path.Base(a.URL), err)
 		}
-		p, err := place(zr, dir, a.Bin)
+		p, err := stage(zr, dir, a.Bin)
 		if err != nil {
 			return nil, err
 		}
-		return []string{p}, nil
+		return []staged{p}, nil
 	case "zip":
 		zr, err := zip.NewReader(tmp, a.Size)
 		if err != nil {
 			return nil, core.Errf(core.ExitFailed, "", "%s: %v", path.Base(a.URL), err)
 		}
-		var out []string
+		var out []staged
 		for _, want := range []string{"ffmpeg", "ffprobe"} {
 			var f *zip.File
 			for _, zf := range zr.File {
@@ -263,16 +283,16 @@ func unpack(tmp *os.File, a asset, dir string) ([]string, error) {
 				}
 			}
 			if f == nil {
-				return nil, core.Errf(core.ExitFailed, "", "%s has no %s", path.Base(a.URL), want)
+				return out, core.Errf(core.ExitFailed, "", "%s has no %s", path.Base(a.URL), want)
 			}
 			rc, err := f.Open()
 			if err != nil {
-				return nil, core.Errf(core.ExitFailed, "", "%s: %v", f.Name, err)
+				return out, core.Errf(core.ExitFailed, "", "%s: %v", f.Name, err)
 			}
-			p, err := place(rc, dir, want)
+			p, err := stage(rc, dir, want)
 			_ = rc.Close()
 			if err != nil {
-				return nil, err
+				return out, err
 			}
 			out = append(out, p)
 		}
@@ -281,18 +301,17 @@ func unpack(tmp *os.File, a asset, dir string) ([]string, error) {
 	return nil, core.Errf(core.ExitInternal, "", "unknown asset kind %q", a.Kind)
 }
 
-// place writes an executable to dir/name(.exe) through a temporary file and
-// a rename, so a failed install never leaves half a binary behind.
-func place(r io.Reader, dir, name string) (string, error) {
+// stage writes an executable for dir/name(.exe) to a temporary file, so a
+// failed install never leaves half a binary behind.
+func stage(r io.Reader, dir, name string) (staged, error) {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
 	dst := filepath.Join(dir, name)
 	tmp, err := os.CreateTemp(dir, ".kx-"+name+"-*")
 	if err != nil {
-		return "", core.PathErr(dir, err)
+		return staged{}, core.PathErr(dir, err)
 	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
 	n, err := io.Copy(tmp, io.LimitReader(r, maxBinary+1))
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
@@ -303,11 +322,9 @@ func place(r io.Reader, dir, name string) (string, error) {
 	if err == nil {
 		err = os.Chmod(tmp.Name(), 0o755)
 	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), dst)
-	}
 	if err != nil {
-		return "", core.Errf(core.ExitFailed, "", "installing %s: %v", dst, err)
+		_ = os.Remove(tmp.Name())
+		return staged{}, core.Errf(core.ExitFailed, "", "installing %s: %v", dst, err)
 	}
-	return dst, nil
+	return staged{tmp.Name(), dst}, nil
 }

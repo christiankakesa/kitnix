@@ -269,3 +269,19 @@ func TestInstallStalled(t *testing.T) {
 	}
 	leftovers(t, bin)
 }
+
+// Nor when a good download cannot be unpacked.
+func TestInstallUnpackFails(t *testing.T) {
+	ffm := gz(fakeTool("ffmpeg"))
+	cut := gz(fakeTool("ffprobe"))
+	cut = cut[:len(cut)-6]
+	url, bin := setup(t, map[string][]byte{"ffmpeg.gz": ffm, "ffprobe.gz": cut})
+	sources = map[string]source{platform(): {"6.1.1", "test", []asset{
+		pin(url+"ffmpeg.gz", ffm, "gz", "ffmpeg"), pin(url+"ffprobe.gz", cut, "gz", "ffprobe")}}}
+	if o := runInstall(t, "--yes"); o.Code != core.ExitFailed {
+		t.Fatalf("exit %d\n%s%s", o.Code, o.Stdout, o.Stderr)
+	}
+	if left, err := os.ReadDir(bin); err != nil || len(left) > 0 {
+		t.Errorf("in the folder: %v (%v)", left, err)
+	}
+}

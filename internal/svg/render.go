@@ -227,6 +227,9 @@ func Render(ctx context.Context, data []byte, opt Options) (img *image.RGBA, rep
 			}
 		})
 	}
+	if n := len(doc.outside); n > 0 {
+		r.notes["external reference"] = n
+	}
 	rep.Notes, rep.Missing = r.notes, r.missing
 	return r.target.image(), rep, nil
 }
@@ -676,9 +679,6 @@ func (r *renderer) paintSource(p paint, st *style, ctm matrix, box func() bbox, 
 				return nil
 			}
 		}
-		if to := target(p.url); ref == nil && to != "" && !strings.HasPrefix(to, "#") {
-			r.note("external reference")
-		}
 		if p.fallback != nil { // a color, never another reference
 			return r.paintSource(*p.fallback, st, ctm, box, opacity)
 		}
@@ -1000,9 +1000,6 @@ func (r *renderer) use(n *node, st *style, ctm matrix) {
 	href := n.href()
 	ref := r.doc.lookup(href)
 	if ref == nil {
-		if href != "" && !strings.HasPrefix(href, "#") {
-			r.note("external reference")
-		}
 		return
 	}
 	if r.active[ref] || isAncestor(ref, n) {

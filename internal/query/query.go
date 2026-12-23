@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -245,7 +246,11 @@ func Run(ctx context.Context, values []any, o Options) (*Output, error) { // any
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
-	ctx, stop := core.LimitMemory(ctx, maxMemory)
+	most := maxMemory
+	if gb, err := strconv.ParseUint(os.Getenv("KX_MAX_MEMORY"), 10, 16); err == nil && gb > 0 {
+		most = gb << 30
+	}
+	ctx, stop := core.LimitMemory(ctx, most)
 	defer stop()
 
 	em := &emitter{raw: o.Raw, asCSV: o.CSV, columns: o.Columns, width: o.Width, seen: map[string]bool{}}
@@ -275,8 +280,8 @@ loop:
 		}
 	}
 	if errors.Is(context.Cause(ctx), core.ErrMemory) {
-		return nil, core.Errf(core.ExitLimit, "narrow the query: let it print results one by one instead of collecting them in an array",
-			"the query needs more than %s of memory", fsx.HumanSize(int64(maxMemory)))
+		return nil, core.Errf(core.ExitLimit, "narrow the query: let it print results one by one instead of collecting them in an array; or set KX_MAX_MEMORY to more GB",
+			"the query needs more than %s of memory", fsx.HumanSize(int64(most)))
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, core.Errf(core.ExitTimeout, "narrow the query, or raise --timeout",
