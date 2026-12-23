@@ -273,6 +273,7 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64) (*
 		}
 		if res.Page != nil {
 			res.Page.Header += len(head) // else a byte-capped page skips as many results
+			res.Page.Items = "results." + res.Page.Items
 		}
 		res.Lines = append(head, res.Lines...)
 		res.Footer = append(res.Footer, footer...)

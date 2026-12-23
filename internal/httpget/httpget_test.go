@@ -3,6 +3,7 @@
 package httpget_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -178,6 +179,30 @@ func TestJQBytesCapSkipsNothing(t *testing.T) {
 	shown := strings.Count(out, `"xxx`)
 	if want := fmt.Sprintf("--offset %d", shown); !strings.Contains(out, "output cut at") || !strings.HasSuffix(strings.TrimSpace(out), want) {
 		t.Errorf("%d results shown, want a cut ending in %q; got the end %q", shown, want, out[max(0, len(out)-300):])
+	}
+}
+
+// The same with --json, where the 64 KiB cap shortens the results.
+func TestJQJSONCapSkipsNothing(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, "50000")
+	}))
+	defer srv.Close()
+	o := testutil.Exec(t, app.Registry(), t.TempDir(), "http", srv.URL, "--jq", "range(.)", "--json", "--limit", "50000", "--offset", "100")
+	var r struct {
+		Data struct{ Results struct{ Results []int } }
+		Page struct {
+			Start, End, Total int
+			Next              string
+		}
+	}
+	if err := json.Unmarshal([]byte(o.Stdout), &r); err != nil {
+		t.Fatalf("%v:\n%.300s%s", err, o.Stdout, o.Stderr)
+	}
+	got, p := r.Data.Results.Results, r.Page
+	if len(got) == 0 || got[0] != 100 || p.End != 100+len(got) || p.End >= p.Total || !strings.Contains(p.Next, fmt.Sprintf("--offset %d", p.End)) {
+		t.Errorf("%d results on page %+v", len(got), p)
 	}
 }
 
