@@ -327,3 +327,40 @@ func TestEncodersUnknown(t *testing.T) {
 		t.Errorf("exit %d\n%s%s", o.Code, o.Stdout, o.Stderr)
 	}
 }
+
+// The last frame may start long before the end of the file.
+func TestFramesPastTheLast(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	for name, args := range map[string][]string{
+		"one.mp4":  {"-f", "lavfi", "-i", "testsrc=size=64x64:rate=1:duration=1", "-c:v", "mpeg4"},
+		"long.mkv": {"-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=1", "-f", "lavfi", "-i", "sine=duration=6", "-c:v", "mpeg4", "-c:a", "aac"},
+		"start.ts": {"-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=2", "-c:v", "mpeg2video"},
+	} {
+		if out, err := exec.Command(ff, append(append([]string{"-loglevel", "error"}, args...), filepath.Join(dir, name))...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		for _, call := range [][]string{{"frames", name, "-o", name + ".d"}, {"sheet", name, "-o", name + ".png"}} {
+			if o := testutil.Exec(t, app.Registry(), dir, append([]string{"video"}, call...)...); o.Code != 0 {
+				t.Errorf("%v: exit %d\n%s", call, o.Code, o.Stderr)
+			}
+		}
+	}
+}
+
+func TestForceOnReadOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows refuses to replace a read-only file")
+	}
+	dir := oneFPS(t, needFFmpeg(t), "in.mp4")
+	p := filepath.Join(dir, "ro.mp4")
+	if err := os.WriteFile(p, []byte("old"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "video", "cut", "in.mp4", "--to", "2", "-o", "ro.mp4", "--force"); o.Code != 0 {
+		t.Fatalf("exit %d\n%s", o.Code, o.Stderr)
+	}
+	if st, err := os.Stat(p); err != nil || st.Mode().Perm() != 0o444 || st.Size() < 100 {
+		t.Errorf("%v (%v)", st, err)
+	}
+}

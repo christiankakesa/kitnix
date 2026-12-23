@@ -225,7 +225,7 @@ func transcode(ctx context.Context, in *core.Input, action, src string) (*core.R
 	var notes []string
 	switch action {
 	case "audio-extract":
-		enc, err := extractArgs(ctx, info, strings.ToLower(filepath.Ext(out)))
+		enc, err := extractArgs(ctx, in, info, strings.ToLower(filepath.Ext(out)))
 		if err != nil {
 			return nil, err
 		}
@@ -259,7 +259,7 @@ func transcode(ctx context.Context, in *core.Input, action, src string) (*core.R
 		how = enc.how
 	}
 	dst := in.Path(out)
-	tmp, real, err := fsx.Output(dst, 0o644)
+	tmp, finish, err := fsx.Output(dst, 0o644)
 	if err != nil {
 		return nil, core.PathErr(out, err)
 	}
@@ -270,7 +270,7 @@ func transcode(ctx context.Context, in *core.Input, action, src string) (*core.R
 		_ = os.Remove(tmp)
 		return nil, err
 	}
-	if err := fsx.Rename(tmp, real); err != nil {
+	if err := finish(); err != nil {
 		_ = os.Remove(tmp)
 		return nil, core.PathErr(out, err)
 	}
@@ -317,7 +317,7 @@ func encodeArgs(ctx context.Context, in *core.Input, info *Info, ext string) (en
 		if !info.HasAudio() {
 			return encoding{}, core.Errf(core.ExitPrecondition, "", "the input has no audio stream")
 		}
-		if err := needEncoder(ctx, a[0], ext); err != nil {
+		if err := needEncoder(ctx, in, a[0], ext); err != nil {
 			return encoding{}, err
 		}
 		return encoding{args: append([]string{"-vn", "-sn", "-dn", "-map", "0:a:0", "-c:a"}, a...), how: "audio " + a[0]}, nil
@@ -348,7 +348,7 @@ func encodeArgs(ctx context.Context, in *core.Input, info *Info, ext string) (en
 	case ".mp4", ".mov", ".m4v", ".mkv":
 		v := []string{"-c:v", "libx264", "-crf", "23", "-preset", "medium", "-pix_fmt", "yuv420p"}
 		vname := "h264"
-		if ok, err := hasEncoder(ctx, "libx264"); err != nil {
+		if ok, err := hasEncoder(ctx, in, "libx264"); err != nil {
 			return encoding{}, err
 		} else if !ok {
 			v, vname = []string{"-c:v", "mpeg4", "-q:v", "4", "-pix_fmt", "yuv420p"}, "mpeg4 (this ffmpeg has no libx264)"
@@ -361,18 +361,18 @@ func encodeArgs(ctx context.Context, in *core.Input, info *Info, ext string) (en
 		return encoding{args: args, how: vname + " + aac"}, nil
 	case ".webm":
 		v, a := "libvpx-vp9", "libopus"
-		if ok, err := hasEncoder(ctx, v); err != nil {
+		if ok, err := hasEncoder(ctx, in, v); err != nil {
 			return encoding{}, err
 		} else if !ok {
 			v = "libvpx"
 		}
-		if ok, err := hasEncoder(ctx, a); err != nil {
+		if ok, err := hasEncoder(ctx, in, a); err != nil {
 			return encoding{}, err
 		} else if !ok {
 			a = "libvorbis"
 		}
 		for _, e := range []string{v, a} {
-			if err := needEncoder(ctx, e, ext); err != nil {
+			if err := needEncoder(ctx, in, e, ext); err != nil {
 				return encoding{}, err
 			}
 		}
@@ -385,8 +385,8 @@ func encodeArgs(ctx context.Context, in *core.Input, info *Info, ext string) (en
 	return encoding{}, core.UsageErr("video: .mp4 .mov .mkv .webm .gif; audio: .mp3 .wav .flac .ogg .opus .m4a", "unknown output format %q", ext)
 }
 
-func needEncoder(ctx context.Context, enc, ext string) error {
-	if ok, err := hasEncoder(ctx, enc); ok || err != nil {
+func needEncoder(ctx context.Context, in *core.Input, enc, ext string) error {
+	if ok, err := hasEncoder(ctx, in, enc); ok || err != nil {
 		return err
 	}
 	return core.Errf(core.ExitToolMissing, "pick another format, or point $KX_FFMPEG at a build with it (kx doctor --install ffmpeg has x264, Opus, Vorbis, MP3, and VP9 except on Windows arm64)",
@@ -419,7 +419,7 @@ func nativeExt(codec string) string {
 
 // extractArgs copies the first audio stream when ext's container holds
 // its codec, else re-encodes it as convert would.
-func extractArgs(ctx context.Context, info *Info, ext string) (encoding, error) {
+func extractArgs(ctx context.Context, in *core.Input, info *Info, ext string) (encoding, error) {
 	a := info.Audio()
 	if a == nil {
 		return encoding{}, core.Errf(core.ExitPrecondition, "", "the input has no audio stream")
@@ -438,7 +438,7 @@ func extractArgs(ctx context.Context, info *Info, ext string) (encoding, error) 
 		return encoding{args: append(base, "-c:a", "copy"), how: "audio " + a.Codec + " copied"}, nil
 	}
 	enc := audioOnly[ext]
-	if err := needEncoder(ctx, enc[0], ext); err != nil {
+	if err := needEncoder(ctx, in, enc[0], ext); err != nil {
 		return encoding{}, err
 	}
 	return encoding{args: append(append(base, "-c:a"), enc...),
