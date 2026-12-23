@@ -90,11 +90,6 @@ func Output(path string, perm fs.FileMode) (tmp string, finish func() error, err
 func target(path string) (real string, old fs.FileInfo) {
 	if to, err := filepath.EvalSymlinks(path); err == nil {
 		path = to
-	} else if to, err := os.Readlink(path); err == nil { // to a file yet to be made
-		if !filepath.IsAbs(to) {
-			to = filepath.Join(filepath.Dir(path), to)
-		}
-		path = to
 	}
 	if st, err := os.Stat(path); err == nil {
 		return path, st

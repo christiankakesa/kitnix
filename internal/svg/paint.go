@@ -95,7 +95,7 @@ func (r *renderer) resolveGradient(n *node, ctm matrix, box bbox, opacity float6
 	chain := []*node{n}
 	seen := map[*node]bool{n: true}
 	for c := n; len(chain) < 32; {
-		next := r.doc.lookup(c.href())
+		next := r.doc.follow(c.href())
 		if next == nil || seen[next] || (next.name != "linearGradient" && next.name != "radialGradient") {
 			break
 		}
@@ -363,7 +363,7 @@ func (r *renderer) resolvePattern(n *node, ctm matrix, box bbox, opacity float64
 	chain := []*node{n}
 	seen := map[*node]bool{n: true}
 	for c := n; len(chain) < 32; {
-		next := r.doc.lookup(c.href())
+		next := r.doc.follow(c.href())
 		if next == nil || seen[next] || next.name != "pattern" {
 			break
 		}

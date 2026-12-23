@@ -92,6 +92,9 @@ type limitErr struct{ msg string }
 func (e *limitErr) Error() string { return e.msg }
 func (e *limitErr) Unwrap() error { return errLimit }
 
+// ownSheet is an xml-stylesheet in the document itself.
+var ownSheet = regexp.MustCompile(`href\s*=\s*["']#`)
+
 var entityDecl = regexp.MustCompile(`<!ENTITY\s+([A-Za-z_][\w.-]*)\s+(?:"([^"]*)"|'([^']*)')`)
 
 // parseDocument reads the XML into a tree. It never fetches external
@@ -151,7 +154,7 @@ func parseDocument(ctx context.Context, data []byte) (*document, error) {
 				return nil, &limitErr{fmt.Sprintf("entities could expand to more than %d MB", maxExpanded>>20)}
 			}
 		case xml.ProcInst:
-			if t.Target == "xml-stylesheet" && !bytes.Contains(t.Inst, []byte(`href="#`)) {
+			if t.Target == "xml-stylesheet" && !ownSheet.Match(t.Inst) {
 				doc.imports = true
 			}
 		case xml.StartElement:
@@ -279,14 +282,29 @@ func target(ref string) string {
 	return ref
 }
 
+// noteOutside remembers a reference to another file.
+func (doc *document) noteOutside(ref string) {
+	if ref == "" || ref[0] == '#' {
+		return
+	}
+	if doc.outside == nil {
+		doc.outside = map[string]bool{}
+	}
+	doc.outside[ref] = true
+}
+
+// follow is lookup for an href.
+func (doc *document) follow(href string) *node {
+	doc.noteOutside(strings.TrimSpace(href))
+	return doc.lookup(href)
+}
+
 // lookup resolves "#id" (or url(#id)) to an element.
 func (doc *document) lookup(ref string) *node {
+	isURL := strings.HasPrefix(strings.TrimSpace(ref), "url(")
 	ref = target(ref)
-	if ref != "" && ref != "none" && ref[0] != '#' && !strings.Contains(ref, "(") && !strings.HasPrefix(ref, "data:") {
-		if doc.outside == nil {
-			doc.outside = map[string]bool{}
-		}
-		doc.outside[ref] = true
+	if isURL { // not a keyword or a function
+		doc.noteOutside(ref)
 	}
 	if !strings.HasPrefix(ref, "#") {
 		return nil

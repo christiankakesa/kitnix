@@ -247,8 +247,12 @@ func Run(ctx context.Context, values []any, o Options) (*Output, error) { // any
 	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
 	most := maxMemory
-	if gb, err := strconv.ParseUint(os.Getenv("KX_MAX_MEMORY"), 10, 16); err == nil && gb > 0 {
-		most = gb << 30
+	if s := os.Getenv("KX_MAX_MEMORY"); s != "" {
+		gb, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(strings.ToUpper(s), "GB")), 64)
+		if err != nil || !(gb > 0 && gb <= 1<<20) {
+			return nil, core.UsageErr("set it to a number of GB, e.g. 8, or unset it", "bad KX_MAX_MEMORY %q", s)
+		}
+		most = uint64(gb * (1 << 30))
 	}
 	ctx, stop := core.LimitMemory(ctx, most)
 	defer stop()

@@ -591,7 +591,7 @@ func (r *renderer) bboxOf(n *node, st *style) bbox {
 		b.addPoint(point{x + w, y + h})
 		return b
 	case "use":
-		ref := r.doc.lookup(n.href())
+		ref := r.doc.follow(n.href())
 		if ref == nil || r.boxing[ref] {
 			return bbox{}
 		}
@@ -998,7 +998,7 @@ func coversCanvas(c []point, w, h int) bool {
 
 func (r *renderer) use(n *node, st *style, ctm matrix) {
 	href := n.href()
-	ref := r.doc.lookup(href)
+	ref := r.doc.follow(href)
 	if ref == nil {
 		return
 	}
@@ -1083,7 +1083,7 @@ func (r *renderer) clipFactor(ref string, n *node, st *style, ctm matrix, depth 
 		var polys [][]point
 		target := c
 		if c.name == "use" {
-			target = r.doc.lookup(c.href())
+			target = r.doc.follow(c.href())
 			if target == nil || r.active[target] {
 				continue
 			}

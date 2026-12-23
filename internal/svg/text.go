@@ -371,7 +371,7 @@ func (r *renderer) layoutText(n *node, st *style) *textLayout {
 					continue
 				}
 				if c.name == "textPath" {
-					ref := r.doc.lookup(c.href())
+					ref := r.doc.follow(c.href())
 					var ap *alongPath
 					if ref != nil && ref.name == "path" {
 						ap = r.textPath(ref, c.attr("startOffset"), cs.lc())
