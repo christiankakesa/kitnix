@@ -3,6 +3,7 @@
 package svg
 
 import (
+	"fmt"
 	"math"
 )
 
@@ -29,6 +30,7 @@ func strokePolys(lines []polyline, o strokeOpts) [][]point {
 	}
 	hw := o.width / 2
 	var out [][]point
+	points := 0
 	add := func(p []point) {
 		if len(p) < 3 {
 			return
@@ -45,6 +47,9 @@ func strokePolys(lines []polyline, o strokeOpts) [][]point {
 			}
 		}
 		out = append(out, p)
+		if points += len(p); points > maxPoints {
+			panic(&limitErr{fmt.Sprintf("the outline of one stroke needs more than %d points", maxPoints)})
+		}
 		if o.check != nil && len(out)&4095 == 0 {
 			o.check()
 		}
@@ -191,6 +196,9 @@ func dashLines(lines []polyline, dash []float64, offset float64) []polyline {
 	}
 	var out []polyline
 	for _, pl := range lines {
+		if len(out) > maxDashes {
+			panic(&limitErr{fmt.Sprintf("more than %d dashes in one shape", maxDashes)})
+		}
 		pts, corner := pl.pts, pl.corner
 		if pl.closed && len(pts) > 0 {
 			pts = append(append([]point{}, pts...), pts[0])

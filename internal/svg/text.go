@@ -4,6 +4,7 @@ package svg
 
 import (
 	"embed"
+	"fmt"
 	"math"
 	"strings"
 	"sync"
@@ -468,6 +469,9 @@ func (tb *textBuilder) addText(s string, st *style, shift float64) {
 		} else if r == '\n' || r == '\r' || r == '\t' {
 			r = ' '
 		}
+		if len(tb.chars) >= maxChars {
+			panic(&limitErr{fmt.Sprintf("more than %d characters in one text", maxChars)})
+		}
 		tb.chars = append(tb.chars, tchar{r: r, st: st, shift: shift, on: tb.on})
 	}
 }
@@ -579,6 +583,7 @@ func (tb *textBuilder) layout() *textLayout {
 		chunkStart[ch.start] = true
 	}
 	for _, f := range tb.lengths {
+		tb.r.checkDeadline()
 		end := min(f.end, len(tl.glyphs))
 		if end-f.start < 1 {
 			continue

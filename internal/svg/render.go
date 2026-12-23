@@ -28,8 +28,16 @@ const (
 	MaxPixels   = 25_000_000
 	maxOps      = 1_000_000     // shapes, glyphs and references drawn
 	layerBudget = 1_500_000_000 // bytes for nested layers (opacity, clip, mask)
-	tolerance   = 0.1           // flattening error, device pixels
-	maxImageDim = 1 << 14       // embedded raster images
+	// maxNesting bounds the elements being drawn inside each other, references
+	// included: a chain of <use> is deeper than the document, and running out
+	// of stack cannot be recovered from.
+	maxNesting   = 4000
+	maxChars     = maxOps        // characters in one <text>
+	maxDashes    = 2_000_000     // in one shape
+	maxPoints    = 20_000_000    // in the outline of one stroke
+	tolerance    = 0.1           // flattening error, device pixels
+	filterBudget = 1_000_000_000 // bytes for the results a filter keeps
+	maxImageDim  = 1 << 14       // embedded raster images
 )
 
 // Options control the output size. Zero means "from the document".
@@ -53,6 +61,7 @@ type renderer struct {
 	target    *layer
 	ops       int
 	layers    int
+	nesting   int
 	maxLayers int
 	notes     map[string]int
 	missing   int
@@ -79,8 +88,8 @@ func ParseColor(s string) (*rgba, bool) {
 }
 
 // Size reads the document's size without rendering.
-func Size(data []byte) (float64, float64, error) {
-	doc, err := parseDocument(data)
+func Size(ctx context.Context, data []byte) (float64, float64, error) {
+	doc, err := parseDocument(ctx, data)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -131,26 +140,29 @@ func docSize(root *node) (float64, float64, rect) {
 
 // Render draws the SVG document.
 func Render(ctx context.Context, data []byte, opt Options) (img *image.RGBA, rep *Report, err error) {
-	doc, err := parseDocument(data)
+	doc, err := parseDocument(ctx, data)
 	if err != nil {
 		return nil, nil, err
 	}
 	dw, dh, vb := docSize(doc.root)
-	w, h := opt.Width, opt.Height
+	// As floats up to the check: the size a document asks for may not fit an int.
+	fw, fh := float64(opt.Width), float64(opt.Height)
 	switch {
-	case w > 0 && h > 0:
-	case w > 0:
-		h = int(math.Round(float64(w) * dh / dw))
-	case h > 0:
-		w = int(math.Round(float64(h) * dw / dh))
+	case fw > 0 && fh > 0:
+	case fw > 0:
+		fh = math.Round(fw * dh / dw)
+	case fh > 0:
+		fw = math.Round(fh * dw / dh)
 	default:
-		w, h = int(math.Ceil(dw-1e-9)), int(math.Ceil(dh-1e-9))
+		fw, fh = math.Ceil(dw-1e-9), math.Ceil(dh-1e-9)
 	}
-	w, h = max(w, 1), max(h, 1)
-	rep = &Report{Width: w, Height: h, DocW: dw, DocH: dh}
-	if int64(w)*int64(h) > MaxPixels {
-		return nil, rep, &limitErr{fmt.Sprintf("%dx%d is more than %d pixels", w, h, MaxPixels)}
+	fw, fh = math.Max(fw, 1), math.Max(fh, 1)
+	rep = &Report{DocW: dw, DocH: dh}
+	if !(fw*fh <= MaxPixels) { // also if it is not a number
+		return nil, rep, &limitErr{fmt.Sprintf("%.15gx%.15g is more than %d pixels", fw, fh, MaxPixels)}
 	}
+	w, h := int(fw), int(fh)
+	rep.Width, rep.Height = w, h
 	r := &renderer{ctx: ctx, doc: doc, w: w, h: h, notes: map[string]int{}, active: map[*node]bool{}, boxing: map[*node]bool{},
 		styles: map[*node]*style{}, canvas: image.Rect(0, 0, w, h), rb: &rasterBuf{},
 		tiles: &tileCache{m: map[tileKey]*layer{}}}
@@ -234,6 +246,14 @@ func (r *renderer) tick() {
 	}
 }
 
+// nest counts one level of nesting until the returned function is called.
+func (r *renderer) nest() func() {
+	if r.nesting++; r.nesting > maxNesting {
+		panic(&limitErr{fmt.Sprintf("elements and references nested deeper than %d", maxNesting)})
+	}
+	return func() { r.nesting-- }
+}
+
 func (r *renderer) note(k string) { r.notes[k]++ }
 
 func (r *renderer) computeStyle(n *node, parent *style) *style { return computeStyle(n, parent) }
@@ -270,6 +290,7 @@ func (r *renderer) renderNode(n *node, parent *style, ctm matrix) {
 	if animation[n.name] {
 		return // counted once in Render
 	}
+	defer r.nest()()
 	st := r.computeStyle(n, parent)
 	if !st.display {
 		return
@@ -522,6 +543,7 @@ func (r *renderer) shapePath(n *node, st *style) *path {
 // bboxOf is n's object bounding box in its own user space.
 func (r *renderer) bboxOf(n *node, st *style) bbox {
 	r.tick()
+	defer r.nest()()
 	switch n.name {
 	case "path", "rect", "circle", "ellipse", "line", "polyline", "polygon":
 		if p := r.shapePath(n, st); p != nil {
@@ -592,7 +614,7 @@ func (r *renderer) paintSource(p paint, st *style, ctm matrix, box func() bbox, 
 				return nil
 			}
 		}
-		if p.fallback != nil {
+		if p.fallback != nil { // a color, never another reference
 			return r.paintSource(*p.fallback, st, ctm, box, opacity)
 		}
 	}
