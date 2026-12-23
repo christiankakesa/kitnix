@@ -93,7 +93,9 @@ func isExec(p string) bool {
 func Version(ctx context.Context, t Tool, path string) string {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, _ := exec.CommandContext(ctx, path, t.VersionArgs...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, path, t.VersionArgs...)
+	cmd.WaitDelay = time.Second // for a wrapper script that leaves its child behind
+	out, _ := cmd.CombinedOutput()
 	return ParseVersion(string(out))
 }
 

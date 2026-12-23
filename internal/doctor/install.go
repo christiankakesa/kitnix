@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
@@ -141,9 +142,24 @@ func install(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, core.PathErr(dir, err)
 	}
-	var written []string
+	// All downloads are checked before the first program is put in place.
+	files := make([]*os.File, 0, len(src.Assets))
+	defer func() {
+		for _, f := range files {
+			_ = f.Close()
+			_ = os.Remove(f.Name())
+		}
+	}()
 	for _, a := range src.Assets {
-		names, err := fetch(ctx, a, dir)
+		f, err := fetch(ctx, a, dir)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, f)
+	}
+	var written []string
+	for i, a := range src.Assets {
+		names, err := unpack(files[i], a, dir)
 		if err != nil {
 			return nil, err
 		}
@@ -161,21 +177,33 @@ func install(ctx context.Context, in *core.Input) (*core.Result, error) {
 	return res, nil
 }
 
-// fetch downloads one asset into dir, checks its size and hash, and
-// installs the executables in it atomically. It returns their paths.
-func fetch(ctx context.Context, a asset, dir string) ([]string, error) {
+// stallTime is how long a download may stand still. The whole may take long.
+var stallTime = time.Minute
+
+// fetch downloads one asset into a temporary file in dir and checks its size
+// and hash. The caller closes and removes the file.
+func fetch(ctx context.Context, a asset, dir string) (file *os.File, err error) {
 	tmp, err := os.CreateTemp(dir, ".kx-download-*")
 	if err != nil {
 		return nil, core.PathErr(dir, err)
 	}
-	defer func() { _ = tmp.Close(); _ = os.Remove(tmp.Name()) }()
+	defer func() {
+		if file == nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stalled := time.AfterFunc(stallTime, func() { cancel(fmt.Errorf("nothing arrived for %s", stallTime)) })
+	defer stalled.Stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.URL, nil)
 	if err != nil {
 		return nil, core.Errf(core.ExitInternal, "", "%v", err)
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, core.Errf(core.ExitFailed, "check the network, or install ffmpeg with your package manager", "download failed: %v", err)
+		return nil, core.Errf(core.ExitFailed, "check the network, or install ffmpeg with your package manager", "download failed: %v", cmp.Or(context.Cause(ctx), err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
@@ -183,14 +211,29 @@ func fetch(ctx context.Context, a asset, dir string) ([]string, error) {
 			"download %s: HTTP %d", path.Base(a.URL), resp.StatusCode)
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(resp.Body, a.Size+1))
+	body := readerFunc(func(p []byte) (int, error) {
+		n, err := resp.Body.Read(p)
+		stalled.Reset(stallTime)
+		return n, err
+	})
+	n, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(body, a.Size+1))
 	if err != nil {
-		return nil, core.Errf(core.ExitFailed, "retry", "download %s: %v", path.Base(a.URL), err)
+		return nil, core.Errf(core.ExitFailed, "retry", "download %s: %v", path.Base(a.URL), cmp.Or(context.Cause(ctx), err))
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); n != a.Size || got != a.SHA256 {
 		return nil, core.Errf(core.ExitFailed, "nothing was installed; report this: the file at the pinned URL changed",
 			"%s does not match its pinned size and sha256 (got %d bytes, sha256 %s)", path.Base(a.URL), n, got)
 	}
+	return tmp, nil
+}
+
+type readerFunc func(p []byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+// unpack installs the executables of a downloaded asset atomically in dir. It
+// returns their paths.
+func unpack(tmp *os.File, a asset, dir string) ([]string, error) {
 	switch a.Kind {
 	case "gz":
 		if _, err := tmp.Seek(0, io.SeekStart); err != nil {
@@ -206,7 +249,7 @@ func fetch(ctx context.Context, a asset, dir string) ([]string, error) {
 		}
 		return []string{p}, nil
 	case "zip":
-		zr, err := zip.NewReader(tmp, n)
+		zr, err := zip.NewReader(tmp, a.Size)
 		if err != nil {
 			return nil, core.Errf(core.ExitFailed, "", "%s: %v", path.Base(a.URL), err)
 		}
