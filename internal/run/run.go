@@ -150,7 +150,7 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 	} else {
 		_, statErr := os.Lstat(logPath)
 		made = errors.Is(statErr, fs.ErrNotExist)
-		logFile, err = os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE, 0o644)
+		logFile, err = os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE, 0o666)
 	}
 	if err != nil {
 		pr.Close()
