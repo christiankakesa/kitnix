@@ -47,8 +47,7 @@ func tryLock(path string, denied *refusal) (unlock func(), busy bool) {
 	case errors.Is(err, syscall.ERROR_ACCESS_DENIED):
 		// The file is being deleted, which takes a moment; or the folder is
 		// not writable, and then there are no locks.
-		since := denied.add(time.Now())
-		if since == 0 {
+		if denied.add(time.Now()) == 0 {
 			f, err := os.CreateTemp(dir, "probe-")
 			if err != nil {
 				return none, false
@@ -56,7 +55,7 @@ func tryLock(path string, denied *refusal) (unlock func(), busy bool) {
 			_ = f.Close()
 			_ = os.Remove(f.Name())
 		}
-		return none, since < time.Second
+		return none, true
 	}
 	return none, false
 }

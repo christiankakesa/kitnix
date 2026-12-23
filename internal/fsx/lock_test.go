@@ -61,6 +61,64 @@ func TestRefusal(t *testing.T) {
 	}
 }
 
+// What Lock does when the system refuses locks, as Windows can.
+func TestLockRefused(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	for _, p := range []string{a, b} {
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() { try = tryLock }()
+	none := func() {}
+
+	// Always: both files are soon taken for files without locks.
+	try = func(_ string, denied *refusal) (func(), bool) {
+		denied.add(time.Now())
+		return none, true
+	}
+	start := time.Now()
+	if _, err := Lock(context.Background(), a, b); err != nil {
+		t.Errorf("always refused: after %s: %v", time.Since(start), err)
+	}
+
+	// b is refused for a moment; another kx holds a for over a second; b is
+	// refused for a moment again. Both must be locked in the end.
+	var released time.Time
+	again := 0
+	locked := map[string]bool{}
+	try = func(path string, denied *refusal) (func(), bool) {
+		switch {
+		case filepath.Base(path) == "a" && !released.IsZero() && time.Since(released) < 1200*time.Millisecond:
+			*denied = refusal{}
+			return none, true
+		case filepath.Base(path) == "b" && again < 3:
+			if !released.IsZero() && time.Since(released) >= 1200*time.Millisecond {
+				again++
+			}
+			denied.add(time.Now())
+			return none, true
+		}
+		*denied = refusal{}
+		locked[filepath.Base(path)] = true
+		return func() {
+			delete(locked, filepath.Base(path))
+			if released.IsZero() {
+				released = time.Now()
+			}
+		}, false
+	}
+	unlock, err := Lock(context.Background(), a, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !locked["a"] || !locked["b"] {
+		t.Errorf("it went on with only these locked: %v", locked)
+	}
+	unlock()
+}
+
 // The holder replaces the file, as an edit does: whoever waited must see it.
 func TestLockFollowsRename(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "n")
