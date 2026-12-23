@@ -37,7 +37,8 @@ type Page struct {
 	PerLine bool
 	Header  int
 	// Items names the array in Data holding one element per item. When the
-	// JSON byte cap shortens it, the page ends at the last element kept.
+	// JSON byte cap shortens it, the page ends at the last element kept. A
+	// dot goes one level down: "results.lines".
 	Items string
 }
 
@@ -175,11 +176,17 @@ func renderJSON(in *Input, r *Result) string {
 
 // itemsKept returns the length of the array key in the (bounded) data.
 func itemsKept(data any, key string) (int, bool) {
-	m, ok := data.(map[string]any)
-	if key == "" || !ok {
+	if key == "" {
 		return 0, false
 	}
-	l, ok := m[key].([]any)
+	for _, k := range strings.Split(key, ".") {
+		m, ok := data.(map[string]any)
+		if !ok {
+			return 0, false
+		}
+		data = m[k]
+	}
+	l, ok := data.([]any)
 	return len(l), ok
 }
 
