@@ -6,6 +6,7 @@
 package edit
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -285,13 +286,13 @@ func createReport(in *core.Input, name, text string, dry bool) *core.Result {
 	return res
 }
 
-func run(_ context.Context, in *core.Input) (*core.Result, error) {
+func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	raw, err := rawEdits(in)
 	if err != nil {
 		return nil, err
 	}
 	if isPatch(raw) {
-		return runPatch(in, raw)
+		return runPatch(ctx, in, raw)
 	}
 	if len(in.Args) == 0 {
 		return nil, core.UsageErr("kx edit FILE --old TEXT --new TEXT; see kx help edit", "missing argument <file>")
@@ -305,6 +306,11 @@ func run(_ context.Context, in *core.Input) (*core.Result, error) {
 	}
 	name := in.Arg(0)
 	p := in.Path(name)
+	unlock, err := lock(ctx, in, name)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	data, err := os.ReadFile(p)
 	if err != nil {
 		e := core.PathErr(name, err)
@@ -322,11 +328,44 @@ func run(_ context.Context, in *core.Input) (*core.Result, error) {
 	}
 	changed := out != string(data)
 	if changed && !in.Bool("dry-run") {
+		if now, err := os.ReadFile(p); err != nil {
+			return nil, core.PathErr(name, err)
+		} else if !bytes.Equal(now, data) {
+			return nil, changedMeanwhile(name, "the edit")
+		}
 		if err := fsx.WriteFileAtomic(p, []byte(out), 0o644); err != nil {
 			return nil, core.PathErr(name, err)
 		}
 	}
 	return report(in, name, out, changes, changed), nil
+}
+
+// lock keeps other kx calls away from the files, from before they are read
+// until the new content is in place. Without it, parallel edits of one file
+// would each write the text they read plus their own change, and the last one
+// would undo the others.
+func lock(ctx context.Context, in *core.Input, names ...string) (func(), error) {
+	if in.Bool("dry-run") {
+		return func() {}, nil
+	}
+	paths := make([]string, len(names))
+	for i, n := range names {
+		paths[i] = in.Path(n)
+	}
+	unlock, err := fsx.Lock(ctx, paths...)
+	var pe *fs.PathError
+	switch {
+	case err == nil:
+		return unlock, nil
+	case errors.As(err, &pe):
+		return nil, core.Errf(core.ExitTimeout, "send the edit again", "%s: %v; nothing was written", filepath.ToSlash(pe.Path), pe.Err)
+	}
+	return nil, core.Errf(core.ExitTimeout, "", "edit interrupted: %v; nothing was written", err)
+}
+
+// changedMeanwhile is for changes by programs that do not know kx's locks.
+func changedMeanwhile(name, again string) error {
+	return core.Errf(core.ExitPrecondition, "read it again, then send "+again+" again", "%s was changed by another program meanwhile", name)
 }
 
 func report(in *core.Input, name, out string, changes []Change, changed bool) *core.Result {

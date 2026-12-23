@@ -4,6 +4,7 @@ package edit
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -30,7 +31,7 @@ type target struct {
 
 func (t *target) changed() bool { return t.create || t.after != string(t.before) }
 
-func runPatch(in *core.Input, raw string) (*core.Result, error) {
+func runPatch(ctx context.Context, in *core.Input, raw string) (*core.Result, error) {
 	for _, f := range []string{"old", "new", "old-file", "new-file", "all", "create"} {
 		if in.IsSet(f) {
 			return nil, core.UsageErr("write it in the text: @@@ old, @@@ old all, @@@ new or @@@ create", "--%s and @@@ text cannot be combined", f)
@@ -40,6 +41,17 @@ func runPatch(in *core.Input, raw string) (*core.Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	var names []string
+	for _, s := range sections {
+		if !s.create {
+			names = append(names, s.path)
+		}
+	}
+	unlock, err := lock(ctx, in, names...)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	targets, err := check(in, sections)
 	if err != nil {
 		return nil, err
@@ -223,7 +235,7 @@ func commit(targets []*target) error {
 			return undo(t.name, err)
 		}
 		if !bytes.Equal(now, t.before) {
-			return undo(t.name, core.Errf(core.ExitPrecondition, "read it again, then send all the edits again", "%s was changed by another program meanwhile", t.name))
+			return undo(t.name, changedMeanwhile(t.name, "all the edits"))
 		}
 	}
 	for _, t := range targets {
