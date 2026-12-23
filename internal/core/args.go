@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -116,6 +117,9 @@ func ParseParams(cmd *Command, params map[string]any) (*Input, error) {
 			return nil, UsageErr(helpHint(cmd), "unknown parameter %q", k)
 		}
 		v := params[k]
+		if v == nil {
+			continue // null: not given
+		}
 		if f.Kind == Strings && !f.Verbatim {
 			v = textList(v)
 		}
@@ -392,8 +396,10 @@ func (in *Input) Invocation(overrides map[string]string) string {
 		return in.Cmd.Name + " " + strings.TrimSuffix(b.String(), "\n")
 	}
 	parts := []string{"kx", in.Cmd.Name}
+	// Arguments that look like flags go last, after "--".
+	last := in.Cmd.Raw || slices.ContainsFunc(in.Args, func(a string) bool { return len(a) > 1 && a[0] == '-' && !isNumber(a) })
 	for _, a := range in.Args {
-		if in.Cmd.Raw {
+		if last {
 			break
 		}
 		parts = append(parts, Quote(a))
@@ -422,7 +428,7 @@ func (in *Input) Invocation(overrides map[string]string) string {
 			parts = append(parts, "--"+f.k, Quote(s))
 		}
 	}
-	if in.Cmd.Raw && len(in.Args) > 0 {
+	if last && len(in.Args) > 0 {
 		parts = append(parts, "--")
 		for _, a := range in.Args {
 			parts = append(parts, Quote(a))

@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -64,12 +65,12 @@ func ParseRange(s string) (Range, error) {
 	r := Range{Start: 1}
 	var err error
 	if a != "" {
-		if r.Start, err = strconv.Atoi(a); err != nil || r.Start <= 0 {
+		if r.Start, err = core.ParseInt(a); err != nil || r.Start <= 0 {
 			return bad()
 		}
 	}
 	if count, ok := strings.CutPrefix(b, "+"); ok && a != "" {
-		n, err := strconv.Atoi(count)
+		n, err := core.ParseInt(count)
 		if err != nil || n <= 0 {
 			return bad()
 		}
@@ -77,7 +78,7 @@ func ParseRange(s string) (Range, error) {
 		return r, nil
 	}
 	if b != "" {
-		if r.End, err = strconv.Atoi(b); err != nil || r.End <= 0 {
+		if r.End, err = core.ParseInt(b); err != nil || r.End <= 0 {
 			return bad()
 		}
 		if r.End < r.Start {
@@ -248,6 +249,7 @@ func single(in *core.Input, rng Range) (*core.Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	fit(in, f)
 	res := &core.Result{Data: f, Lines: block(f)}
 	if f.Total == 0 {
 		return res, nil
@@ -263,9 +265,43 @@ func single(in *core.Input, rng Range) (*core.Result, error) {
 	}
 	if rng.Last == 0 && f.End < want {
 		res.Page = &core.Page{Unit: "lines", Start: f.Start - 1, End: f.End, Total: want,
-			Next: map[string]string{"lines": fmt.Sprintf("%d:%d", f.End+1, min(f.End+in.Limit, want)), "offset": "", "section": ""}}
+			Next: map[string]string{"lines": after(f, rng), "offset": "", "section": ""}}
 	}
 	return res, nil
+}
+
+// after is the --lines value for what follows f in the range asked for.
+func after(f *File, rng Range) string {
+	if rng.End > 0 && rng.End < f.Total {
+		return fmt.Sprintf("%d:%d", f.End+1, rng.End)
+	}
+	return fmt.Sprintf("%d:", f.End+1)
+}
+
+// fit drops the last lines of f that are over the size of one output, so that
+// f says which lines are shown. The first one always stays.
+func fit(in *core.Input, f *File) {
+	size, most := 2*len(f.Path)+1000, core.MaxBytes // for the header and the next: line
+	if in.JSON {
+		most = core.MaxJSONBytes
+		if in.Mode == core.ModeScript {
+			return // a script gets it all
+		}
+	}
+	for i, l := range f.Lines {
+		l = core.ClipLine(l, in.Int("width"))
+		if in.JSON {
+			b, _ := json.Marshal(l)
+			size += len(b) + 1 // json.Marshal escapes more than kx does, never less
+		} else {
+			size += len(l) + 1 + len(strconv.Itoa(f.Start+i)) + 1
+		}
+		if size > most && i > 0 {
+			f.Lines = f.Lines[:i]
+			f.End = f.Start + i - 1
+			return
+		}
+	}
 }
 
 func block(f *File) []string {
@@ -287,8 +323,23 @@ func multi(in *core.Input, rng Range) (*core.Result, error) {
 	}
 	res := &core.Result{}
 	var files []*File
+	var more []string
 	var failed []string
-	for _, name := range in.Args {
+	used := 0
+	for i, name := range in.Args {
+		if used >= in.Limit && !in.IsSet("limit") {
+			rest := in.Args[i:]
+			more = rest
+			next := "kx read"
+			for _, r := range rest {
+				next += " " + core.Quote(r)
+			}
+			if len(next) > core.MaxLineRunes {
+				next = "kx read with the files from " + core.Quote(name) + " on"
+			}
+			res.Footer = append(res.Footer, fmt.Sprintf("… %d more files not shown. next: %s", len(rest), next))
+			break
+		}
 		f, err := Read(in.Path(name), name, rng, per)
 		if err != nil {
 			e := core.AsError(err)
@@ -301,17 +352,22 @@ func multi(in *core.Input, rng Range) (*core.Result, error) {
 		}
 		f.Path = name
 		files = append(files, f)
+		used += len(f.Lines)
 		res.Lines = append(res.Lines, block(f)...)
 		last := f.Total
 		if rng.End > 0 {
 			last = min(rng.End, f.Total)
 		}
 		if rng.Last == 0 && f.Total > 0 && f.End < last {
-			res.Lines = append(res.Lines, fmt.Sprintf("… %d more lines. next: kx read %s --lines %d:%d",
-				last-f.End, core.Quote(name), f.End+1, min(f.End+in.Limit, last)))
+			res.Lines = append(res.Lines, fmt.Sprintf("… %d more lines. next: kx read %s --lines %s",
+				last-f.End, core.Quote(name), after(f, rng)))
 		}
 	}
-	res.Data = map[string]any{"files": files, "failed": failed}
+	data := map[string]any{"files": files, "failed": failed}
+	if more != nil {
+		data["not_shown"] = more
+	}
+	res.Data = data
 	if len(files) == 0 {
 		return nil, core.Errf(res.Exit, "check the paths; kx tree shows what exists", "%s", strings.Join(res.Lines, "; "))
 	}

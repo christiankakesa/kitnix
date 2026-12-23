@@ -265,7 +265,7 @@ func TestCallsAndErrors(t *testing.T) {
 		return res
 	}
 	r := call("read", map[string]any{"file": []any{"big.txt"}, "limit": 2})
-	if !strings.Contains(text(r), `next: read {"file":["big.txt"],"limit":2,"lines":"3:4"}`) {
+	if !strings.Contains(text(r), `next: read {"file":["big.txt"],"limit":2,"lines":"3:"}`) {
 		t.Errorf("next hint should use MCP syntax:\n%s", text(r))
 	}
 	r = call("search", map[string]any{"pattern": "zzzz"})

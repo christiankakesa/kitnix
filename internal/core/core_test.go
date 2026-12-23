@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -282,5 +284,72 @@ func TestClipLineSlack(t *testing.T) {
 		if got := core.ClipLine(s, 300) != s; got != cut {
 			t.Errorf("%d characters at width 300: cut %v, want %v", n, got, cut)
 		}
+	}
+}
+
+// Numbers out of reach mean "all": adding to them must not overflow.
+func TestHugeNumbers(t *testing.T) {
+	const huge = "9223372036854775807"
+	for _, s := range []string{huge, "99999999999999999999999999"} {
+		in, err := core.ParseArgs(testCmd(), []string{"A", "--limit", s, "--offset", "3"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if start, end := in.Window(10); start != 3 || end != 10 {
+			t.Errorf("--limit %s: window %d-%d, want 3-10", s, start, end)
+		}
+	}
+}
+
+// null is how some MCP clients send an optional parameter that is not set.
+func TestParamsNull(t *testing.T) {
+	in, err := core.ParseParams(testCmd(), map[string]any{"a": "A", "limit": nil})
+	if err != nil || in.IsSet("limit") {
+		t.Errorf("limit set: %v, error %v", err == nil && in.IsSet("limit"), err)
+	}
+	if _, err := core.ParseParams(testCmd(), map[string]any{"a": "A", "limmit": nil}); err == nil {
+		t.Error("an unknown parameter is accepted if it is null")
+	}
+}
+
+// The size limit of --json holds for any shape, and the keys of the payload
+// itself stay.
+func TestJSONBoundedShapes(t *testing.T) {
+	in, _ := core.ParseArgs(testCmd(), []string{"A", "--json"})
+	keys, small, nested := map[string]any{}, []any{}, map[string]any{}
+	for i := range 5000 {
+		k := strconv.Itoa(i)
+		keys[k] = strings.Repeat("v", 50)
+		small = append(small, []any{k, k, k, k})
+		nested[k] = map[string]any{"list": []any{1, 2, 3}, "name": strings.Repeat("n", 50)}
+	}
+	for name, v := range map[string]any{"object": keys, "arrays in an array": small, "objects in an object": nested,
+		"in a list": []any{keys, nested}} {
+		out := core.Render(in, &core.Result{Data: map[string]any{"v": v, "z": "last"}})
+		if len(out) > core.MaxJSONBytes+1024 || !strings.Contains(out, "output cut at 64 KiB") || !strings.Contains(out, `"z":"last"`) {
+			t.Errorf("%s: %d bytes, ends %s", name, len(out), out[max(0, len(out)-200):])
+		}
+		if len(out) < 4096 {
+			t.Errorf("%s: only %d bytes are left", name, len(out))
+		}
+	}
+}
+
+// Infinity and NaN, which YAML has and JSON has not, become what jq prints.
+func TestJSONNumbers(t *testing.T) {
+	in, _ := core.ParseArgs(testCmd(), []string{"A", "--json"})
+	out := core.Render(in, &core.Result{Data: map[string]any{"v": []any{math.Inf(1), math.Inf(-1), math.NaN(), 1.5}}})
+	if want := `"v":[1.7976931348623157e+308,-1.7976931348623157e+308,null,1.5]`; !strings.Contains(out, want) {
+		t.Errorf("%s", out)
+	}
+}
+
+// One line longer than an output is shown in part, not left out.
+func TestRenderHugeLine(t *testing.T) {
+	in, _ := core.ParseArgs(testCmd(), []string{"A"})
+	line := strings.Repeat("é", 40000)
+	out := core.Render(in, &core.Result{Lines: []string{"head", line}, Width: 50000})
+	if len(out) > core.MaxBytes+200 || len(out) < core.MaxBytes-200 || !strings.HasPrefix(out, "head\néé") || !strings.Contains(out, "…(+") {
+		t.Errorf("%d bytes: %.40q … %q", len(out), out, out[len(out)-60:])
 	}
 }
