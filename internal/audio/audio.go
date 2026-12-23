@@ -52,6 +52,11 @@ func Command() *core.Command {
 
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	action, paths := in.Arg(0), in.Args[1:]
+	if d := in.Duration("timeout"); d > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, d)
+		defer cancel()
+	}
 	switch action {
 	case "info":
 		return info(ctx, in, paths)
@@ -61,11 +66,6 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	}
 	if len(paths) != 1 {
 		return nil, core.UsageErr("one file per call: kx audio "+action+" <file>", "%s takes one input, got %d", action, len(paths))
-	}
-	if d := in.Duration("timeout"); d > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, d)
-		defer cancel()
 	}
 	src := paths[0]
 	s, err := Open(ctx, in.Path(src), src)
@@ -176,6 +176,9 @@ func info(ctx context.Context, in *core.Input, paths []string) (*core.Result, er
 			line += " (via ffmpeg)"
 		}
 		res.Lines = append(res.Lines, line)
+		if s.Damage != "" {
+			res.Notes = append(res.Notes, "note: "+p+": "+s.Damage)
+		}
 		items = append(items, map[string]any{"path": p, "format": s.Format, "codec": s.Codec, "sample_rate": s.Rate,
 			"channels": s.Channels, "duration_s": s.Seconds(), "duration_approx": s.Approx, "bytes": s.Bytes, "decoder": s.Decoder})
 		_ = s.Close()
