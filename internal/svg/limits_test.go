@@ -54,12 +54,13 @@ func TestLimits(t *testing.T) {
 		{"curves", "", `<path d="M0 0q9e9 0 1 1` + rep("t1 1 2 2", 100000) + `"/>`, errLimit},
 		{"text on one long path", "", `<path id="p" fill="none" d="M0 0` + rep("h1v1", 25000) + `"/><text>` + rep(`<textPath href="#p">a</textPath>`, 20000) + `</text>`, nil},
 		{"text on curves", "", `<defs>` + curves.String() + `</defs><text>` + onCurves.String() + `</text>`, errLimit},
+		{"text of many points", "", `<text>` + rep("@", 900000) + `</text>`, errLimit},
 		{"clip to huge text", "", `<clipPath id="c"><text font-size="1e9">` + rep("8", 200000) + `</text></clipPath><rect width="9" height="9" clip-path="url(#c)"/>`, errLimit},
 		{"huge size", `width="1e300" height="1"`, ``, errLimit},
 		{"size over 64 bits", `width="4294967296" height="4294967296"`, ``, errLimit},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if raceSlowdown > 1 && c.name == "filter results" {
+			if raceSlowdown > 1 && (c.name == "filter results" || c.name == "text of many points") {
 				t.Skip("needs 1 GB, and several times that with the race detector")
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

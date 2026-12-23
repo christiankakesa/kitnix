@@ -701,7 +701,7 @@ type vertex struct {
 }
 
 func (r *renderer) drawMarkers(p *path, st *style, ctm matrix) {
-	var vs []vertex
+	vs := make([]vertex, 0, len(p.ops))
 	var cur, start point
 	startIdx := -1
 	i := 0
@@ -1007,7 +1007,7 @@ func (r *renderer) clipFactor(ref string, n *node, st *style, ctm matrix, depth 
 				if g.hidden {
 					continue
 				}
-				r.tick()
+				r.checkDeadline()
 				for _, poly := range fillPolys(g.fc.glyph(g.gi).p, cm.mul(g.matrix()), r.checkDeadline) {
 					if points += len(poly); points > maxPoints {
 						panic(tooManyPoints())
@@ -1134,6 +1134,9 @@ func (r *renderer) drawText(tl *textLayout, ctm matrix, op float64) {
 				}
 				r.tick()
 				p.appendPath(g.fc.glyph(g.gi).p.transform(g.matrix()))
+				if len(p.ops) > maxPoints { // each gives a point or more
+					panic(tooManyPoints())
+				}
 			}
 			if !p.empty() {
 				if gs.strokeFirst {
