@@ -60,6 +60,8 @@ func init() {
 	// Scripts must not start or signal processes: kx.Do("run", …) is the way.
 	delete(symbols.Symbols["os/os"], "StartProcess")
 	delete(symbols.Symbols["os/os"], "FindProcess")
+	delete(symbols.Symbols["os/os"], "Process") // os.Process{Pid: n} needs no FindProcess
+	delete(symbols.Symbols["os/os"], "ProcAttr")
 	// yaegi reports some internal failures with log.Panic, which would print a
 	// stray timestamped line on stderr; the panic itself is still reported.
 	log.SetOutput(io.Discard)
