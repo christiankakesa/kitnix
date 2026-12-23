@@ -154,13 +154,13 @@ func TestRefused(t *testing.T) {
 }
 
 func TestParseSize(t *testing.T) {
-	for in, want := range map[string]int64{"512": 512, "1KB": 1024, "1.5k": 1536, "10MB": 10 << 20, "2 GB": 2 << 30, "7b": 7} {
+	for in, want := range map[string]int64{"512": 512, "1KB": 1024, "1.5k": 1536, "10MB": 10 << 20, "2 GB": 2 << 30, "7b": 7, "9999999999GB": 1 << 50, "0.1": 1} {
 		got, err := httpget.ParseSize(in)
 		if err != nil || got != want {
 			t.Errorf("ParseSize(%q) = %d, %v; want %d", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{"", "x", "-1", "0"} {
+	for _, bad := range []string{"", "x", "-1", "0", "nan", "inf", "-inf", "infGB"} {
 		if _, err := httpget.ParseSize(bad); err == nil {
 			t.Errorf("ParseSize(%q) accepted", bad)
 		}
@@ -235,5 +235,13 @@ func TestDefaultMethod(t *testing.T) {
 	}
 	if got := strings.Join(in.Args, " "); got != "get "+u {
 		t.Errorf("MCP arguments = %q", got)
+	}
+}
+
+func TestHostHeader(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "host "+r.Host) }))
+	defer srv.Close()
+	if o := testutil.Exec(t, app.Registry(), t.TempDir(), "http", srv.URL, "-H", "host: app.test"); !strings.Contains(o.Stdout, "host app.test") {
+		t.Errorf("%s%s", o.Stdout, o.Stderr)
 	}
 }

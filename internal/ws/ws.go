@@ -13,8 +13,6 @@ import (
 	"fmt"
 	"io"
 	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -612,11 +610,7 @@ func shortenJSON(in *core.Input, data map[string]any) bool {
 }
 
 func saveLog(lines []string) (string, error) {
-	dir := filepath.Join(os.TempDir(), "kx-runs")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	f, err := os.CreateTemp(dir, "ws-"+time.Now().Format("20060102-150405")+"-*.log")
+	f, err := fsx.TempLog("ws-" + time.Now().Format("20060102-150405") + "-*.log")
 	if err != nil {
 		return "", err
 	}
