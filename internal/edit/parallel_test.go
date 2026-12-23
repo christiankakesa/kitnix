@@ -29,12 +29,16 @@ func TestMain(m *testing.M) {
 // Edits of the same files at the same time all end up in them: agents send
 // parallel calls, to one server or as separate commands.
 func TestParallelEdits(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	inProcess := func(dir string, args []string) (int, string) {
 		o := core.Exec(context.Background(), app.Registry(), args, core.Env{Dir: dir})
 		return o.Code, o.Stdout + o.Stderr
 	}
 	ownProcess := func(dir string, args []string) (int, string) {
-		cmd := exec.Command(os.Args[0], args...)
+		cmd := exec.Command(self, args...)
 		cmd.Dir, cmd.Env = dir, append(os.Environ(), "KX_TEST_EDIT=1")
 		out, err := cmd.CombinedOutput()
 		if cmd.ProcessState == nil {
