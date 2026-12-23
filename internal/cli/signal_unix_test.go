@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -17,11 +19,16 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/cli"
+	"github.com/christiankakesa/kitnix/internal/script"
 )
 
 // The test binary is its own kx.
 func TestMain(m *testing.M) {
+	if script.Child(app.Registry()) {
+		return
+	}
 	if os.Getenv("KX_TEST_MAIN") != "" {
+		script.Isolate()
 		os.Exit(cli.Main(app.Registry(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	os.Exit(m.Run())
@@ -185,5 +192,58 @@ func TestSignalWhileWriting(t *testing.T) {
 	_ = cmd.Wait()
 	if s := cmd.ProcessState.String(); s != "signal: terminated" {
 		t.Errorf("kx ended with %s", s)
+	}
+}
+
+// A script that does not react at all is killed before the MCP server ends.
+func TestServerEndKillsFrozenScript(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	cmd := exec.Command(exe, "mcp")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "KX_TEST_MAIN=1")
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(context.Background(), &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		// The parent of the shell is the process of the script.
+		_, _ = cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "eval", Arguments: map[string]any{
+			"code": `kx.Do("run", "--shell", "--", "echo $PPID > pid.new && mv pid.new pid && kill -STOP $PPID")`, "timeout": "60s"}})
+	}()
+	pid := 0
+	for end := time.Now().Add(20 * time.Second); pid == 0; time.Sleep(20 * time.Millisecond) {
+		if b, err := os.ReadFile(filepath.Join(dir, "pid")); err == nil {
+			if pid, err = strconv.Atoi(strings.TrimSpace(string(b))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if time.Now().After(end) {
+			t.Fatal("the script does not run")
+		}
+	}
+	if pid == cmd.Process.Pid || pid <= 1 {
+		t.Fatalf("process %d is not that of the script", pid)
+	}
+	time.Sleep(200 * time.Millisecond) // until it is frozen
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the server does not end")
+	}
+	for end := time.Now().Add(2 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatal("the process of the script is still there")
+		}
 	}
 }

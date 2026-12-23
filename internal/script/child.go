@@ -36,9 +36,17 @@ const (
 	childEnv    = "KX_EVAL_CHILD"
 	replyMark   = "\nkx-eval-reply "
 	childStack  = 256 << 20 // bytes; the default of 1 GB takes seconds to fill
-	childGrace  = 3 * time.Second
 	maxChildErr = 64 << 20
 	maxValue    = 4 << 20
+)
+
+// How long what was cancelled has to end. Each wait is longer than the one
+// inside it, or what is inside is left behind: a program that kx runs has 2
+// seconds (the WaitDelay in video and audio), then come these two, then a call
+// to the MCP server (callGrace) and kx itself (grace in cli).
+const (
+	callsGrace = 2200 * time.Millisecond // the kx.Do calls of a script
+	childGrace = 2400 * time.Millisecond // the process of the script
 )
 
 type request struct {
@@ -97,7 +105,7 @@ func Child(reg *core.Registry) bool {
 	// A script that timed out can leave a kx.Do("run", …) behind. It stops its
 	// program now, which nobody would do after this process.
 	cancel()
-	for end := time.Now().Add(childGrace / 2); calls.Load() > 0 && time.Now().Before(end); {
+	for end := time.Now().Add(callsGrace); calls.Load() > 0 && time.Now().Before(end); {
 		time.Sleep(time.Millisecond)
 	}
 	b, err := json.Marshal(rep)

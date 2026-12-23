@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -79,5 +80,59 @@ func TestStopsWhatItRuns(t *testing.T) {
 		if after, err := os.ReadFile(mark); err != nil || string(after) != string(before) {
 			t.Errorf("%s: it still runs (%v)", name, err)
 		}
+	}
+}
+
+// A tool that is slow to go leaves no temporary file: the script's process
+// waits until kx has cleaned up.
+func TestStoppedConversionLeavesNothing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh scripts as ffmpeg and ffprobe")
+	}
+	script.SetIsolated(true)
+	defer script.SetIsolated(false)
+	tools, dir := t.TempDir(), t.TempDir()
+	for name, sh := range map[string]string{
+		// A wrapper: when it is killed, its own child lives on and holds the pipes.
+		"ffmpeg": "#!/bin/sh\ncase \"$*\" in *-encoders*) echo ' A..... libmp3lame  MP3 '; exit;; esac\n" +
+			"for out; do :; done\necho begun > \"$out\"\nsleep 6 &\nwait\n",
+		"ffprobe": "#!/bin/sh\necho '{\"streams\":[{\"codec_type\":\"audio\",\"codec_name\":\"aac\",\"sample_rate\":\"8000\",\"channels\":1}],\"format\":{\"format_name\":\"mov\",\"duration\":\"60\"}}'\n",
+	} {
+		if err := os.WriteFile(filepath.Join(tools, name), []byte(sh), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("KX_FFMPEG", filepath.Join(tools, "ffmpeg"))
+	t.Setenv("KX_FFPROBE", filepath.Join(tools, "ffprobe"))
+	if err := os.WriteFile(filepath.Join(dir, "in.m4a"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	temps := func() []string {
+		m, err := filepath.Glob(filepath.Join(dir, ".kx-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan core.Outcome, 1)
+	go func() {
+		ended <- core.Exec(ctx, app.Registry(), []string{"eval", "-t", "60s", `kx.Do("video", "convert", "in.m4a", "-o", "out.mp3")`}, core.Env{Dir: dir})
+	}()
+	for end := time.Now().Add(20 * time.Second); len(temps()) == 0; time.Sleep(20 * time.Millisecond) {
+		select {
+		case o := <-ended:
+			t.Fatalf("it ended early, exit %d: %s%s", o.Code, o.Stdout, o.Stderr)
+		default:
+		}
+		if time.Now().After(end) {
+			t.Fatal("the conversion does not start")
+		}
+	}
+	cancel()
+	<-ended
+	if left := temps(); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
 	}
 }
