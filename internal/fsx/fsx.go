@@ -117,7 +117,7 @@ func ContentType(data []byte) string {
 
 // ReadHead reads up to n bytes from the start of a file.
 func ReadHead(path string, n int) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := Open(path)
 	if err != nil {
 		return nil, err
 	}

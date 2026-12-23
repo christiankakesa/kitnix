@@ -26,6 +26,7 @@ import (
 	"github.com/traefik/yaegi/interp"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/fsx"
 	"github.com/christiankakesa/kitnix/internal/script/symbols"
 )
 
@@ -80,7 +81,7 @@ func source(in *core.Input) (string, error) {
 	case file != "" && code != "":
 		return "", core.UsageErr("pass the code or --file, not both", "both code and --file given")
 	case file != "":
-		b, err := os.ReadFile(in.Path(file))
+		b, err := fsx.ReadFile(in.Path(file), 4<<20)
 		if err != nil {
 			return "", core.PathErr(file, err)
 		}

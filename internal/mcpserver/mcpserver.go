@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // CoreTools are the tools an agent uses all the time. `--tools core` serves
@@ -37,6 +38,7 @@ func Command(reg *core.Registry) *core.Command {
 			if err != nil {
 				return nil, err
 			}
+			fsx.NoPipes.Store(true)
 			if err := ServerWith(reg, set, in.Limit).Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
 				return nil, core.Errf(core.ExitInternal, "check that the client speaks MCP over stdio", "mcp server stopped: %v", err)
 			}

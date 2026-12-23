@@ -123,7 +123,7 @@ func Extract(osPath, display string) (*File, error) {
 		return nil, core.Errf(core.ExitLimit, "kx search is better suited to very large files",
 			"%s is %s; kx symbols reads files up to %s", display, fsx.HumanSize(st.Size()), fsx.HumanSize(MaxFileSize))
 	}
-	src, err := os.ReadFile(osPath)
+	src, err := fsx.ReadFile(osPath, MaxFileSize)
 	if err != nil {
 		return nil, core.PathErr(display, err)
 	}
