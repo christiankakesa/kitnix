@@ -196,3 +196,57 @@ func TestCreateConcurrent(t *testing.T) {
 		t.Errorf("%d calls made the file, want 1", ok)
 	}
 }
+
+// A wrong or missing key must not be read as an empty text: that deletes code.
+func TestEditsKeys(t *testing.T) {
+	reg, dir := app.Registry(), t.TempDir()
+	p := filepath.Join(dir, "f.txt")
+	const text = "one\nkeep me\n"
+	for _, c := range []struct {
+		name, edits string
+		code        int
+		want        string // in the output, or the new content for exit 0
+	}{
+		{"both keys", `[{"old":"keep me","new":"better"}]`, core.ExitOK, "one\nbetter\n"},
+		{"empty new deletes", `[{"old":"keep me\n","new":""}]`, core.ExitOK, "one\n"},
+		{"all", `[{"old":"e","new":"E","all":true}]`, core.ExitOK, "onE\nkEEp mE\n"},
+		{"wrapped", `{"edits":[{"old":"one","new":"1"}]}`, core.ExitOK, "1\nkeep me\n"},
+		{"other tool's names", `[{"old_string":"keep me","new_string":"better"}]`, core.ExitUsage, "unknown key"},
+		{"wrong key for new", `[{"old":"keep me","new_string":"better"}]`, core.ExitUsage, `"new_string"`},
+		{"no new", `[{"old":"keep me"}]`, core.ExitUsage, `no "new"`},
+		{"no old", `[{"new":"x"}]`, core.ExitUsage, `no "old"`},
+		{"null new", `[{"old":"keep me","new":null}]`, core.ExitUsage, `no "new"`},
+		{"second edit", `[{"old":"one","new":"1"},{"old":"keep me","neww":"x"}]`, core.ExitUsage, "edit 2"},
+		{"wrapped wrong key", `{"edits":[{"old":"keep me","text":"x"}]}`, core.ExitUsage, `"text"`},
+		{"wrong wrapper", `{"changes":[{"old":"keep me","new":"x"}]}`, core.ExitUsage, `"changes"`},
+		{"one object", `{"old":"keep me","new":"x"}`, core.ExitUsage, "JSON array"},
+		{"text after", `[{"old":"keep me","new":"x"}] tail`, core.ExitUsage, "bad edits JSON"},
+		{"wrong type", `[{"old":"keep me","new":3}]`, core.ExitUsage, "bad edits JSON"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			o := testutil.Exec(t, reg, dir, "edit", "f.txt", "--edits", c.edits)
+			if o.Code != c.code {
+				t.Errorf("exit %d, want %d:\n%s%s", o.Code, c.code, o.Stdout, o.Stderr)
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.code == core.ExitOK {
+				if string(b) != c.want {
+					t.Errorf("content %q, want %q", b, c.want)
+				}
+				return
+			}
+			if string(b) != text {
+				t.Errorf("a refused call wrote %q", b)
+			}
+			if !strings.Contains(o.Stderr, c.want) {
+				t.Errorf("the error does not say %s:\n%s", c.want, o.Stderr)
+			}
+		})
+	}
+}
