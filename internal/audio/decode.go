@@ -23,6 +23,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/fsx"
 	"github.com/christiankakesa/kitnix/internal/video"
 )
 
@@ -78,7 +79,7 @@ func (s *Source) Seconds() float64 {
 
 // Open opens an audio file. display names it in messages.
 func Open(ctx context.Context, path, display string) (src *Source, err error) {
-	f, err := os.Open(path)
+	f, err := fsx.Open(path)
 	if err != nil {
 		return nil, core.PathErr(display, err)
 	}
@@ -208,6 +209,12 @@ func openFLAC(f *os.File) (*Source, error) {
 }
 
 func openVorbis(f *os.File) (*Source, error) {
+	if err := checkVorbis(bufio.NewReaderSize(f, 64<<10)); err != nil {
+		return nil, err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
 	frames, _, err := oggvorbis.GetLength(f)
 	if err != nil {
 		frames = -1
