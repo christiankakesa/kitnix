@@ -43,14 +43,21 @@ func Parse(r io.Reader, base string) []Pattern {
 	return out
 }
 
+// maxFile is how much of an ignore file is read.
+const maxFile = 16 << 20
+
 // ParseFile reads one ignore file. A missing file yields no patterns.
 func ParseFile(file, base string) []Pattern {
+	// A named pipe would wait for a writer, and a device may never end.
+	if st, err := os.Stat(file); err != nil || !st.Mode().IsRegular() {
+		return nil
+	}
 	f, err := os.Open(file)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
-	return Parse(f, base)
+	return Parse(io.LimitReader(f, maxFile), base)
 }
 
 func parseLine(line, base string) (Pattern, bool) {

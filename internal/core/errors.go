@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+
+	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // Error is the only error type commands should return to the user. It carries
@@ -37,6 +39,7 @@ func UsageErr(next, format string, args ...any) *Error {
 // PathErr turns an I/O error on path into a user-facing Error with the right code.
 func PathErr(path string, err error) *Error {
 	var pe *fs.PathError
+	var size *fsx.SizeError
 	osPath := ""
 	if errors.As(err, &pe) {
 		err, osPath = pe.Err, pe.Path
@@ -55,6 +58,11 @@ func PathErr(path string, err error) *Error {
 	case errors.Is(err, fs.ErrPermission):
 		return &Error{Code: ExitNotFound, Msg: path + ": permission denied",
 			Next: "check file permissions", Err: err}
+	case errors.Is(err, fsx.ErrSpecial):
+		return &Error{Code: ExitPrecondition, Msg: path + " is " + err.Error(),
+			Next: "copy what it gives to a file first", Err: err}
+	case errors.As(err, &size):
+		return &Error{Code: ExitLimit, Msg: path + " is " + err.Error(), Err: err}
 	default:
 		return &Error{Code: ExitNotFound, Msg: path + ": " + err.Error(), Err: err}
 	}

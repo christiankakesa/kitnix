@@ -261,7 +261,7 @@ const (
 	scanOK scanStatus = iota
 	scanBinary
 	scanLarge
-	scanNothing // no file: a link to a directory or to nothing
+	scanNothing // no file: a link to a directory or to nothing, a device
 	scanError   // see scanResult.err
 )
 
@@ -280,10 +280,14 @@ func scanFile(j job, o Options, pre *regexp.Regexp) scanResult {
 		return scanResult{status: scanError, err: err}
 	case st.IsDir():
 		return scanResult{status: scanNothing}
-	case st.Size() > MaxFileSize:
+	case !j.named && fsx.IsSpecial(st):
+		return scanResult{status: scanNothing}
+	}
+	data, err := fsx.ReadFile(j.osPath, MaxFileSize)
+	var size *fsx.SizeError
+	if errors.As(err, &size) {
 		return scanResult{status: scanLarge}
 	}
-	data, err := os.ReadFile(j.osPath)
 	if err != nil {
 		return scanResult{status: scanError, err: err}
 	}

@@ -135,7 +135,7 @@ func renderOne(ctx context.Context, in *core.Input, src, dst string, opt Options
 	if fi.Size() > maxInput {
 		return nil, nil, core.Errf(core.ExitLimit, "", "%s: %s is over the %s input limit", src, fsx.HumanSize(fi.Size()), fsx.HumanSize(maxInput))
 	}
-	data, err := os.ReadFile(in.Path(src))
+	data, err := fsx.ReadFile(in.Path(src), maxInput)
 	if err != nil {
 		return nil, nil, core.PathErr(src, err)
 	}
