@@ -34,7 +34,7 @@ const (
 	maxNesting   = 4000
 	maxChars     = maxOps        // characters in one <text>
 	maxDashes    = 2_000_000     // in one shape
-	maxPoints    = 20_000_000    // in the outline of one stroke
+	maxPoints    = 20_000_000    // in the lines of one shape, or of all paths with text on them
 	tolerance    = 0.1           // flattening error, device pixels
 	filterBudget = 1_000_000_000 // bytes for the results a filter keeps
 	maxImageDim  = 1 << 14       // embedded raster images
@@ -72,6 +72,7 @@ type renderer struct {
 	canvas    image.Rectangle
 	rb        *rasterBuf // scratch for rasterize; masks are used at once
 	tiles     *tileCache // pattern tiles, shared by nested renderers
+	textPaths *textPaths // the same for paths with text on them
 	patDepth  int        // patterns being drawn inside patterns
 }
 
@@ -165,7 +166,7 @@ func Render(ctx context.Context, data []byte, opt Options) (img *image.RGBA, rep
 	rep.Width, rep.Height = w, h
 	r := &renderer{ctx: ctx, doc: doc, w: w, h: h, notes: map[string]int{}, active: map[*node]bool{}, boxing: map[*node]bool{},
 		styles: map[*node]*style{}, canvas: image.Rect(0, 0, w, h), rb: &rasterBuf{},
-		tiles: &tileCache{m: map[tileKey]*layer{}}}
+		tiles: &tileCache{m: map[tileKey]*layer{}}, textPaths: &textPaths{m: map[*node]*alongPath{}}}
 	r.rb.check = r.checkDeadline
 	r.maxLayers = max(2, min(64, layerBudget/(w*h*16)))
 	r.target = newLayer(w, h)
@@ -622,8 +623,8 @@ func (r *renderer) paintSource(p paint, st *style, ctm matrix, box func() bbox, 
 }
 
 // fillPolys flattens a path to device polygons.
-func fillPolys(p *path, ctm matrix) [][]point {
-	lines := p.transform(ctm).flatten(tolerance)
+func fillPolys(p *path, ctm matrix, check func()) [][]point {
+	lines := p.transform(ctm).flatten(tolerance, check)
 	out := make([][]point, 0, len(lines))
 	for _, l := range lines {
 		out = append(out, l.pts)
@@ -636,7 +637,7 @@ func (r *renderer) fillPath(p *path, st *style, ctm matrix, op float64, box func
 	if src == nil {
 		return
 	}
-	r.target.fill(r.raster(fillPolys(p, ctm), st.fillRule), src)
+	r.target.fill(r.raster(fillPolys(p, ctm, r.checkDeadline), st.fillRule), src)
 }
 
 func (r *renderer) strokePath(p *path, st *style, ctm matrix, op float64, box func() bbox) {
@@ -652,14 +653,14 @@ func (r *renderer) strokePath(p *path, st *style, ctm matrix, op float64, box fu
 	var polys [][]point
 	if st.nonScaling {
 		o.tol = tolerance
-		polys = strokePolys(p.transform(ctm).flatten(tolerance), o)
+		polys = strokePolys(p.transform(ctm).flatten(tolerance, r.checkDeadline), o)
 	} else {
 		s := ctm.maxScale()
 		if s <= 0 {
 			return
 		}
 		o.tol = tolerance / s
-		polys = strokePolys(p.flatten(o.tol), o)
+		polys = strokePolys(p.flatten(o.tol, r.checkDeadline), o)
 		for _, poly := range polys {
 			for i, q := range poly {
 				poly[i] = ctm.apply(q)
@@ -997,15 +998,22 @@ func (r *renderer) clipFactor(ref string, n *node, st *style, ctm matrix, depth 
 		switch target.name {
 		case "path", "rect", "circle", "ellipse", "line", "polyline", "polygon":
 			if p := r.shapePath(target, cs); p != nil {
-				polys = fillPolys(p, cm)
+				polys = fillPolys(p, cm, r.checkDeadline)
 			}
 		case "text":
 			tl := r.layoutText(target, cs)
+			points := 0
 			for _, g := range tl.glyphs {
 				if g.hidden {
 					continue
 				}
-				polys = append(polys, fillPolys(g.fc.glyph(g.gi).p, cm.mul(g.matrix()))...)
+				r.tick()
+				for _, poly := range fillPolys(g.fc.glyph(g.gi).p, cm.mul(g.matrix()), r.checkDeadline) {
+					if points += len(poly); points > maxPoints {
+						panic(tooManyPoints())
+					}
+					polys = append(polys, poly)
+				}
 			}
 		}
 		mk := r.raster(polys, cs.clipRule)
@@ -1150,7 +1158,7 @@ func (r *renderer) drawText(tl *textLayout, ctm matrix, op float64) {
 		p.lineTo(point{d.r.x, d.r.y + d.r.h})
 		p.closePath()
 		if src := r.paintSource(d.st.fill, d.st, ctm, box, d.st.fillOpacity*op); src != nil {
-			r.target.fill(r.raster(fillPolys(p, ctm), ruleNonZero), src)
+			r.target.fill(r.raster(fillPolys(p, ctm, r.checkDeadline), ruleNonZero), src)
 		}
 	}
 }

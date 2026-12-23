@@ -195,7 +195,7 @@ func TestRasterArea(t *testing.T) {
 	p.moveTo(point{80, 50})
 	p.arcTo(point{80, 50}, 30, 30, 0, false, true, point{20, 50})
 	p.arcTo(point{20, 50}, 30, 30, 0, false, true, point{80, 50})
-	if got, want := coverage(rasterize(fillPolys(p, identity), ruleNonZero, clip)), math.Pi*900; math.Abs(got-want)/want > 0.005 { // chords lie inside the curve
+	if got, want := coverage(rasterize(fillPolys(p, identity, nil), ruleNonZero, clip)), math.Pi*900; math.Abs(got-want)/want > 0.005 { // chords lie inside the curve
 		t.Errorf("circle area %.1f, want %.1f", got, want)
 	}
 	// Even-odd: a square with a square hole, both wound the same way.

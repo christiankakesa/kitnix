@@ -48,7 +48,7 @@ func strokePolys(lines []polyline, o strokeOpts) [][]point {
 		}
 		out = append(out, p)
 		if points += len(p); points > maxPoints {
-			panic(&limitErr{fmt.Sprintf("the outline of one stroke needs more than %d points", maxPoints)})
+			panic(tooManyPoints())
 		}
 		if o.check != nil && len(out)&4095 == 0 {
 			o.check()
