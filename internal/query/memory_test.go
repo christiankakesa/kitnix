@@ -23,3 +23,12 @@ func TestMemoryLimit(t *testing.T) {
 		t.Errorf("%+v, error %v", out, err)
 	}
 }
+
+func TestMemorySetting(t *testing.T) {
+	for v, good := range map[string]bool{"8": true, "8GB": true, "0.5": true, "": true, "lots": false, "0": false, "NaN": false} {
+		t.Setenv("KX_MAX_MEMORY", v)
+		if _, err := Run(context.Background(), []any{nil}, Options{Query: "1"}); (err == nil) != good {
+			t.Errorf("KX_MAX_MEMORY=%q: error %v", v, err)
+		}
+	}
+}

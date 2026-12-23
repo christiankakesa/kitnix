@@ -71,6 +71,8 @@ func TestNotes(t *testing.T) {
 		`<g mask="url(o.svg#c)"><rect width="9" height="9"/></g>`:                            "external reference",
 		`<linearGradient id="l" href="o.svg#g"/><rect fill="url(#l)" width="9" height="9"/>`: "external reference",
 		`<g style="filter:blur(2px)"><rect width="9" height="9"/></g>`:                       "CSS filter function",
+		`<g style="filter:initial;mask:border-box"><rect width="9" height="9"/></g>`:         "",
+		`<use href="o.svg#a"/>`:                                                              "external reference",
 		`<rect fill="url(#gone)" width="9" height="9"/>`:                                     "",
 		`<style>@import url(a.css);</style>`:                                                 "external stylesheet",
 		`<style>/* @import url(a.css); */</style>`:                                           "",

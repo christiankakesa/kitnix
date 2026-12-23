@@ -305,7 +305,7 @@ func inheritProp(s, p *style, k string) {
 }
 
 func noneToEmpty(v string) string {
-	if v == "none" {
+	if v == "none" || v == "initial" || v == "unset" {
 		return ""
 	}
 	return v
