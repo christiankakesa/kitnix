@@ -67,6 +67,10 @@ type Change struct {
 	NewLines int   `json:"new_lines"` // lines spanned by the new text
 }
 
+// errManyMatches is the cause when the text is there more than once: the file
+// is surely the one meant.
+var errManyMatches = errors.New("not unique")
+
 // allCRLF reports whether every line of s ends as on Windows.
 func allCRLF(s string) bool {
 	n := strings.Count(s, "\n")
@@ -101,9 +105,11 @@ func Apply(path, content string, edits []Edit) (string, []Change, error) {
 		}
 		if n > 1 && !e.All {
 			lines := occurrenceLines(content, old, 10)
-			return "", nil, core.Errf(core.ExitPrecondition,
+			e := core.Errf(core.ExitPrecondition,
 				fmt.Sprintf("add surrounding lines to --old so it is unique, or pass --all to replace all %d", n),
 				"%s--old found %d times in %s (%s)", prefix, n, path, fmtLines(lines, n))
+			e.Err = errManyMatches
+			return "", nil, e
 		}
 		ch := Change{Count: n, OldLines: strings.Count(old, "\n") + 1, NewLines: strings.Count(nw, "\n") + 1}
 		if nw == "" {
@@ -275,7 +281,7 @@ func create(in *core.Input) (*core.Result, error) {
 			return nil, core.PathErr(name, err)
 		}
 	}
-	return withFolder(in, createReport(in, name, text, dry), name), nil
+	return createReport(in, name, text, dry), nil
 }
 
 func createReport(in *core.Input, name, text string, dry bool) *core.Result {
@@ -303,6 +309,52 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	res, err := change(ctx, in, raw)
+	where := folder(in, raw)
+	if err != nil {
+		e := core.AsError(err)
+		if where == "" || e.Code != core.ExitNotFound && e.Code != core.ExitPrecondition || errors.Is(err, errManyMatches) {
+			return nil, err
+		}
+		named := *e
+		first, rest, more := strings.Cut(e.Msg, "\n")
+		if named.Msg = first + " (" + where + ")"; more {
+			named.Msg += "\n" + rest
+		}
+		return nil, &named
+	}
+	if where != "" {
+		res.Notes = append(res.Notes, where)
+	}
+	return res, nil
+}
+
+// folder names the folder that relative names start from; "" if there is none.
+// An MCP server can run in another checkout of the project than the agent
+// works in, where the same names are other files, or none.
+func folder(in *core.Input, raw string) string {
+	names := in.Args
+	if isPatch(raw) {
+		sections, err := parsePatch(raw, in.Arg(0))
+		if err != nil {
+			return ""
+		}
+		names = nil
+		for _, s := range sections {
+			names = append(names, s.path)
+		}
+	}
+	if !slices.ContainsFunc(names, func(n string) bool { return !filepath.IsAbs(n) }) {
+		return ""
+	}
+	dir, err := filepath.Abs(in.Path("."))
+	if err != nil {
+		return ""
+	}
+	return "in " + filepath.ToSlash(dir)
+}
+
+func change(ctx context.Context, in *core.Input, raw string) (*core.Result, error) {
 	if isPatch(raw) {
 		return runPatch(ctx, in, raw)
 	}
@@ -351,25 +403,13 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		}
 		res := report(in, name, out, changes, changed)
 		res.Notes = notes
-		return withFolder(in, res, name), nil
+		return res, nil
 	}
 	res := report(in, name, out, changes, changed)
 	if changed {
 		res.Notes = fileNotes(name, p)
 	}
-	return withFolder(in, res, name), nil
-}
-
-// withFolder adds the folder that relative names start from. An MCP server can
-// run in another checkout of the project than the agent works in, where the
-// same names are other files.
-func withFolder(in *core.Input, res *core.Result, names ...string) *core.Result {
-	if slices.ContainsFunc(names, func(n string) bool { return !filepath.IsAbs(n) }) {
-		if dir, err := filepath.Abs(in.Path(".")); err == nil {
-			res.Notes = append(res.Notes, "in "+filepath.ToSlash(dir))
-		}
-	}
-	return res
+	return res, nil
 }
 
 // fileNotes says what is special about a file before it is replaced.

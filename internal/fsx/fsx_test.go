@@ -39,7 +39,7 @@ func TestMissingFoldersAreMade(t *testing.T) {
 			if err := os.WriteFile(tmp, []byte("x"), 0o644); err != nil {
 				return err
 			}
-			return finish()
+			return finish(true)
 		},
 	}
 	for name, f := range write {
@@ -59,6 +59,24 @@ func TestMissingFoldersAreMade(t *testing.T) {
 				t.Errorf("the file in the way is now %q, %v", got, err)
 			}
 		})
+	}
+}
+
+// What was made for an output that fails goes again, and nothing else.
+func TestDiscardedOutputLeavesNothing(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "there"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, finish, err := Output(filepath.Join(dir, "there", "a", "b", "f.mp4"), 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := finish(false); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(filepath.Join(dir, "there")); err != nil || len(left) != 0 {
+		t.Errorf("left %v, %v", left, err)
 	}
 }
 

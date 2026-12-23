@@ -1,6 +1,6 @@
 $ kx edit util/strings.go --edits '[{"old":"Reverse reverses","new":"Reverse flips"},{"old":"not there","new":"x"}]'
 [stderr]
-error: edit 2 of 2: --old not found in util/strings.go
+error: edit 2 of 2: --old not found in util/strings.go (in $SAMPLE)
 next: kx search -F 'not there' util/strings.go to locate it, or kx read util/strings.go
 [exit 4]
 [util/strings.go after]

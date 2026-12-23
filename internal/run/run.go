@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -143,11 +144,18 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 	logPath := o.Save
 	var logFile *os.File
 	made := true // by this run: removed if the program does not start
+	var folders []string
 	if logPath == "" {
 		logFile, err = fsx.TempLog("run-" + time.Now().Format("20060102-150405") + "-*.log")
 	} else {
 		_, statErr := os.Lstat(logPath)
 		made = errors.Is(statErr, fs.ErrNotExist)
+		if folders, err = fsx.MakeFolders(filepath.Dir(logPath)); err != nil {
+			pr.Close()
+			pw.Close()
+			fsx.RemoveFolders(folders)
+			return nil, core.PathErr(logPath, err)
+		}
 		logFile, err = os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE, 0o666)
 	}
 	if err != nil {
@@ -164,6 +172,7 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 		logFile.Close()
 		if made {
 			os.Remove(logPath)
+			fsx.RemoveFolders(folders)
 		}
 		return nil, core.Errf(core.ExitNotFound, "check the program path and permissions", "cannot start %s: %v", name, err)
 	}

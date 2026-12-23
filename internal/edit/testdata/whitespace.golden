@@ -2,7 +2,7 @@ $ kx edit main.go --old 'func shout(s string) string {
     return strings.ToUpper(s)
 }' --new x
 [stderr]
-error: --old not found in main.go; L18 matches except for whitespace (indentation, tabs or line endings)
+error: --old not found in main.go; L18 matches except for whitespace (indentation, tabs or line endings) (in $SAMPLE)
 next: kx read main.go --lines 16:22 and copy the text exactly
 [exit 4]
 [main.go after]

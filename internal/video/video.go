@@ -267,11 +267,10 @@ func transcode(ctx context.Context, in *core.Input, action, src string) (*core.R
 	start := time.Now()
 	_, err = runTool(ctx, ffmpeg, in.Duration("timeout"), args...)
 	if err != nil {
-		_ = os.Remove(tmp)
+		_ = finish(false)
 		return nil, err
 	}
-	if err := finish(); err != nil {
-		_ = os.Remove(tmp)
+	if err := finish(true); err != nil {
 		return nil, core.PathErr(out, err)
 	}
 	took := time.Since(start)
