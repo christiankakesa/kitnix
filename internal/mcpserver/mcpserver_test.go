@@ -5,6 +5,7 @@ package mcpserver_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -493,37 +495,58 @@ func TestLenientListsAndLimit(t *testing.T) {
 }
 
 // Calls run side by side, each with its own answer, and a call that the client
-// gives up ends what it runs without harm to the others.
+// gives up ends the program that it runs, without harm to the others.
 func TestConcurrentCallsAndCancel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script")
+	}
 	dir := testutil.Sample(t)
 	t.Chdir(dir)
 	cs := connect(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	size := func() int64 {
+		st, err := os.Stat("alive")
+		if err != nil {
+			return 0
+		}
+		return st.Size()
+	}
 	stopped := make(chan error, 1)
-	start := time.Now()
 	go func() {
-		_, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "json", Arguments: map[string]any{"file": "-", "query": "last(repeat(1))", "timeout": "20s"}})
+		_, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "run", Arguments: map[string]any{
+			"cmd": []any{"while true; do echo x >> alive; sleep 0.05; done"}, "shell": true, "timeout": "60s"}})
 		stopped <- err
 	}()
+	for end := time.Now().Add(20 * time.Second); size() == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the program does not run")
+		}
+	}
 	var wg sync.WaitGroup
 	for i := 1; i <= 40; i++ {
 		wg.Go(func() {
-			line := fmt.Sprintf("%d:%d", i, i)
-			r, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "read", Arguments: map[string]any{"file": []any{"big.txt"}, "lines": line}})
+			r, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "read", Arguments: map[string]any{
+				"file": []any{"big.txt"}, "lines": fmt.Sprintf("%d:%d", i, i)}})
 			if err != nil || r.IsError || !strings.Contains(text(r), fmt.Sprintf("%d\t", i)) {
-				t.Errorf("lines %s: %v", line, err)
+				t.Errorf("line %d: %v", i, err)
 			}
 		})
 	}
 	wg.Wait()
 	cancel()
-	select {
-	case err := <-stopped:
-		if err == nil {
-			t.Log("the endless query ended by itself")
+	if err := <-stopped; !errors.Is(err, context.Canceled) {
+		t.Errorf("error %v", err)
+	}
+	// The server hears of it a moment later.
+	for end := time.Now().Add(20 * time.Second); ; {
+		before := size()
+		time.Sleep(300 * time.Millisecond)
+		if size() == before {
+			break
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatalf("not cancelled after %s", time.Since(start))
+		if time.Now().After(end) {
+			t.Fatal("the program still runs")
+		}
 	}
 }
