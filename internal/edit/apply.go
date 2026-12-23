@@ -57,7 +57,9 @@ func runPatch(ctx context.Context, in *core.Input, raw string) (*core.Result, er
 	if err != nil {
 		return nil, err
 	}
+	names = nil
 	for _, t := range targets {
+		names = append(names, t.name)
 		if t.changed() && !t.create {
 			t.notes = fileNotes(t.name, t.path)
 		}
@@ -68,7 +70,7 @@ func runPatch(ctx context.Context, in *core.Input, raw string) (*core.Result, er
 			return nil, err
 		}
 	}
-	return patchReport(in, targets, dry), nil
+	return withFolder(in, patchReport(in, targets, dry), names...), nil
 }
 
 // check applies the whole patch in memory. Its error names every part that

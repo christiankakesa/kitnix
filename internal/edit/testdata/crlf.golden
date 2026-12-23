@@ -2,6 +2,7 @@ $ kx edit crlf.txt --old 'first
 second line' --new '1st
 2nd line'
 ok crlf.txt: 1 replacement at L1 (2 lines -> 2 lines)
+in $SAMPLE
 [exit 0]
 [crlf.txt after]
 1st

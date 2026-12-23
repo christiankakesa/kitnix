@@ -14,6 +14,7 @@ ok docs/new/note.md: new file, 3 lines
 1	# Note
 2	
 3	$HOME stays as it is.
+in $SAMPLE
 [exit 0]
 [main.go after]
 package main

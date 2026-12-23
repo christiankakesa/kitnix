@@ -1,5 +1,5 @@
 $ kx edit main.go --old 'shout(g' --new 'yell(g' --json
-{"ok":true,"data":{"changed":true,"edits":[{"count":1,"lines":[25],"new_lines":1,"old_lines":1}],"path":"main.go","written":true}}
+{"ok":true,"data":{"changed":true,"edits":[{"count":1,"lines":[25],"new_lines":1,"old_lines":1}],"path":"main.go","written":true},"notes":["in $SAMPLE"]}
 [exit 0]
 [main.go after]
 package main

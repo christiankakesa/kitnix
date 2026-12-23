@@ -1,5 +1,6 @@
 $ kx edit main.go --old fmt.Println --new println --all
 ok main.go: 2 replacements at L24, L25
+in $SAMPLE
 [exit 0]
 [main.go after]
 package main

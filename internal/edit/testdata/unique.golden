@@ -1,5 +1,6 @@
 $ kx edit main.go --old 'Name: "kx"' --new 'Name: "agent"'
 ok main.go: 1 replacement at L23
+in $SAMPLE
 [exit 0]
 [main.go after]
 package main

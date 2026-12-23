@@ -11,6 +11,7 @@ ok main.go: 1 replacement at L18 (3 lines -> 4 lines)
 20		return strings.ToUpper(s)
 21	}
 22	
+in $SAMPLE
 [exit 0]
 [main.go after]
 package main

@@ -102,6 +102,10 @@ processes, so none is lost (some network shares have no locks). Changes by other
 programs are not covered by this: if one happens while kx edits, kx stops
 (exit 4) and writes nothing.
 
+For relative paths the output ends with the folder they start from, such as
+`in /home/me/project`. Over MCP that is where the server runs, which can be
+another checkout than the one you work in: then pass absolute paths.
+
 `--dry-run` checks without writing, and `--show` prints the changed lines. Files
 with Windows line endings keep them, even when the text you pass has none.
 
