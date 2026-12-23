@@ -184,8 +184,8 @@ func webpChunks(data []byte) webpInfo {
 			if len(body) >= 10 {
 				w.alpha = body[0]&0x10 != 0
 				w.animated = body[0]&0x02 != 0
-				w.width = 1 + int(body[4]) | int(body[5])<<8 | int(body[6])<<16
-				w.height = 1 + int(body[7]) | int(body[8])<<8 | int(body[9])<<16
+				w.width = 1 + (int(body[4]) | int(body[5])<<8 | int(body[6])<<16)
+				w.height = 1 + (int(body[7]) | int(body[8])<<8 | int(body[9])<<16)
 			}
 		case "ALPH":
 			w.alpha = true
