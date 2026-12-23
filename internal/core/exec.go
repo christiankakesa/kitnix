@@ -69,18 +69,28 @@ func RunInput(ctx context.Context, in *Input, env Env) Outcome {
 }
 
 func safeRun(ctx context.Context, in *Input) (res *Result, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = &Error{Code: ExitInternal, Msg: fmt.Sprintf("kx %s crashed: %v", in.Cmd.Name, r),
-				Next: "this is a kx bug; please report it with the command line",
-				Err:  fmt.Errorf("%v\n%s", r, debug.Stack())}
-		}
-	}()
-	res, err = in.Cmd.Run(ctx, in)
+	if crash := Guard("kx "+in.Cmd.Name, func() { res, err = in.Cmd.Run(ctx, in) }); crash != nil {
+		return nil, crash
+	}
 	if err == nil && res == nil {
 		res = &Result{}
 	}
 	return res, err
+}
+
+// Guard runs f and turns a panic into the error of a crashed command. RunInput
+// does this for the command itself; a goroutine that a command starts needs its
+// own Guard, or a panic in it ends the whole process.
+func Guard(what string, f func()) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = &Error{Code: ExitInternal, Msg: fmt.Sprintf("%s crashed: %v", what, r),
+				Next: "this is a kx bug; please report it with the command line",
+				Err:  fmt.Errorf("%v\n%s", r, debug.Stack())}
+		}
+	}()
+	f()
+	return nil
 }
 
 func errOutcome(jsonOut bool, err error) Outcome {

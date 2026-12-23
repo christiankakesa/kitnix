@@ -116,7 +116,7 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 		if root != "" {
 			shown = it.short
 		}
-		data, err := os.ReadFile(it.osPath)
+		data, err := fsx.ReadFile(it.osPath, maxInput)
 		if err == nil {
 			var inf *Info
 			if inf, err = Probe(data, it.display); err == nil {
@@ -132,7 +132,12 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 				return nil, core.Errf(core.ExitPrecondition, next, "%s: %v", it.display, err)
 			}
 		} else {
-			err = errors.New(core.AsError(core.PathErr(it.display, err)).Msg)
+			e := core.PathErr(it.display, err)
+			if len(items) == 1 {
+				return nil, e
+			}
+			// The line starts with the path already.
+			err = errors.New(strings.TrimLeft(strings.TrimPrefix(e.Msg, it.display), ": "))
 		}
 		entries = append(entries, map[string]string{"path": it.display, "error": err.Error()})
 		res.Lines = append(res.Lines, shown+": "+err.Error())
@@ -190,7 +195,7 @@ func transform(ctx context.Context, in *core.Input, action, src string) (*core.R
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(in.Path(src))
+	data, err := fsx.ReadFile(in.Path(src), maxInput)
 	if err != nil {
 		return nil, core.PathErr(src, err)
 	}
@@ -355,11 +360,12 @@ func targetSize(in *core.Input, w, h int) (int, int, error) {
 			nw, nh = fw*bh/fh, bh
 		}
 	}
-	iw, ih := max(1, int(math.Round(nw))), max(1, int(math.Round(nh)))
-	if int64(iw)*int64(ih) > MaxPixels {
-		return 0, 0, core.Errf(core.ExitLimit, "", "output %dx%d is over 100 megapixels", iw, ih)
+	// Compared as floats: a large --width does not fit an int once multiplied.
+	nw, nh = math.Max(1, math.Round(nw)), math.Max(1, math.Round(nh))
+	if nw*nh > MaxPixels {
+		return 0, 0, core.Errf(core.ExitLimit, "", "output %.0fx%.0f is over 100 megapixels", nw, nh)
 	}
-	return iw, ih, nil
+	return int(nw), int(nh), nil
 }
 
 func parseRect(s string, w, h int) (image.Rectangle, error) {

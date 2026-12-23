@@ -130,7 +130,7 @@ func FuzzProbe(f *testing.F) {
 			return
 		}
 		if p, err := load(data, inf); err == nil {
-			_ = p.first()
+			_, _ = p.first()
 		}
 	})
 }
