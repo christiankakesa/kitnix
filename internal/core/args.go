@@ -345,6 +345,18 @@ func editDistance(a, b string) int {
 	return prev[len(b)]
 }
 
+// InvocationFor is Invocation with other values for the first argument, which
+// takes several.
+func (in *Input) InvocationFor(args []string, overrides map[string]string) string {
+	other := *in
+	other.Args, other.named = args, maps.Clone(in.named)
+	if other.named == nil {
+		other.named = map[string]any{}
+	}
+	other.named[in.Cmd.Args[0].Name] = args
+	return other.Invocation(overrides)
+}
+
 // Invocation renders how to call this command again with some flags changed,
 // in the syntax of the current mode. It is used for "next:" hints.
 // A value of "" in overrides removes that flag.

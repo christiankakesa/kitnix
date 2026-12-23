@@ -353,3 +353,45 @@ func TestRenderHugeLine(t *testing.T) {
 		t.Errorf("%d bytes: %.40q … %q", len(out), out, out[len(out)-60:])
 	}
 }
+
+// The cap holds for any shape of data, and what is cut is said.
+func TestJSONAlwaysBounded(t *testing.T) {
+	var tree func(depth int) any
+	tree = func(depth int) any {
+		if depth == 0 {
+			return "leaf"
+		}
+		m := map[string]any{}
+		for i := range 16 {
+			m[fmt.Sprint("key", i)] = tree(depth - 1)
+		}
+		return m
+	}
+	in, err := core.ParseArgs(testCmd(), []string{"A", "--json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]any{
+		"small objects, deep": tree(4),
+		"a long key":          map[string]any{strings.Repeat("k", 200_000): 1},
+		"a long key inside":   []any{map[string]any{"a": map[string]any{strings.Repeat("\x01", 200_000): 1}}},
+	} {
+		out := core.Render(in, &core.Result{Data: data, Notes: []string{"note: kept"}})
+		if len(out) > core.MaxJSONBytes+1024 || !strings.Contains(out, "output cut at 64 KiB") || !strings.Contains(out, "note: kept") || !json.Valid([]byte(out)) {
+			t.Errorf("%s: %d bytes, end: %q", name, len(out), out[max(0, len(out)-200):])
+		}
+	}
+}
+
+func TestCancelledIsNoBug(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	c := testCmd()
+	c.Run = func(ctx context.Context, _ *core.Input) (*core.Result, error) {
+		cancel()
+		return nil, fmt.Errorf("encoding: %w", ctx.Err())
+	}
+	o := core.Exec(ctx, core.NewRegistry(c), []string{"t", "A"}, core.Env{})
+	if o.Code != core.ExitFailed || strings.Contains(o.Stderr, "bug") || !strings.Contains(o.Stderr, "stopped") {
+		t.Errorf("%d %q", o.Code, o.Stderr)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 
@@ -326,28 +327,40 @@ func multi(in *core.Input, rng Range) (*core.Result, error) {
 	var more []string
 	var failed []string
 	used := 0
+	failure := func(name string, err error) {
+		e := core.PathErr(name, err)
+		var ke *core.Error
+		if errors.As(err, &ke) {
+			e = ke
+		}
+		res.Lines = append(res.Lines, "error: "+e.Msg)
+		failed = append(failed, name)
+		if res.Exit == 0 {
+			res.Exit = e.Code
+		}
+	}
 	for i, name := range in.Args {
 		if used >= in.Limit && !in.IsSet("limit") {
-			rest := in.Args[i:]
-			more = rest
-			next := "kx read"
-			for _, r := range rest {
-				next += " " + core.Quote(r)
+			for _, r := range in.Args[i:] {
+				if _, err := os.Stat(in.Path(r)); err != nil {
+					failure(r, err)
+				} else {
+					more = append(more, r)
+				}
 			}
+			if len(more) == 0 {
+				break
+			}
+			next := in.InvocationFor(more, nil)
 			if len(next) > core.MaxLineRunes {
-				next = "kx read with the files from " + core.Quote(name) + " on"
+				next = "kx read with the files from " + core.Quote(more[0]) + " on"
 			}
-			res.Footer = append(res.Footer, fmt.Sprintf("… %d more files not shown. next: %s", len(rest), next))
+			res.Footer = append(res.Footer, fmt.Sprintf("… %d more files not shown. next: %s", len(more), next))
 			break
 		}
 		f, err := Read(in.Path(name), name, rng, per)
 		if err != nil {
-			e := core.AsError(err)
-			res.Lines = append(res.Lines, "error: "+e.Msg)
-			failed = append(failed, name)
-			if res.Exit == 0 {
-				res.Exit = e.Code
-			}
+			failure(name, err)
 			continue
 		}
 		f.Path = name
@@ -359,8 +372,8 @@ func multi(in *core.Input, rng Range) (*core.Result, error) {
 			last = min(rng.End, f.Total)
 		}
 		if rng.Last == 0 && f.Total > 0 && f.End < last {
-			res.Lines = append(res.Lines, fmt.Sprintf("… %d more lines. next: kx read %s --lines %s",
-				last-f.End, core.Quote(name), after(f, rng)))
+			res.Lines = append(res.Lines, fmt.Sprintf("… %d more lines. next: %s",
+				last-f.End, in.InvocationFor([]string{name}, map[string]string{"lines": after(f, rng)})))
 		}
 	}
 	data := map[string]any{"files": files, "failed": failed}

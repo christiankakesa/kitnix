@@ -97,6 +97,9 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if s.Note != "" {
 		res.Footer = append(res.Footer, "note: "+s.Note)
 	}
+	if s.Damage != "" {
+		res.Notes = append(res.Notes, "note: "+s.Damage)
+	}
 	return res, nil
 }
 
@@ -163,6 +166,11 @@ func info(ctx context.Context, in *core.Input, paths []string) (*core.Result, er
 			items = append(items, map[string]string{"path": p, "error": err.Error()})
 			continue
 		}
+		if m, err := measure(ctx, s, in.Path(p), p); err == nil {
+			s = m
+		} else if ctx.Err() != nil {
+			return nil, runErr(in, p, err)
+		} // else about right, as the file says
 		line := describe(s, p)
 		if s.Decoder == "ffmpeg" {
 			line += " (via ffmpeg)"
