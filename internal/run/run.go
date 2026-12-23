@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -71,6 +72,11 @@ type Outcome struct {
 	Tail     []string      `json:"tail"`
 	Omitted  int           `json:"omitted"`
 	Log      string        `json:"log,omitempty"` // full output file, when kept
+	// LogError says why Log does not hold the full output.
+	LogError string `json:"log_error,omitempty"`
+	// Background: something the program started still ran when it ended, and
+	// held the output open; what it prints later is not captured.
+	Background bool `json:"background,omitempty"`
 
 	cut     cutLines
 	wslBash bool // the program was the bash.exe that starts WSL
@@ -122,7 +128,11 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = o.Dir
 	setProcessGroup(cmd)
-	cmd.Cancel = func() error { return killTree(cmd) }
+	killed := false // written before Wait returns
+	cmd.Cancel = func() error {
+		killed = true
+		return killTree(cmd)
+	}
 
 	pr, pw, err := os.Pipe()
 	if err != nil {
@@ -132,12 +142,15 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 
 	logPath := o.Save
 	var logFile *os.File
+	made := true // by this run: removed if the program does not start
 	if logPath == "" {
 		dir := filepath.Join(os.TempDir(), "kx-runs")
 		_ = os.MkdirAll(dir, 0o700)
 		logFile, err = os.CreateTemp(dir, "run-"+time.Now().Format("20060102-150405")+"-*.log")
 	} else {
-		logFile, err = os.Create(logPath)
+		_, statErr := os.Lstat(logPath)
+		made = errors.Is(statErr, fs.ErrNotExist)
+		logFile, err = os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE, 0o644)
 	}
 	if err != nil {
 		pr.Close()
@@ -151,10 +164,16 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 		pr.Close()
 		pw.Close()
 		logFile.Close()
-		os.Remove(logPath)
+		if made {
+			os.Remove(logPath)
+		}
 		return nil, core.Errf(core.ExitNotFound, "check the program path and permissions", "cannot start %s: %v", name, err)
 	}
 	pw.Close() // the child holds its own copy
+	var logErr error
+	if st, err := logFile.Stat(); err == nil && st.Mode().IsRegular() {
+		logErr = logFile.Truncate(0) // now that the program runs, its output replaces an older one
+	}
 
 	col := &collector{head: o.Head, tail: o.Tail, log: bufio.NewWriter(logFile)}
 	done := make(chan struct{})
@@ -163,18 +182,21 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 		close(done)
 	}()
 	waitErr := cmd.Wait()
+	took := time.Since(start)
+	background := false
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		// A grandchild still holds the pipe open; stop reading.
+		background = true
 		pr.Close()
 		<-done
 	}
 	pr.Close()
-	col.log.Flush()
-	logFile.Close()
+	// The writer keeps its first error, so Flush also reports earlier ones.
+	logErr = errors.Join(logErr, col.log.Flush(), logFile.Close())
 
-	out := &Outcome{Duration: time.Since(start), Lines: col.n, Head: nonNil(col.headLines), Tail: nonNil(col.tailLines())}
+	out := &Outcome{Duration: took, Background: background, Lines: col.n, Head: nonNil(col.headLines), Tail: nonNil(col.tailLines())}
 	out.wslBash = runtime.GOOS == "windows" && isWSLBash(found)
 	out.Millis = out.Duration.Milliseconds()
 	out.Omitted = out.Lines - len(out.Head) - len(out.Tail)
@@ -184,10 +206,15 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 	}
 	if out.Omitted > 0 || out.cut.n > 0 || o.Save != "" {
 		out.Log = logPath
+		if logErr != nil {
+			out.LogError = core.AsError(core.PathErr(logPath, logErr)).Msg
+		}
 	} else {
 		os.Remove(logPath)
 	}
-	out.TimedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
+	// The deadline can pass after the program ended, while the output was
+	// awaited: only a program that was killed timed out.
+	out.TimedOut = killed && waitErr != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)
 	var exitErr *exec.ExitError
 	switch {
 	case waitErr == nil:
@@ -421,20 +448,35 @@ func show(in *core.Input, o Options, okCode func(int) bool, out *Outcome) *core.
 	res.Lines = append(res.Lines, out.Head...)
 	if out.Omitted > 0 {
 		from := len(out.Head) + 1
-		res.Lines = append(res.Lines, fmt.Sprintf("… %d lines omitted. next: kx read %s --lines %d:%d",
-			out.Omitted, core.Quote(out.Log), from, from+min(out.Omitted, in.Limit)-1))
+		line := fmt.Sprintf("… %d lines omitted", out.Omitted)
+		if out.LogError == "" {
+			line += fmt.Sprintf(". next: kx read %s --lines %d:%d", core.Quote(out.Log), from, from+min(out.Omitted, in.Limit)-1)
+		}
+		res.Lines = append(res.Lines, line)
 	}
 	res.Lines = append(res.Lines, out.Tail...)
-	if o.Save != "" && out.Omitted == 0 {
-		res.Footer = []string{"full output: " + out.Log}
+	switch {
+	case out.LogError != "":
+		res.Footer = append(res.Footer, "warning: the saved output is incomplete: "+out.LogError)
+		if o.Save != "" && res.Exit == core.ExitOK {
+			res.Exit = core.ExitFailed // --save was asked for and did not work
+		}
+	case o.Save != "" && out.Omitted == 0:
+		res.Footer = append(res.Footer, "full output: "+out.Log)
+	}
+	if out.Background {
+		res.Footer = append(res.Footer, "note: something it started is still running; its later output is not captured")
 	}
 	if c := out.cut; c.n > 0 {
 		lines := "1 line"
 		if c.n > 1 {
 			lines = strconv.Itoa(c.n) + " lines"
 		}
-		res.Footer = append(res.Footer, fmt.Sprintf("%s cut at %d characters. next: kx read %s --lines %d:%d --width %d",
-			lines, o.Width, core.Quote(out.Log), c.first, c.last, min(c.longest, maxWidthHint)))
+		cut := fmt.Sprintf("%s cut at %d characters", lines, o.Width)
+		if out.LogError == "" {
+			cut += fmt.Sprintf(". next: kx read %s --lines %d:%d --width %d", core.Quote(out.Log), c.first, c.last, min(c.longest, maxWidthHint))
+		}
+		res.Footer = append(res.Footer, cut)
 	}
 	if out.wslBash && !o.Shell && strings.Contains(strings.Join(o.Args[1:], " "), "$") {
 		res.Footer = append(res.Footer, "note: "+wslBashNote)

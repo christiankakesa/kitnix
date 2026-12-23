@@ -27,7 +27,8 @@ ok  	github.com/christiankakesa/kitnix/internal/gitignore	0.002s
 
 kx exits 0 if the program succeeded and 7 if it failed; the program's own exit
 code is on the first line. When lines are left out, the full output is in the
-log file named there; `--save FILE` puts it where you want.
+log file named there; `--save FILE` puts it where you want. If that file cannot be
+written whole (a full disk), kx says so, and with `--save` it exits 7.
 
 - `--shell` uses `sh -c`, and `cmd /C` on Windows.
 - `--times N` runs one after the other, up to 1000 times. `--timeout` is for each
@@ -36,6 +37,8 @@ log file named there; `--save FILE` puts it where you want.
 - On Windows, `bash` is often the launcher of WSL, which replaces `$variables`
   before the script runs. kx says so when that can matter: use the full path of
   Git Bash, or `wsl.exe -e bash -c "..."`.
+- If the program ends but something it started goes on in the background, kx waits
+  2 seconds for more output, then returns the program's own result and says so.
 - On Windows, a timeout stops the program itself, not the programs it started.
 
 ## eval
