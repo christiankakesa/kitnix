@@ -9,6 +9,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 )
@@ -30,6 +32,9 @@ var NoPipes atomic.Bool
 // /dev/zero has no end. What the shell hands over is still read: its pipes, as
 // in `kx json <(command)`, and the null device.
 func Open(path string) (*os.File, error) {
+	if IsPipeName(path) {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: ErrSpecial}
+	}
 	st, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -41,8 +46,21 @@ func Open(path string) (*os.File, error) {
 }
 
 func isNull(path string, st fs.FileInfo) bool {
+	if path == os.DevNull || runtime.GOOS == "windows" { // where SameFile takes all devices for one
+		return path == os.DevNull
+	}
 	null, err := os.Stat(os.DevNull)
-	return path == os.DevNull || err == nil && os.SameFile(st, null)
+	return err == nil && os.SameFile(st, null)
+}
+
+// IsPipeName reports whether path names a pipe on Windows, \\.\pipe\name or
+// \\server\pipe\name. To the system it looks like a regular file.
+func IsPipeName(path string) bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	server, rest, ok := strings.Cut(strings.TrimPrefix(filepath.ToSlash(path), "//"), "/")
+	return ok && server != "" && strings.HasPrefix(filepath.ToSlash(path), "//") && strings.HasPrefix(strings.ToLower(rest), "pipe/")
 }
 
 // IsSpecial reports whether a file is a device, a named pipe or a socket.
