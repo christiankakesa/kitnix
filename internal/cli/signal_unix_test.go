@@ -5,12 +5,15 @@
 package cli_test
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/cli"
@@ -96,5 +99,91 @@ func TestSignalWhileReading(t *testing.T) {
 	}
 	if cmd.ProcessState.String() == "signal: killed" {
 		t.Error("it did not end by itself")
+	}
+}
+
+// The program of a call to the MCP server ends with the server.
+func TestSignalStopsCalls(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "alive")
+	size := func() int64 {
+		st, err := os.Stat(mark)
+		if err != nil {
+			return 0
+		}
+		return st.Size()
+	}
+	cmd := exec.Command(exe, "mcp")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "KX_TEST_MAIN=1")
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(context.Background(), &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		_, _ = cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "run", Arguments: map[string]any{
+			"cmd": []any{"while true; do echo x >> alive; sleep 0.05; done"}, "shell": true, "timeout": "60s"}})
+	}()
+	for end := time.Now().Add(20 * time.Second); size() == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the program does not run")
+		}
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the server does not end")
+	}
+	time.Sleep(200 * time.Millisecond)
+	before := size()
+	time.Sleep(300 * time.Millisecond)
+	if size() != before {
+		t.Error("the program still runs")
+	}
+}
+
+// Nobody reads the output: a signal ends kx all the same.
+func TestSignalWhileWriting(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if err := w.SetWriteDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
+		t.Skip("cannot fill the pipe: ", err)
+	}
+	for err == nil {
+		_, err = w.Write(make([]byte, 4096))
+	}
+	cmd := exec.Command(exe, "version")
+	cmd.Stdout = w
+	cmd.Env = append(os.Environ(), "KX_TEST_MAIN=1")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	force := time.AfterFunc(10*time.Second, func() { _ = cmd.Process.Kill() })
+	defer force.Stop()
+	_ = cmd.Wait()
+	if s := cmd.ProcessState.String(); s != "signal: terminated" {
+		t.Errorf("kx ended with %s", s)
 	}
 }
