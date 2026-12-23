@@ -40,11 +40,15 @@ func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
 	real, old := target(path)
 	if old != nil {
 		perm = old.Mode().Perm()
-	} else if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
+	}
+	made, err := MakeFolders(filepath.Dir(real))
+	if err != nil {
+		RemoveFolders(made)
 		return err
 	}
 	name, err := Stage(real, data, perm)
 	if err != nil {
+		RemoveFolders(made)
 		return err
 	}
 	if old != nil { // without the umask
@@ -55,36 +59,75 @@ func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
 	}
 	if err != nil {
 		_ = Remove(name)
+		RemoveFolders(made)
 	}
 	return err
 }
 
-// Output is an empty file for another program to write. finish then gives it
-// the place and the permissions of path, as WriteFileAtomic does, and missing
-// folders are made. Its name ends like path, for programs that go by the name.
-func Output(path string, perm fs.FileMode) (tmp string, finish func() error, err error) {
+// MakeFolders is os.MkdirAll that returns the folders it made, outermost
+// first, for RemoveFolders.
+func MakeFolders(dir string) ([]string, error) {
+	var missing []string
+	for d := dir; ; d = filepath.Dir(d) {
+		if _, err := os.Stat(d); err == nil || !errors.Is(err, fs.ErrNotExist) || d == filepath.Dir(d) {
+			break
+		}
+		missing = append([]string{d}, missing...)
+	}
+	return missing, os.MkdirAll(dir, 0o755)
+}
+
+// RemoveFolders removes what MakeFolders made. A folder that something else is
+// in by now stays.
+func RemoveFolders(made []string) {
+	for i := len(made) - 1; i >= 0; i-- {
+		_ = os.Remove(made[i])
+	}
+}
+
+// Output is an empty file for another program to write. finish(true) then
+// gives it the place and the permissions of path, as WriteFileAtomic does;
+// finish(false), or an error, removes it. Missing folders are made, and
+// removed with it. Its name ends like path, for programs that go by the name.
+func Output(path string, perm fs.FileMode) (tmp string, finish func(ok bool) error, err error) {
 	real, old := target(path)
 	if old != nil {
 		perm = 0o600 // until it is written, also if path is read-only
-	} else if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
+	}
+	made, err := MakeFolders(filepath.Dir(real))
+	if err != nil {
+		RemoveFolders(made)
 		return "", nil, err
 	}
 	tmp = filepath.Join(filepath.Dir(real), fmt.Sprintf(".kx-%016x%s", rand.Uint64(), filepath.Ext(path)))
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
-	if err != nil {
-		return "", nil, err
-	}
-	if err = f.Close(); err != nil {
+	discard := func() {
 		_ = Remove(tmp)
+		RemoveFolders(made)
+	}
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err == nil {
+		err = f.Close()
+	}
+	if err != nil {
+		discard()
 		return "", nil, err
 	}
-	return tmp, func() error {
-		if old != nil {
-			if err := os.Chmod(tmp, old.Mode().Perm()); err != nil {
-				return err
-			}
+	return tmp, func(ok bool) error {
+		if !ok {
+			discard()
+			return nil
 		}
-		return Rename(tmp, real)
+		var err error
+		if old != nil {
+			err = os.Chmod(tmp, old.Mode().Perm())
+		}
+		if err == nil {
+			err = Rename(tmp, real)
+		}
+		if err != nil {
+			discard()
+		}
+		return err
 	}, nil
 }
 

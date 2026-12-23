@@ -1,6 +1,6 @@
 $ kx edit main.go --old 'Hi, ' --new 'Hello, '
 [stderr]
-error: --old not found in main.go, but --new is already present at L15
+error: --old not found in main.go, but --new is already present at L15 (in $SAMPLE)
 next: the edit may already be applied; check with kx read main.go --lines 13:17
 [exit 4]
 [main.go after]

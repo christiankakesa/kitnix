@@ -1,6 +1,6 @@
 $ kx edit main.go --old 'nothing like this' --new x
 [stderr]
-error: --old not found in main.go
+error: --old not found in main.go (in $SAMPLE)
 next: kx search -F 'nothing like this' main.go to locate it, or kx read main.go
 [exit 4]
 [main.go after]

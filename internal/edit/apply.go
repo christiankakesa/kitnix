@@ -57,9 +57,7 @@ func runPatch(ctx context.Context, in *core.Input, raw string) (*core.Result, er
 	if err != nil {
 		return nil, err
 	}
-	names = nil
 	for _, t := range targets {
-		names = append(names, t.name)
 		if t.changed() && !t.create {
 			t.notes = fileNotes(t.name, t.path)
 		}
@@ -70,7 +68,7 @@ func runPatch(ctx context.Context, in *core.Input, raw string) (*core.Result, er
 			return nil, err
 		}
 	}
-	return withFolder(in, patchReport(in, targets, dry), names...), nil
+	return patchReport(in, targets, dry), nil
 }
 
 // check applies the whole patch in memory. Its error names every part that
@@ -118,7 +116,7 @@ func check(in *core.Input, sections []section) ([]*target, error) {
 	case len(failed) == 0:
 		return targets, nil
 	case parts == 1:
-		return nil, core.Errf(first.Code, first.Next, "%s", first.Msg)
+		return nil, first
 	}
 	const most = 20
 	n := len(failed)
@@ -193,9 +191,7 @@ func commit(targets []*target) error {
 				_ = fsx.Remove(t.tmp)
 			}
 		}
-		for i := len(dirs) - 1; i >= 0; i-- {
-			os.Remove(dirs[i]) // stays if something else is in it by now
-		}
+		fsx.RemoveFolders(dirs)
 		if len(broken) > 0 {
 			return core.Errf(core.ExitFailed, "look at these files; all the others are as they were",
 				"cannot write %s (%v), and cannot restore:\n%s", name, cause, strings.Join(broken, "\n"))
@@ -213,7 +209,7 @@ func commit(targets []*target) error {
 			continue
 		}
 		if t.create {
-			made, err := mkdirs(filepath.Dir(t.path))
+			made, err := fsx.MakeFolders(filepath.Dir(t.path))
 			dirs = append(dirs, made...)
 			if err != nil {
 				return undo(t.name, err)
@@ -316,18 +312,6 @@ func restore(t *target) error {
 		return fmt.Errorf("has the new text (%w)", err)
 	}
 	return nil
-}
-
-// mkdirs is os.MkdirAll that returns the folders it made, outermost first.
-func mkdirs(dir string) ([]string, error) {
-	var missing []string
-	for d := dir; ; d = filepath.Dir(d) {
-		if _, err := os.Stat(d); err == nil || !errors.Is(err, fs.ErrNotExist) || d == filepath.Dir(d) {
-			break
-		}
-		missing = append([]string{d}, missing...)
-	}
-	return missing, os.MkdirAll(dir, 0o755)
 }
 
 func patchReport(in *core.Input, targets []*target, dry bool) *core.Result {

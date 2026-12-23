@@ -66,25 +66,38 @@ func TestGolden(t *testing.T) {
 func TestFolderIsNamed(t *testing.T) {
 	dir := t.TempDir()
 	abs := filepath.ToSlash(filepath.Join(dir, "a.txt"))
-	in := "\nin " + filepath.ToSlash(dir) + "\n"
+	named := func(s string) bool {
+		in := "in " + filepath.ToSlash(dir)
+		return strings.Contains(s, "\n"+in+"\n") || strings.Contains(s, " ("+in+")\n")
+	}
 	for _, c := range []struct {
 		name  string
 		args  []string
 		named bool
+		fails bool
 	}{
-		{"relative", []string{"a.txt", "--old", "a", "--new", "b"}, true},
-		{"absolute", []string{abs, "--old", "a", "--new", "b"}, false},
-		{"dry run", []string{"a.txt", "--old", "a", "--new", "b", "--dry-run"}, true},
-		{"create", []string{"new/c.txt", "--create", "--new", "x"}, true},
-		{"several, one relative", []string{"--edits", "@@@ file " + abs + "\n@@@ old\na\n@@@ new\nb\n@@@ create d.txt\nx\n"}, true},
-		{"several, absolute", []string{"--edits", "@@@ file " + abs + "\n@@@ old\na\n@@@ new\nb\n"}, false},
+		{"relative", []string{"a.txt", "--old", "a", "--new", "b"}, true, false},
+		{"absolute", []string{abs, "--old", "a", "--new", "b"}, false, false},
+		{"dry run", []string{"a.txt", "--old", "a", "--new", "b", "--dry-run"}, true, false},
+		{"create", []string{"new/c.txt", "--create", "--new", "x"}, true, false},
+		{"several, one relative", []string{"--edits", "@@@ file " + abs + "\n@@@ old\na\n@@@ new\nb\n@@@ create d.txt\nx\n"}, true, false},
+		{"no such file", []string{"b.txt", "--old", "a", "--new", "b"}, true, true},
+		{"no such text", []string{"a.txt", "--old", "z", "--new", "b"}, true, true},
+		{"no such text, absolute", []string{abs, "--old", "z", "--new", "b"}, false, true},
+		{"text there twice", []string{"a.txt", "--old", "a", "--new", "b"}, false, true},
+		{"several that fail", []string{"--edits", "@@@ file a.txt\n@@@ old\nz\n@@@ new\n@@@ file b.txt\n@@@ old\nz\n@@@ new\n"}, true, true},
+		{"several, absolute", []string{"--edits", "@@@ file " + abs + "\n@@@ old\na\n@@@ new\nb\n"}, false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644); err != nil {
+			text := "a\n"
+			if c.name == "text there twice" {
+				text = "a\na\n"
+			}
+			if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte(text), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			o := testutil.Exec(t, app.Registry(), dir, append([]string{"edit"}, c.args...)...)
-			if o.Code != 0 || strings.Contains(o.Stdout, in) != c.named {
+			if (o.Code != 0) != c.fails || named(o.Stdout+o.Stderr) != c.named {
 				t.Errorf("exit %d, want the folder named: %v\n%s%s", o.Code, c.named, o.Stdout, o.Stderr)
 			}
 		})

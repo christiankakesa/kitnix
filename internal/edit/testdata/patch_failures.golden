@@ -1,6 +1,6 @@
 $ kx edit --stdin
 [stderr]
-error: 4 of 5 edits failed, nothing was written (lines are those of the edits)
+error: 4 of 5 edits failed, nothing was written (lines are those of the edits) (in $SAMPLE)
   line 6: old text is only part of the lines at L24 in main.go
     next: kx read main.go --lines 24:24 and copy the lines whole, indentation included
   line 10: old text found 4 times in main.go (L11, L16, L20, L26)
