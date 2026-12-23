@@ -3,6 +3,7 @@
 package script
 
 import (
+	"bytes"
 	"context"
 	"strings"
 	"testing"
@@ -28,7 +29,13 @@ func TestYaegiBugsStillPresent(t *testing.T) {
 		if probe(src) == nil {
 			t.Errorf("%s: probe does not catch it", name)
 		}
-		_, out, _, err := evalOnce(context.Background(), core.NewRegistry(), t.TempDir(), src)
+		var out bytes.Buffer
+		std, err := newStdio(&out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = interpret(context.Background(), core.NewRegistry(), t.TempDir(), src, std)
+		std.close()
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
