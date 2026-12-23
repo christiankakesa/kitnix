@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"net"
 	"net/http"
@@ -78,10 +79,11 @@ func ParseSize(s string) (int64, error) {
 		}
 	}
 	n, err := strconv.ParseFloat(t, 64)
-	if err != nil || n <= 0 {
+	if err != nil || !(n > 0) || math.IsInf(n, 0) { // not above 0: NaN, too
 		return 0, core.UsageErr("use a size like 500KB or 20MB", "bad size %q", s)
 	}
-	return int64(n * float64(mult)), nil
+	const most = 1 << 50 // no limit, in effect, and far from an overflow
+	return max(1, int64(min(n*float64(mult), most))), nil
 }
 
 type response struct {
@@ -150,7 +152,12 @@ func SetHeaders(req *http.Request, headers []string) error {
 		if !ok || strings.TrimSpace(k) == "" {
 			return core.UsageErr("use -H 'Name: value'", "bad header %q", h)
 		}
-		req.Header.Set(strings.TrimSpace(k), strings.TrimSpace(v))
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		if strings.EqualFold(k, "Host") {
+			req.Host = v // net/http ignores the header
+			continue
+		}
+		req.Header.Set(k, v)
 	}
 	return nil
 }

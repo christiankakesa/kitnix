@@ -4,6 +4,7 @@ package ws
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha1" //nolint:gosec // RFC 6455 asks for SHA-1; it protects nothing here
@@ -115,10 +116,13 @@ func readFrame(r *bufio.Reader, limit int64) (frame, error) {
 	if f.op < opClose && n > uint64(max(limit, 0)) {
 		return frame{}, errTooBig
 	}
-	f.payload = make([]byte, n)
-	if _, err := io.ReadFull(r, f.payload); err != nil {
+	// The buffer grows with what arrives, not with what the header says.
+	var b bytes.Buffer
+	b.Grow(int(min(n, 1<<20)))
+	if _, err := io.CopyN(&b, r, int64(n)); err != nil {
 		return frame{}, noEOF(err)
 	}
+	f.payload = b.Bytes()
 	return f, nil
 }
 
@@ -148,6 +152,10 @@ func appendFrame(b []byte, op byte, payload []byte, mask [4]byte) []byte {
 	return b
 }
 
+// maxMessages bounds the memory for messages without content, which --max-size
+// does not count.
+const maxMessages = 1_000_000
+
 // message is one whole message, its fragments joined.
 type message struct {
 	binary bool
@@ -159,12 +167,13 @@ type conn struct {
 	rwc  io.ReadWriteCloser
 	br   *bufio.Reader
 	left int64 // bytes of messages still accepted
+	more int   // messages still accepted
 
 	mu sync.Mutex // one frame written at a time
 }
 
 func newConn(rwc io.ReadWriteCloser, maxSize int64) *conn {
-	return &conn{rwc: rwc, br: bufio.NewReader(rwc), left: maxSize}
+	return &conn{rwc: rwc, br: bufio.NewReader(rwc), left: maxSize, more: maxMessages}
 }
 
 func (c *conn) write(op byte, payload []byte) error {
@@ -210,6 +219,9 @@ func (c *conn) next() (message, error) {
 		c.left -= int64(len(f.payload))
 		m.data = append(m.data, f.payload...)
 		if f.fin {
+			if c.more--; c.more < 0 {
+				return message{}, errTooBig
+			}
 			return m, nil
 		}
 	}
@@ -250,9 +262,6 @@ func dial(ctx context.Context, u *url.URL, headers []string, timeout time.Durati
 	if err := httpget.SetHeaders(req, headers); err != nil {
 		return nil, err
 	}
-	if h := req.Header.Get("Host"); h != "" {
-		req.Host = h
-	}
 	var nonce [16]byte
 	_, _ = rand.Read(nonce[:])
 	key := base64.StdEncoding.EncodeToString(nonce[:])
@@ -265,8 +274,9 @@ func dial(ctx context.Context, u *url.URL, headers []string, timeout time.Durati
 	// net/http does TLS and the proxy, and hands over the connection with
 	// what it already read of it. No client Timeout: it would wrap the body
 	// and hide its Write.
+	tr := &http.Transport{Proxy: http.ProxyFromEnvironment, IdleConnTimeout: time.Second} // not used again
 	client := &http.Client{
-		Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment},
+		Transport:     tr,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	resp, err := client.Do(req)
@@ -274,6 +284,7 @@ func dial(ctx context.Context, u *url.URL, headers []string, timeout time.Durati
 		return nil, httpget.NetErr(u.String(), timeout, err)
 	}
 	if resp.StatusCode != http.StatusSwitchingProtocols {
+		defer tr.CloseIdleConnections()
 		defer func() { _ = resp.Body.Close() }()
 		return nil, refused(u, req, resp)
 	}

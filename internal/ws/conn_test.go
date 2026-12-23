@@ -5,10 +5,16 @@ package ws
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The example of RFC 6455, section 1.3.
@@ -88,4 +94,49 @@ func FuzzNext(f *testing.F) {
 			}
 		}
 	})
+}
+
+// The memory for a frame grows with what arrives, whatever its header says.
+func TestReadFrameHugeLimit(t *testing.T) {
+	in := "\x82\x7f\x00\x03\xff\xff\xff\xff\xff\xffabc"
+	if _, err := readFrame(bufio.NewReader(strings.NewReader(in)), 1<<50); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// Messages without content count, too.
+func TestEmptyMessages(t *testing.T) {
+	c := newConn(fakeConn{strings.NewReader(strings.Repeat("\x81\x00", maxMessages+1)), io.Discard}, 1000)
+	for range maxMessages {
+		if _, err := c.next(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := c.next(); !errors.Is(err, errTooBig) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// A server that refuses leaves nothing behind in the MCP server.
+func TestRefusedLeavesNothing(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	u, err := url.Parse("ws" + strings.TrimPrefix(srv.URL, "http"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		b := make([]byte, 4<<20)
+		return strings.Count(string(b[:runtime.Stack(b, true)]), "net/http.(*persistConn)")
+	}
+	for range 20 {
+		if _, err := dial(context.Background(), u, nil, time.Second, 1000); err == nil {
+			t.Fatal("a 404 is taken for a WebSocket")
+		}
+	}
+	for end := time.Now().Add(10 * time.Second); count() > 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d goroutines of connections are left", count())
+		}
+	}
 }
