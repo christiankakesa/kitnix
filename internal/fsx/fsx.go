@@ -35,11 +35,13 @@ func Display(root, rel string) string {
 // WriteFileAtomic replaces path with data so that readers see either the old
 // or the new content, never a mix: write a temp file in the same directory,
 // fsync it, then rename it over path. An existing file keeps its permissions;
-// a new one gets perm, less the umask.
+// a new one gets perm, less the umask. Missing folders are made.
 func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
 	real, old := target(path)
 	if old != nil {
 		perm = old.Mode().Perm()
+	} else if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
+		return err
 	}
 	name, err := Stage(real, data, perm)
 	if err != nil {
@@ -58,12 +60,14 @@ func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
 }
 
 // Output is an empty file for another program to write. finish then gives it
-// the place and the permissions of path, as WriteFileAtomic does. Its name ends
-// like path, for programs that go by the name.
+// the place and the permissions of path, as WriteFileAtomic does, and missing
+// folders are made. Its name ends like path, for programs that go by the name.
 func Output(path string, perm fs.FileMode) (tmp string, finish func() error, err error) {
 	real, old := target(path)
 	if old != nil {
 		perm = 0o600 // until it is written, also if path is read-only
+	} else if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
+		return "", nil, err
 	}
 	tmp = filepath.Join(filepath.Dir(real), fmt.Sprintf(".kx-%016x%s", rand.Uint64(), filepath.Ext(path)))
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)

@@ -292,7 +292,6 @@ func TestSaveResults(t *testing.T) {
 	}
 }
 
-// Answers that cannot be saved are still shown.
 // A query that takes too long ends, and the messages are shown all the same:
 // asking again would send them again.
 func TestSlowQuery(t *testing.T) {
@@ -306,8 +305,13 @@ func TestSlowQuery(t *testing.T) {
 	}
 }
 
+// Answers that cannot be saved are still shown.
 func TestNotSaved(t *testing.T) {
-	o := testutil.Exec(t, app.Registry(), t.TempDir(), "ws", server(t)+"/echo", "-s", "hello", "-o", "no/such/dir/x")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "file"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	o := testutil.Exec(t, app.Registry(), dir, "ws", server(t)+"/echo", "-s", "hello", "-o", "file/x")
 	if o.Code != core.ExitNotFound || !strings.Contains(o.Stdout, "\nhello\n") || !strings.Contains(o.Stdout, "not saved") {
 		t.Errorf("exit %d: %s%s", o.Code, o.Stdout, o.Stderr)
 	}
