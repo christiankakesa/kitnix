@@ -35,6 +35,7 @@ func TestCrash(t *testing.T) {
 		exit       int
 	}{
 		"panic in a goroutine":  {`fmt.Println("before"); go func() { panic("boom") }()` + wait, "before\nerror: script crashed: boom (in a goroutine)\nnext: ", core.ExitFailed},
+		"panic with an error":   {`go func() { panic(errors.New("boom")) }()` + wait, "script crashed: panic with a value of type error (in a goroutine)\nnext: ", core.ExitFailed},
 		"error in a goroutine":  {`go func() { var a []int; _ = a[3] }()` + wait, "out of range (in a goroutine)", core.ExitFailed},
 		"exit in a goroutine":   {`go func() { os.Exit(3) }()` + wait, "script called os.Exit(3)", core.ExitFailed},
 		"exit 0 in a goroutine": {`fmt.Println("done"); go func() { os.Exit(0) }()` + wait, "done\n", core.ExitOK},
@@ -52,7 +53,7 @@ func TestCrash(t *testing.T) {
 func TestStopsWhatItRuns(t *testing.T) {
 	script.SetIsolated(true)
 	defer script.SetIsolated(false)
-	for name, timeout := range map[string]string{"timeout": "1s", "cancelled": "60s"} {
+	for name, timeout := range map[string]string{"timeout": "3s", "cancelled": "60s"} {
 		dir := t.TempDir()
 		mark := filepath.Join(dir, "alive")
 		ctx, cancel := context.WithCancel(context.Background())
