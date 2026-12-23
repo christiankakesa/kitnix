@@ -12,7 +12,19 @@ import (
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
-func TestGolden(t *testing.T) {
+// bothWays runs a test with scripts in this process and in a child.
+func bothWays(t *testing.T, test func(*testing.T)) {
+	t.Helper()
+	t.Run("in process", test)
+	script.SetIsolated(true)
+	defer script.SetIsolated(false)
+	t.Run("child", test)
+}
+
+func TestGolden(t *testing.T) { bothWays(t, testGolden) }
+
+func testGolden(t *testing.T) {
+	t.Helper()
 	dir := testutil.Sample(t)
 	t.Chdir(dir) // scripts resolve relative paths against the process cwd
 	testutil.RunGolden(t, app.Registry(), dir, []testutil.Case{
@@ -70,7 +82,10 @@ fmt.Println(len(d.(map[string]interface{})["matches"].([]interface{})), err)`}},
 
 // An error says "does not compile" (exit 2) only if nothing ran: an agent
 // runs such a script again after a fix, and must not repeat its effects.
-func TestNotCompiledMeansNotRun(t *testing.T) {
+func TestNotCompiledMeansNotRun(t *testing.T) { bothWays(t, testNotCompiledMeansNotRun) }
+
+func testNotCompiledMeansNotRun(t *testing.T) {
+	t.Helper()
 	dir := t.TempDir()
 	t.Chdir(dir)
 	for _, c := range []struct {
@@ -99,7 +114,10 @@ func TestNotCompiledMeansNotRun(t *testing.T) {
 }
 
 // What the help says is missing must be missing, and what it lists must work.
-func TestHelpIsTrue(t *testing.T) {
+func TestHelpIsTrue(t *testing.T) { bothWays(t, testHelpIsTrue) }
+
+func testHelpIsTrue(t *testing.T) {
+	t.Helper()
 	dir := t.TempDir()
 	var uses []string
 	for _, p := range script.Packages() {

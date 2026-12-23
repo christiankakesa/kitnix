@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/traefik/yaegi/interp"
 
@@ -106,38 +107,18 @@ func run(ctx context.Context, in *core.Input, reg *core.Registry) (*core.Result,
 	if _, err := in.Width(); err != nil {
 		return nil, err
 	}
-	if t := in.Duration("timeout"); t > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, t)
-		defer cancel()
-	}
-	if err := probe(src); err != nil {
+	out := &bytes.Buffer{}
+	w := &capped{buf: out, max: 8 << 20}
+	rep, err := eval(ctx, in, reg, src, w)
+	if err != nil {
 		return nil, err
 	}
-	var val reflect.Value
-	var out *bytes.Buffer
-	var w *capped
-	var evalErr error
-	if body, printed, ok := asMain(src); ok {
-		// Statement-by-statement (REPL) evaluation mis-scopes variables
-		// declared in blocks, so snippets run as the body of main. A final
-		// expression is printed; if that does not compile (a call with no
-		// result), the snippet runs as written.
-		// The value yaegi returns for a package main run is not the
-		// snippet's: printing is done by the code itself.
-		_, out, w, evalErr = evalOnce(ctx, reg, in.Dir, printed)
-		if evalErr != nil && printed != body && isCompileErr(evalErr) {
-			_, out, w, evalErr = evalOnce(ctx, reg, in.Dir, body)
-		}
-		evalErr = shiftLines(evalErr, 2) // positions as in the snippet
-	} else {
-		val, out, w, evalErr = evalOnce(ctx, reg, in.Dir, src)
+	if rep.Refused != nil {
+		return nil, rep.Refused
 	}
 	res := &core.Result{}
-	if evalErr == nil && out.Len() == 0 {
-		if s, ok := printable(val); ok {
-			out.WriteString(s + "\n")
-		}
+	if rep.End.Kind == endWell && out.Len() == 0 && rep.Printable {
+		out.WriteString(rep.Value + "\n")
 	}
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	if out.Len() == 0 {
@@ -159,39 +140,136 @@ func run(ctx context.Context, in *core.Input, reg *core.Registry) (*core.Result,
 	if w.cut {
 		res.Footer = append(res.Footer, "… output cut at 8 MiB")
 	}
-	if evalErr == nil {
-		return res, nil
-	}
-	return failure(ctx, res, src, evalErr)
+	return failure(res, src, rep.End)
 }
 
-// failure maps an interpreter error to an exit code, keeping the output printed so far.
-func failure(ctx context.Context, res *core.Result, src string, err error) (*core.Result, error) {
+// eval runs a script, in a child process if that is possible.
+func eval(ctx context.Context, in *core.Input, reg *core.Registry, src string, w io.Writer) (reply, error) {
+	timeout := in.Duration("timeout")
+	if isolated {
+		rep, err := evalChild(ctx, in.Dir, src, timeout, w)
+		if !errors.Is(err, errNoChild) {
+			return rep, err
+		}
+	}
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	// yaegi rebinds os.Stdout, os.Stderr and os.Stdin inside the script only
+	// when the streams are real files. Pipes keep a script that writes to
+	// os.Stdout inside the cap, and out of the MCP JSON-RPC stream.
+	std, err := newStdio(w)
+	if err != nil {
+		return reply{}, err
+	}
+	defer std.close()
+	return evaluate(ctx, reg, in.Dir, src, std), nil
+}
+
+// reply is what comes of a script besides its output.
+type reply struct {
+	Refused   *core.Error // it was not run
+	Value     string      // of a package main without output
+	Printable bool        // there is a Value
+	End       ending
+}
+
+// ending is how a script ended.
+type ending struct {
+	Kind endKind
+	Text string // the panic value or the error
+	Code int    // of os.Exit
+}
+
+type endKind string
+
+const (
+	endWell    endKind = ""
+	endTimeout endKind = "timeout"
+	endExit    endKind = "exit"    // os.Exit was called
+	endPanic   endKind = "panic"   // the script panicked
+	endBadCode endKind = "badcode" // the interpreter failed on the code; it did not run
+	endError   endKind = "error"   // the code does not compile, or the call was cancelled
+	endCrash   endKind = "crash"   // the process of the script ended, see evalChild
+)
+
+// evaluate runs src with the given standard streams.
+func evaluate(ctx context.Context, reg *core.Registry, dir, src string, std *stdio) reply {
+	if err := probe(src); err != nil {
+		return reply{Refused: core.AsError(err)}
+	}
+	var rep reply
+	if body, printed, ok := asMain(src); ok {
+		// Statement-by-statement (REPL) evaluation mis-scopes variables
+		// declared in blocks, so snippets run as the body of main. A final
+		// expression is printed; if that does not compile (a call with no
+		// result), the snippet runs as written.
+		// The value yaegi returns for a package main run is not the
+		// snippet's: printing is done by the code itself.
+		_, err := interpret(ctx, reg, dir, printed, std)
+		if err != nil && printed != body && isCompileErr(err) {
+			_, err = interpret(ctx, reg, dir, body, std)
+		}
+		rep.End = endingOf(ctx, shiftLines(err, 2)) // positions as in the snippet
+	} else {
+		val, err := interpret(ctx, reg, dir, src, std)
+		rep.End = endingOf(ctx, err)
+		rep.Value, rep.Printable = printable(val)
+	}
+	return rep
+}
+
+func endingOf(ctx context.Context, err error) ending {
 	var p interp.Panic
 	var pp *interp.Panic
 	switch {
+	case err == nil:
+		return ending{}
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return ending{Kind: endTimeout}
+	case errors.As(err, &pp):
+	case errors.As(err, &p):
+		pp = &p
+	default:
+		return ending{Kind: endError, Text: err.Error()}
+	}
+	if code, ok := pp.Value.(symbols.ExitPanic); ok {
+		return ending{Kind: endExit, Code: int(code)}
+	}
+	if !started(pp) {
+		return ending{Kind: endBadCode, Text: fmt.Sprint(pp.Value)}
+	}
+	return ending{Kind: endPanic, Text: fmt.Sprint(pp.Value)}
+}
+
+// failure adds a bad ending to the output printed so far, with its exit code.
+func failure(res *core.Result, src string, end ending) (*core.Result, error) {
+	switch end.Kind {
+	case endWell:
+	case endTimeout:
 		res.Exit = core.ExitTimeout
 		res.Footer = append(res.Footer, "error: script timed out", "next: raise --timeout or make the script do less")
-	case errors.As(err, &pp) || errors.As(err, &p):
-		if pp == nil {
-			pp = &p
-		}
-		if code, ok := pp.Value.(symbols.ExitPanic); ok {
-			if code == 0 {
-				return res, nil
-			}
+	case endExit:
+		if end.Code != 0 {
 			res.Exit = core.ExitFailed
-			res.Footer = append(res.Footer, fmt.Sprintf("script called os.Exit(%d)", int(code)))
-			return res, nil
+			res.Footer = append(res.Footer, fmt.Sprintf("script called os.Exit(%d)", end.Code))
 		}
-		what := fmt.Sprint(pp.Value)
-		if !started(pp) {
-			if msg, hint := explain(src); msg != "" {
-				return nil, notCompiled(msg, hint)
-			}
-			return nil, notCompiled(what, "the interpreter fails on this code; check the types on that line, or write it more simply")
+	case endCrash:
+		next := "fix the script; a panic in a goroutine cannot be recovered from outside of it"
+		if strings.Contains(end.Text, "stack overflow") {
+			next = "look for a recursion that does not end"
 		}
+		res.Exit = core.ExitFailed
+		res.Footer = append(res.Footer, "error: script crashed: "+end.Text, "next: "+next)
+	case endBadCode:
+		if msg, hint := explain(src); msg != "" {
+			return nil, notCompiled(msg, hint)
+		}
+		return nil, notCompiled(end.Text, "the interpreter fails on this code; check the types on that line, or write it more simply")
+	case endPanic:
+		what := end.Text
 		next := "fix the script; add prints to locate the failure"
 		if m := wrongType.FindStringSubmatch(what); m != nil {
 			if msg, hint := explain(src); msg != "" {
@@ -205,13 +283,13 @@ func failure(ctx context.Context, res *core.Result, src string, err error) (*cor
 		}
 		res.Exit = core.ExitFailed
 		res.Footer = append(res.Footer, "error: script panicked: "+what, "next: "+next)
-	default:
-		if m := missingPkg.FindStringSubmatch(err.Error()); m != nil {
+	case endError:
+		if m := missingPkg.FindStringSubmatch(end.Text); m != nil {
 			return nil, core.UsageErr("for programs use kx.Do(\"run\", …); available: "+strings.Join(shortPackages(), " "),
 				"package %s is not available in kx eval", m[1])
 		}
 		if len(res.Lines) == 0 {
-			what := firstLine(err.Error())
+			what := firstLine(end.Text)
 			hint := undefinedHint(what)
 			if msg, anyHint := explain(src); hint == "" && anyHint != "" && sameLine(msg, what) {
 				what, hint = msg, anyHint
@@ -219,7 +297,7 @@ func failure(ctx context.Context, res *core.Result, src string, err error) (*cor
 			return nil, notCompiled(what, hint)
 		}
 		res.Exit = core.ExitFailed
-		res.Footer = append(res.Footer, "error: "+firstLine(err.Error()))
+		res.Footer = append(res.Footer, "error: "+firstLine(end.Text))
 	}
 	return res, nil
 }
@@ -256,6 +334,9 @@ func printable(v reflect.Value) (string, bool) {
 	return fmt.Sprint(v.Interface()), true
 }
 
+// calls is the number of kx.Do and kx.Data calls that are running.
+var calls atomic.Int32
+
 // kxSymbols exposes the "kx" package to scripts.
 func kxSymbols(ctx context.Context, reg *core.Registry, dir string) interp.Exports {
 	call := func(args []string) (core.Outcome, error) {
@@ -265,6 +346,8 @@ func kxSymbols(ctx context.Context, reg *core.Registry, dir string) interp.Expor
 		if args[0] == "mcp" {
 			return core.Outcome{}, errors.New("kx.Do: mcp cannot run inside a script")
 		}
+		calls.Add(1)
+		defer calls.Add(-1)
 		out := core.Exec(ctx, reg, args, core.Env{Dir: dir, Mode: core.ModeScript})
 		return out, nil
 	}
@@ -390,30 +473,22 @@ func (c *capped) Write(p []byte) (int, error) {
 	return c.buf.Write(p)
 }
 
-// evalOnce runs src in a fresh interpreter. Script stdout and stderr are
-// captured together; yaegi's own panic report lines are dropped.
-func evalOnce(ctx context.Context, reg *core.Registry, dir, src string) (reflect.Value, *bytes.Buffer, *capped, error) {
-	out := &bytes.Buffer{}
-	w := &capped{buf: out, max: 8 << 20}
-	// yaegi rebinds os.Stdout, os.Stderr and os.Stdin inside the script only
-	// when the streams are real files. Pipes keep a script that writes to
-	// os.Stdout inside the cap, and out of the MCP JSON-RPC stream.
-	stdio, err := newStdio(w)
-	if err != nil {
-		return reflect.Value{}, out, w, err
-	}
-	defer stdio.close()
-	i := interp.New(interp.Options{Stdin: stdio.in, Stdout: stdio.out, Stderr: stdio.err, Args: []string{"kx-eval"}, Env: os.Environ()})
+// interpret runs src in a fresh interpreter. It prints to std, both its output
+// and its errors; newStdio drops yaegi's own panic report lines from that.
+func interpret(ctx context.Context, reg *core.Registry, dir, src string, std *stdio) (reflect.Value, error) {
+	i := interp.New(interp.Options{Stdin: std.in, Stdout: std.out, Stderr: std.err, Args: []string{"kx-eval"}, Env: os.Environ()})
 	if err := i.Use(symbols.Symbols); err != nil {
-		return reflect.Value{}, out, w, err
+		return reflect.Value{}, err
 	}
 	if err := i.Use(kxSymbols(ctx, reg, dir)); err != nil {
-		return reflect.Value{}, out, w, err
+		return reflect.Value{}, err
 	}
 	i.ImportUsed()
-	v, err := i.EvalWithContext(ctx, src)
-	return v, out, w, err
+	return i.EvalWithContext(ctx, src)
 }
+
+// exitInPanic matches os.Exit called in a goroutine of the script.
+var exitInPanic = regexp.MustCompile(`os\.Exit\((-?\d+)\)`)
 
 // missingPkg matches yaegi's error for an import outside the curated set.
 var missingPkg = regexp.MustCompile(`unable to find source related to: "([^"]+)"`)

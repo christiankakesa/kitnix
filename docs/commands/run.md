@@ -58,6 +58,9 @@ kx eval -f script.go
 - `kx.Get`, `kx.Str`, `kx.Num` and `kx.List` walk that data by key and index:
   `kx.Str(d, "files", 0, "path")`, or `kx.Str(d, "files.0.path")` when no key has
   that exact name.
+- Each script runs in a process of its own. If it crashes, with a panic in a
+  goroutine or an endless recursion, the output so far is shown with exit 7, and
+  the MCP server goes on.
 - `kx help eval` lists the packages. There is no `os/exec`, `net` or `reflect`:
   use `kx.Do("run", …)`, `kx.Do("http", …)` and `kx.Do("ws", …)`.
 
