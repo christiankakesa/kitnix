@@ -57,6 +57,7 @@ type renderer struct {
 	notes     map[string]int
 	missing   int
 	active    map[*node]bool // references being expanded (cycle guard)
+	boxing    map[*node]bool // the same for bboxOf, which also measures what is being drawn
 	styles    map[*node]*style
 	rootStyle *style
 	canvas    image.Rectangle
@@ -150,7 +151,7 @@ func Render(ctx context.Context, data []byte, opt Options) (img *image.RGBA, rep
 	if int64(w)*int64(h) > MaxPixels {
 		return nil, rep, &limitErr{fmt.Sprintf("%dx%d is more than %d pixels", w, h, MaxPixels)}
 	}
-	r := &renderer{ctx: ctx, doc: doc, w: w, h: h, notes: map[string]int{}, active: map[*node]bool{},
+	r := &renderer{ctx: ctx, doc: doc, w: w, h: h, notes: map[string]int{}, active: map[*node]bool{}, boxing: map[*node]bool{},
 		styles: map[*node]*style{}, canvas: image.Rect(0, 0, w, h), rb: &rasterBuf{},
 		tiles: &tileCache{m: map[tileKey]*layer{}}}
 	r.rb.check = r.checkDeadline
@@ -537,11 +538,11 @@ func (r *renderer) bboxOf(n *node, st *style) bbox {
 		return b
 	case "use":
 		ref := r.doc.lookup(n.href())
-		if ref == nil || r.active[ref] {
+		if ref == nil || r.boxing[ref] {
 			return bbox{}
 		}
-		r.active[ref] = true
-		defer delete(r.active, ref)
+		r.boxing[ref] = true
+		defer delete(r.boxing, ref)
 		cs := r.computeStyle(ref, st)
 		m := translate(r.length(n, st, "x", axisX, 0), r.length(n, st, "y", axisY, 0))
 		if cs.hasTransform {
