@@ -30,8 +30,9 @@ const holdWait = 250 * time.Millisecond
 // is not locked. The error is ErrBusy or that of ctx.
 func Lock(ctx context.Context, paths ...string) (unlock func(), err error) {
 	end := time.Now().Add(lockWait)
+	denied := map[string]*time.Time{} // over all the tries, see tryLock on Windows
 	for {
-		unlock, err = lockAll(ctx, paths, end)
+		unlock, err = lockAll(ctx, paths, end, denied)
 		if !errors.Is(err, ErrBusy) || time.Now().After(end) {
 			return unlock, err
 		}
@@ -44,7 +45,7 @@ func Lock(ctx context.Context, paths ...string) (unlock func(), err error) {
 }
 
 // lockAll locks all files or none.
-func lockAll(ctx context.Context, paths []string, end time.Time) (unlock func(), err error) {
+func lockAll(ctx context.Context, paths []string, end time.Time, denied map[string]*time.Time) (unlock func(), err error) {
 	var held []func()
 	unlock = func() {
 		for _, u := range slices.Backward(held) {
@@ -57,7 +58,10 @@ func lockAll(ctx context.Context, paths []string, end time.Time) (unlock func(),
 		if t := time.Now().Add(holdWait); len(held) > 0 && t.Before(end) {
 			until = t
 		}
-		u, err := lockOne(ctx, p, until)
+		if denied[p] == nil {
+			denied[p] = new(time.Time)
+		}
+		u, err := lockOne(ctx, p, until, denied[p])
 		if err != nil {
 			unlock()
 			return nil, err
@@ -106,11 +110,10 @@ func lockOrder(paths []string) []string {
 	return out
 }
 
-func lockOne(ctx context.Context, path string, until time.Time) (func(), error) {
+func lockOne(ctx context.Context, path string, until time.Time, denied *time.Time) (func(), error) {
 	pause := time.Millisecond
-	var denied time.Time // see tryLock on Windows
 	for {
-		unlock, busy := tryLock(path, &denied)
+		unlock, busy := tryLock(path, denied)
 		if !busy {
 			return unlock, nil
 		}

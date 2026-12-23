@@ -40,6 +40,7 @@ func tryLock(path string, denied *time.Time) (unlock func(), busy bool) {
 		syscall.FILE_ATTRIBUTE_NORMAL|fileFlagDeleteOnClose, 0)
 	switch {
 	case err == nil:
+		*denied = time.Time{}
 		return func() { _ = syscall.CloseHandle(h) }, false
 	case errors.Is(err, errSharingViolation):
 		*denied = time.Time{}
@@ -48,6 +49,12 @@ func tryLock(path string, denied *time.Time) (unlock func(), busy bool) {
 		// The file is being deleted, which takes a moment; or the folder is
 		// not writable, and then there are no locks.
 		if denied.IsZero() {
+			f, err := os.CreateTemp(dir, "probe-")
+			if err != nil {
+				return none, false
+			}
+			_ = f.Close()
+			_ = os.Remove(f.Name())
 			*denied = time.Now()
 		}
 		return none, time.Since(*denied) < time.Second
