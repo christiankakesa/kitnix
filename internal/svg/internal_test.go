@@ -380,7 +380,7 @@ func FuzzRender(f *testing.F) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_, _, err := Render(ctx, data, Options{Width: 32, Height: 32})
-		if err != nil && strings.HasPrefix(err.Error(), "internal error") {
+		if errors.Is(err, errInternal) {
 			t.Fatal(err)
 		}
 	})

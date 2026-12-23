@@ -9,12 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	_ "image/gif" // data: URIs in <image>
 	_ "image/jpeg"
 	_ "image/png"
 	"math"
 	"net/url"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	_ "golang.org/x/image/webp" // DecodeConfig only; pixels via img.DecodeWebP
@@ -39,6 +41,9 @@ const (
 	filterBudget = 1_000_000_000 // bytes for the results a filter keeps
 	maxImageDim  = 1 << 14       // embedded raster images
 )
+
+// errInternal is a panic while rendering.
+var errInternal = errors.New("internal error")
 
 // Options control the output size. Zero means "from the document".
 type Options struct {
@@ -70,10 +75,11 @@ type renderer struct {
 	styles    map[*node]*style
 	rootStyle *style
 	canvas    image.Rectangle
-	rb        *rasterBuf // scratch for rasterize; masks are used at once
-	tiles     *tileCache // pattern tiles, shared by nested renderers
-	textPaths *textPaths // the same for paths with text on them
-	patDepth  int        // patterns being drawn inside patterns
+	rb        *rasterBuf     // scratch for rasterize; masks are used at once
+	tiles     *tileCache     // pattern tiles, shared by nested renderers
+	textPaths *textPaths     // the same for paths with text on them
+	cutMarker map[*node]bool // whether a marker draws outside its tile
+	patDepth  int            // patterns being drawn inside patterns
 }
 
 func (r *renderer) raster(polys [][]point, rule int) *mask {
@@ -185,7 +191,7 @@ func Render(ctx context.Context, data []byte, opt Options) (img *image.RGBA, rep
 			case timeoutErr:
 				err = e.error
 			default:
-				err = fmt.Errorf("internal error: %v\n%s", v, debug.Stack())
+				err = fmt.Errorf("%w: %v\n%s", errInternal, v, debug.Stack())
 			}
 			img = nil
 		}
@@ -203,6 +209,9 @@ func Render(ctx context.Context, data []byte, opt Options) (img *image.RGBA, rep
 		}
 	}
 	anim(root)
+	if doc.imports {
+		r.note("external stylesheet")
+	}
 	ctm := viewBoxTransform(vb, parseAspect(root.attr("preserveAspectRatio")), 0, 0, float64(w), float64(h))
 	st := computeStyle(root, initialStyle(vb.w, vb.h))
 	st.vw, st.vh = vb.w, vb.h
@@ -303,6 +312,9 @@ func (r *renderer) renderNode(n *node, parent *style, ctm matrix) {
 	if !ctm.valid() {
 		return
 	}
+	if st.blend {
+		r.note("mix-blend-mode")
+	}
 	switch n.name {
 	case "g", "a":
 		r.group(n, st, ctm, nil, 0, func(float64) {
@@ -336,6 +348,12 @@ func (r *renderer) renderNode(n *node, parent *style, ctm matrix) {
 			r.drawShape(st, ctm, p, op, markers)
 		})
 	case "text":
+		if st.vertical {
+			r.note("vertical text")
+		}
+		if turnsGlyphs(n) {
+			r.note("rotated glyphs")
+		}
 		r.group(n, st, ctm, nil, 0, func(op float64) {
 			r.drawText(r.layoutText(n, st), ctm, op)
 		})
@@ -343,7 +361,17 @@ func (r *renderer) renderNode(n *node, parent *style, ctm matrix) {
 		r.group(n, st, ctm, nil, 1, func(op float64) { r.drawImage(n, st, ctm, op) })
 	case "foreignObject":
 		r.foreignObject(n, st, ctm)
+	case "video", "audio", "canvas", "iframe":
+		r.note("video, audio or other HTML")
 	}
+}
+
+// turnsGlyphs reports whether a rotate attribute turns the glyphs of a text.
+func turnsGlyphs(n *node) bool {
+	if strings.Trim(n.attr("rotate"), "0., \t\n\r") != "" {
+		return true
+	}
+	return slices.ContainsFunc(elements(n), turnsGlyphs)
 }
 
 func b2f(b bool) float64 {
@@ -567,37 +595,70 @@ func (r *renderer) bboxOf(n *node, st *style) bbox {
 		r.boxing[ref] = true
 		defer delete(r.boxing, ref)
 		cs := r.computeStyle(ref, st)
-		m := translate(r.length(n, st, "x", axisX, 0), r.length(n, st, "y", axisY, 0))
-		if cs.hasTransform {
-			m = m.mul(cs.transform)
-		}
+		x, y := r.length(n, st, "x", axisX, 0), r.length(n, st, "y", axisY, 0)
 		var b bbox
-		b.addBox(r.bboxOf(ref, cs), m)
-		return b
-	case "g", "a", "switch", "svg", "symbol":
-		var b bbox
-		for _, c := range elements(n) {
-			if c.foreign || (nonRendering[c.name]) {
-				continue
-			}
-			cs := r.computeStyle(c, st)
-			if !cs.display {
-				continue
-			}
+		switch ref.name { // as in use
+		case "symbol":
 			m := identity
 			if cs.hasTransform {
 				m = cs.transform
 			}
-			b.addBox(r.bboxOf(c, cs), m)
+			b.addBox(r.placedBox(ref, cs, n, x, y, true), m)
+		case "svg":
+			b.addBox(r.placedBox(ref, cs, n, 0, 0, true), translate(x, y))
+		default:
+			m := translate(x, y)
+			if cs.hasTransform {
+				m = m.mul(cs.transform)
+			}
+			b.addBox(r.bboxOf(ref, cs), m)
 		}
 		return b
+	case "svg":
+		if n != r.doc.root {
+			return r.placedBox(n, st, n, 0, 0, false)
+		}
+		return r.contentBox(n, st)
+	case "g", "a", "switch":
+		return r.contentBox(n, st)
 	}
 	return bbox{}
+}
+
+// contentBox is the box around n's children.
+func (r *renderer) contentBox(n *node, st *style) bbox {
+	var b bbox
+	for _, c := range elements(n) {
+		if c.foreign || nonRendering[c.name] {
+			continue
+		}
+		cs := r.computeStyle(c, st)
+		if !cs.display {
+			continue
+		}
+		m := identity
+		if cs.hasTransform {
+			m = cs.transform
+		}
+		b.addBox(r.bboxOf(c, cs), m)
+	}
+	return b
+}
+
+// placedBox is the box of what viewport draws, before it is clipped.
+func (r *renderer) placedBox(n *node, st *style, sizeFrom *node, x, y float64, fromUse bool) bbox {
+	var b bbox
+	if p, ok := r.place(n, st, sizeFrom, x, y, fromUse); ok {
+		b.addBox(r.contentBox(n, &p.st), p.inner)
+	}
+	return b
 }
 
 // paintSource resolves fill or stroke paint; nil paints nothing.
 func (r *renderer) paintSource(p paint, st *style, ctm matrix, box func() bbox, opacity float64) source {
 	switch p.kind {
+	case paintNone:
+		return nil
 	case paintColor:
 		return solidOf(p.color, opacity)
 	case paintCurrent:
@@ -614,6 +675,9 @@ func (r *renderer) paintSource(p paint, st *style, ctm matrix, box func() bbox, 
 				}
 				return nil
 			}
+		}
+		if to := target(p.url); ref == nil && to != "" && !strings.HasPrefix(to, "#") {
+			r.note("external reference")
 		}
 		if p.fallback != nil { // a color, never another reference
 			return r.paintSource(*p.fallback, st, ctm, box, opacity)
@@ -790,6 +854,23 @@ func firstNonZero(ds ...point) point {
 	return point{}
 }
 
+// markerIsCut reports whether m's shapes reach out of its tile, where viewers
+// cut them off and kx does not.
+func (r *renderer) markerIsCut(m *node, ms *style, vbT matrix, w, h float64) bool {
+	cut, ok := r.cutMarker[m]
+	if !ok {
+		var b bbox
+		b.addBox(r.contentBox(m, ms), vbT)
+		slack := 0.02 * max(w, h) // nothing to see
+		cut = b.ok && (b.x0 < -slack || b.y0 < -slack || b.x1 > w+slack || b.y1 > h+slack)
+		if r.cutMarker == nil {
+			r.cutMarker = map[*node]bool{}
+		}
+		r.cutMarker[m] = cut
+	}
+	return cut
+}
+
 func (r *renderer) drawMarker(m *node, at point, auto float64, isStart bool, st *style, ctm matrix) {
 	ms := r.styleOf(m)
 	lc := ms.lc()
@@ -826,6 +907,9 @@ func (r *renderer) drawMarker(m *node, at point, auto float64, isStart bool, st 
 	if vb, ok := parseViewBox(m.attr("viewBox")); ok {
 		vbT = viewBoxTransform(vb, parseAspect(m.attr("preserveAspectRatio")), 0, 0, mw, mh)
 	}
+	if !ms.overflowVisible && r.markerIsCut(m, ms, vbT, mw, mh) {
+		r.note("marker clipping")
+	}
 	ref := vbT.apply(point{get("refX", 0, axisX), get("refY", 0, axisY)})
 	t = t.mul(translate(-ref.x, -ref.y)).mul(vbT)
 	if !t.valid() {
@@ -838,9 +922,16 @@ func (r *renderer) drawMarker(m *node, at point, auto float64, isStart bool, st 
 	}
 }
 
-// viewport renders a nested <svg> (or a <symbol> through <use>, with
-// the use element's size) as a new viewport.
-func (r *renderer) viewport(n *node, st *style, ctm matrix, sizeFrom *node, x, y float64, fromUse bool) {
+// placement is where a nested <svg> or a <symbol> puts its content.
+type placement struct {
+	x, y, w, h float64
+	inner      matrix // from the content to the outer coordinates
+	st         style  // with the size that % refers to
+}
+
+// place finds the placement of n. sizeFrom is n, or the use element that
+// gives the size. ok is false if nothing is shown.
+func (r *renderer) place(n *node, st *style, sizeFrom *node, x, y float64, fromUse bool) (p placement, ok bool) {
 	x += r.length(n, st, "x", axisX, 0)
 	y += r.length(n, st, "y", axisY, 0)
 	w := r.length(sizeFrom, st, "width", axisX, -1)
@@ -858,15 +949,26 @@ func (r *renderer) viewport(n *node, st *style, ctm matrix, sizeFrom *node, x, y
 		}
 	}
 	if w <= 0 || h <= 0 {
+		return p, false
+	}
+	p = placement{x: x, y: y, w: w, h: h, inner: translate(x, y), st: *st}
+	p.st.vw, p.st.vh = w, h
+	if vb, ok := parseViewBox(n.attr("viewBox")); ok {
+		p.inner = viewBoxTransform(vb, parseAspect(n.attr("preserveAspectRatio")), x, y, w, h)
+		p.st.vw, p.st.vh = vb.w, vb.h
+	}
+	return p, true
+}
+
+// viewport renders a nested <svg> (or a <symbol> through <use>, with
+// the use element's size) as a new viewport.
+func (r *renderer) viewport(n *node, st *style, ctm matrix, sizeFrom *node, x, y float64, fromUse bool) {
+	p, ok := r.place(n, st, sizeFrom, x, y, fromUse)
+	if !ok {
 		return
 	}
-	inner := ctm.mul(translate(x, y))
-	cs := *st
-	cs.vw, cs.vh = w, h
-	if vb, ok := parseViewBox(n.attr("viewBox")); ok {
-		inner = ctm.mul(viewBoxTransform(vb, parseAspect(n.attr("preserveAspectRatio")), x, y, w, h))
-		cs.vw, cs.vh = vb.w, vb.h
-	}
+	x, y, w, h := p.x, p.y, p.w, p.h
+	inner := ctm.mul(p.inner)
 	var clip [][]point
 	if !st.overflowVisible {
 		c := []point{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}
@@ -880,7 +982,7 @@ func (r *renderer) viewport(n *node, st *style, ctm matrix, sizeFrom *node, x, y
 	}
 	r.group(n, st, ctm, clip, 0, func(float64) {
 		for _, c := range n.children {
-			r.renderNode(c, &cs, inner)
+			r.renderNode(c, &p.st, inner)
 		}
 	})
 }
@@ -1179,9 +1281,12 @@ func (r *renderer) drawImage(n *node, st *style, ctm matrix, op float64) {
 	}
 	m, kind := decodeDataImage(href)
 	if m == nil {
-		if kind == "svg" {
+		switch kind {
+		case "svg":
 			r.note("SVG inside <image>")
-		} else {
+		case "large":
+			r.note("image too large")
+		default:
 			r.note("unreadable image")
 		}
 		return
@@ -1220,6 +1325,16 @@ func (r *renderer) drawImage(n *node, st *style, ctm matrix, op float64) {
 	r.target.fill(r.raster([][]point{poly}, ruleNonZero), &imageSource{m: m, inv: inv, opacity: float32(op), nearest: st.pixelated})
 }
 
+// pixelSize is the memory for a decoded pixel. A PNG may have 16 bits per
+// channel.
+func pixelSize(m color.Model) int {
+	switch m {
+	case color.RGBA64Model, color.NRGBA64Model:
+		return 8
+	}
+	return 4
+}
+
 // decodeDataImage decodes a data: URI raster image.
 func decodeDataImage(uri string) (image.Image, string) {
 	comma := strings.IndexByte(uri, ',')
@@ -1255,6 +1370,9 @@ func decodeDataImage(uri string) (image.Image, string) {
 		data = []byte(s)
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err == nil && img.TooBig(cfg.Width, cfg.Height*pixelSize(cfg.ColorModel)/4) {
+		return nil, "large"
+	}
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxImageDim || cfg.Height > maxImageDim {
 		return nil, ""
 	}

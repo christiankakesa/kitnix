@@ -152,7 +152,7 @@ func renderOne(ctx context.Context, in *core.Input, src, dst string, opt Options
 		case IsLimit(err):
 			hint := "render smaller with --width"
 			return nil, nil, core.Errf(core.ExitLimit, hint, "%s: %v", src, err)
-		case strings.HasPrefix(err.Error(), "internal error"):
+		case errors.Is(err, errInternal):
 			return nil, nil, core.Errf(core.ExitInternal, "a kx bug: please report it with the file", "%s: %v", src, err)
 		}
 		return nil, nil, core.Errf(core.ExitPrecondition, "", "%s: %v", src, err)

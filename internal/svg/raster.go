@@ -54,7 +54,9 @@ func rasterizeInto(rb *rasterBuf, polys [][]point, rule int, clip image.Rectangl
 	if !b.ok {
 		return nil
 	}
-	r := image.Rect(int(math.Floor(b.x0)), int(math.Floor(b.y0)), int(math.Ceil(b.x1))+1, int(math.Ceil(b.y1))+1).Intersect(clip)
+	// Far outside is outside: a larger number does not fit into an int.
+	whole := func(v float64) int { return int(max(-1<<40, min(v, 1<<40))) }
+	r := image.Rect(whole(math.Floor(b.x0)), whole(math.Floor(b.y0)), whole(math.Ceil(b.x1))+1, whole(math.Ceil(b.y1))+1).Intersect(clip)
 	if r.Empty() {
 		return nil
 	}
