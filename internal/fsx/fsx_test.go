@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -77,6 +78,26 @@ func TestDiscardedOutputLeavesNothing(t *testing.T) {
 	}
 	if left, err := os.ReadDir(filepath.Join(dir, "there")); err != nil || len(left) != 0 {
 		t.Errorf("left %v, %v", left, err)
+	}
+}
+
+// A link to a folder that is not there, such as an unmounted drive, stays.
+func TestBrokenLinkStays(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "out")
+	if err := os.Symlink(filepath.Join(dir, "gone"), link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	for _, p := range []string{filepath.Join(link, "f.txt"), filepath.Join(link, "a", "f.txt")} {
+		if err := WriteFileAtomic(p, []byte("x"), 0o644); err == nil || !strings.Contains(err.Error(), "is a link to nothing") {
+			t.Errorf("%s: %v", p, err)
+		}
+		if _, _, err := Output(p, 0o644); err == nil {
+			t.Errorf("%s: no error", p)
+		}
+		if _, err := os.Lstat(link); err != nil {
+			t.Fatalf("the link is gone: %v", err)
+		}
 	}
 }
 
