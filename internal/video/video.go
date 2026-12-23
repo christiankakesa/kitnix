@@ -80,7 +80,7 @@ func checkInput(in *core.Input, src string) error {
 	if err != nil {
 		return core.PathErr(src, err)
 	}
-	if fsx.IsSpecial(st) {
+	if fsx.IsPipeName(in.Path(src)) || fsx.IsSpecial(st) {
 		return core.PathErr(src, &fs.PathError{Op: "open", Path: src, Err: fsx.ErrSpecial})
 	}
 	if st.IsDir() {
