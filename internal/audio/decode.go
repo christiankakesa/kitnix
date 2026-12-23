@@ -49,6 +49,7 @@ type Source struct {
 	Vorbis   bool   // channels in Vorbis order (FL FC FR BL BR LFE), not WAVE order
 	Bytes    int64
 	Note     string // why ffmpeg decodes it, or other caveats
+	Damage   string // what ffmpeg complained about, known at the end
 
 	read  func(p []float32) (int, error) // frames read into p (len(p) multiple of Channels)
 	close func() error
@@ -446,7 +447,7 @@ func openFFmpeg(ctx context.Context, path, display, why string) (*Source, error)
 		}
 		if msg := lastLine(stderr.String()); msg != "" && !warned {
 			warned = true
-			src.Note += "; it reported errors, so some audio may be missing: " + ffPrefix.ReplaceAllString(msg, "")
+			src.Damage = "ffmpeg reported errors, so some audio may be missing: " + ffPrefix.ReplaceAllString(msg, "")
 		}
 		if err == nil || errors.Is(err, io.ErrUnexpectedEOF) {
 			err = io.EOF

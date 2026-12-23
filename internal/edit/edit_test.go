@@ -292,7 +292,7 @@ func TestFileNotes(t *testing.T) {
 				o := testutil.Exec(t, app.Registry(), dir, args...)
 				out += o.Stdout + o.Stderr
 			}
-			for _, want := range []string{"ro.txt is read-only", "a.txt was one of 2 hard links"} {
+			for _, want := range []string{"ro.txt is read-only", "a.txt is one of 2 hard links"} {
 				if strings.Count(out, want) != 1 {
 					t.Errorf("want %q once:\n%s", want, out)
 				}
@@ -303,5 +303,28 @@ func TestFileNotes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFileNotesInJSON(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs permissions that hold")
+	}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "ro.txt")
+	if err := os.WriteFile(p, []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(p, 0o555|os.ModeSetuid); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"edit", "ro.txt", "--old", "one", "--new", "two", "--json", "--dry-run"},
+		{"edit", "ro.txt", "--old", "one", "--new", "two", "--json"},
+	} {
+		o := testutil.Exec(t, app.Registry(), dir, args...)
+		if !strings.Contains(o.Stdout, `"notes":["ro.txt is read-only`) || !strings.Contains(o.Stdout, "setuid") {
+			t.Errorf("%v:\n%s%s", args, o.Stdout, o.Stderr)
+		}
 	}
 }

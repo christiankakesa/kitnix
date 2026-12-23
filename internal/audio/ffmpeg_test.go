@@ -189,7 +189,7 @@ func TestDamagedNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := kxDecode(t, p)
-	if !strings.Contains(s.Note, "reported errors") || strings.Contains(s.Note, "0x") {
-		t.Errorf("note: %s", s.Note)
+	if !strings.Contains(s.Damage, "reported errors") || strings.Contains(s.Damage, "0x") {
+		t.Errorf("damage: %s", s.Damage)
 	}
 }

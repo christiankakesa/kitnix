@@ -148,3 +148,26 @@ func TestReadManyFiles(t *testing.T) {
 		t.Errorf("--json does not name the rest: %s", o.Stdout[max(0, len(o.Stdout)-300):])
 	}
 }
+
+// The call for the files left out keeps the flags, and names files that are
+// not there.
+func TestReadManyFilesFlags(t *testing.T) {
+	dir := t.TempDir()
+	args := []string{"read", "--lines", "1:90", "--width", "80"}
+	for i := range 12 {
+		name := fmt.Sprintf("f%02d.txt", i)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(strings.Repeat("x\n", 100)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, name)
+	}
+	o := testutil.Exec(t, app.Registry(), dir, append(args, "gone.txt")...)
+	for _, want := range []string{"next: kx read f10.txt f11.txt --lines 1:90 --width 80\n", "next: kx read f00.txt --lines 21:90 --width 80\n", "error: gone.txt: no such file"} {
+		if !strings.Contains(o.Stdout, want) {
+			t.Errorf("want %q in:\n%s", want, o.Stdout[max(0, len(o.Stdout)-400):])
+		}
+	}
+	if o.Code != core.ExitNotFound {
+		t.Errorf("exit %d", o.Code)
+	}
+}

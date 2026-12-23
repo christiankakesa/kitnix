@@ -57,6 +57,11 @@ func runPatch(ctx context.Context, in *core.Input, raw string) (*core.Result, er
 	if err != nil {
 		return nil, err
 	}
+	for _, t := range targets {
+		if t.changed() && !t.create {
+			t.notes = fileNotes(t.name, t.path)
+		}
+	}
 	dry := in.Bool("dry-run")
 	if !dry {
 		if err := commit(targets); err != nil {
@@ -215,7 +220,6 @@ func commit(targets []*target) error {
 		perm := fs.FileMode(0o644)
 		if !t.create {
 			perm = t.info.Mode().Perm()
-			t.notes = fileNotes(t.name, t.path)
 		}
 		tmp, err := fsx.Stage(t.path, []byte(t.after), perm)
 		if err != nil {
@@ -355,5 +359,5 @@ func patchReport(in *core.Input, targets []*target, dry bool) *core.Result {
 		}
 		body = append([]string{s}, body...)
 	}
-	return &core.Result{Lines: body, Footer: notes, Data: map[string]any{"files": files}}
+	return &core.Result{Lines: body, Notes: notes, Data: map[string]any{"files": files}}
 }

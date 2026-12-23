@@ -350,19 +350,26 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 			return nil, core.PathErr(name, err)
 		}
 		res := report(in, name, out, changes, changed)
-		res.Footer = append(res.Footer, notes...)
+		res.Notes = notes
 		return res, nil
 	}
-	return report(in, name, out, changes, changed), nil
+	res := report(in, name, out, changes, changed)
+	if changed {
+		res.Notes = fileNotes(name, p)
+	}
+	return res, nil
 }
 
 // fileNotes says what is special about a file before it is replaced.
 func fileNotes(name, path string) (notes []string) {
 	if fsx.ReadOnly(path) {
-		notes = append(notes, name+" is read-only; it was changed all the same")
+		notes = append(notes, name+" is read-only; kx edit replaces it all the same")
 	}
 	if n := fsx.Links(path); n > 1 {
-		notes = append(notes, fmt.Sprintf("%s was one of %d hard links to the same file; the others keep the old text", name, n))
+		notes = append(notes, fmt.Sprintf("%s is one of %d hard links to the same file; the others keep the old text", name, n))
+	}
+	if st, err := os.Stat(path); err == nil && st.Mode()&(fs.ModeSetuid|fs.ModeSetgid) != 0 {
+		notes = append(notes, name+" loses its setuid or setgid bit, as with any write")
 	}
 	return notes
 }

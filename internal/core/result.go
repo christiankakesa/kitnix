@@ -21,6 +21,7 @@ import (
 type Result struct {
 	Lines  []string // body
 	Footer []string // summary lines, always shown after the body
+	Notes  []string // what to know about the result, after the footer; with --json, too
 	Data   any      // any-ok: payload for --json, of any shape; if nil, Lines are used
 	Exit   int      // ExitOK, ExitNoMatch, or a failure code when there is still output to show
 	Page   *Page    // nil when the output is complete by nature
@@ -123,7 +124,7 @@ func Render(in *Input, r *Result) string {
 		}
 		fmt.Fprintf(&b, "… output cut at %d KiB, %d more lines%s. next: lower --limit or narrow the request\n", MaxBytes/1024, cut, total)
 	}
-	for _, l := range r.Footer {
+	for _, l := range slices.Concat(r.Footer, r.Notes) {
 		b.WriteString(ClipLine(l, max(width, MaxLineRunes))) // a narrow --width must not cut a hint
 		b.WriteByte('\n')
 	}
@@ -186,6 +187,7 @@ func renderJSON(in *Input, r *Result) string {
 		// The footer explains the failure (e.g. a query error after N results).
 		out.Notes = append(out.Notes, r.Footer...)
 	}
+	out.Notes = append(out.Notes, r.Notes...)
 	if r.Page != nil {
 		page := r.Page
 		if cut != "" {
@@ -409,18 +411,25 @@ func boundJSON(v any, width int) (any, string) {
 	for most := 64; most > 0 && len(marshal(g)) > MaxJSONBytes; most /= 2 {
 		m, isObject := g.(map[string]any)
 		if !isObject {
-			g = shorten(g, most, note)
+			g = shorten(g, most, max(most, minObject), note)
 			continue
 		}
 		for k := range m { // the keys of the payload itself stay
-			m[k] = shorten(m[k], most, note)
+			m[k] = shorten(m[k], most, max(most, minObject), note)
 		}
+	}
+	// Deep trees of small objects: cut the objects, too.
+	for most := minObject / 2; most > 0 && len(marshal(g)) > MaxJSONBytes; most /= 2 {
+		g = shorten(g, most, most, note)
+	}
+	if b := marshal(g); len(b) > MaxJSONBytes { // such as a key without an end
+		return clipBytes(b, MaxJSONBytes/4), "the data, given as text,"
 	}
 	return g, cut
 }
 
-// shorten cuts every array and every object with data for keys to most.
-func shorten(v any, most int, note func(object bool)) any {
+// shorten cuts every array to most items and every object to keep keys.
+func shorten(v any, most, keep int, note func(object bool)) any {
 	switch t := v.(type) {
 	case []any:
 		if len(t) > most {
@@ -428,16 +437,16 @@ func shorten(v any, most int, note func(object bool)) any {
 			note(false)
 		}
 		for i := range t {
-			t[i] = shorten(t[i], most, note)
+			t[i] = shorten(t[i], most, keep, note)
 		}
 		return t
 	case map[string]any:
-		if keep := max(most, minObject); len(t) > keep {
+		if len(t) > keep {
 			t = firstKeys(t, keep)
 			note(true)
 		}
 		for k := range t {
-			t[k] = shorten(t[k], most, note)
+			t[k] = shorten(t[k], most, keep, note)
 		}
 		return t
 	}
