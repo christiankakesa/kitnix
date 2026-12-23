@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"regexp/syntax"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -148,12 +150,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		}
 	}
 
-	// The whole-file prefilter needs multi-line mode so ^ and $ match at line
-	// boundaries; it accepts a superset of what the per-line scan accepts.
-	pre, err := regexp.Compile("(?m)" + o.Pattern.String())
-	if err != nil {
-		pre = nil
-	}
+	pre := prefilter(o.Pattern)
 	results := make([]*FileResult, len(jobs))
 	var mu sync.Mutex
 	sum := &Summary{Missing: missing}
@@ -209,6 +206,40 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 	return sum, nil
 }
 
+// prefilter returns the pattern in a form that is matched against a whole
+// file first, to skip the line scan of files without a match. It must accept
+// every file that has a matching line, so it is nil for a pattern where that
+// is not certain.
+func prefilter(p *regexp.Regexp) *regexp.Regexp {
+	// Multi-line mode makes ^ and $ match at every line.
+	s := "(?m)" + p.String()
+	tree, err := syntax.Parse(s, syntax.Perl)
+	if err != nil || anchorsText(tree) {
+		return nil
+	}
+	pre, err := regexp.Compile(s)
+	if err != nil {
+		return nil
+	}
+	return pre
+}
+
+// anchorsText reports whether a pattern has an anchor to the start or end of
+// the text, which is each line in the scan but the file in the prefilter:
+// \A, \z, or ^ and $ after (?-m).
+func anchorsText(re *syntax.Regexp) bool {
+	return re.Op == syntax.OpBeginText || re.Op == syntax.OpEndText || slices.ContainsFunc(re.Sub, anchorsText)
+}
+
+// withoutCR drops the carriage returns the line scan drops too, so that $
+// matches at the end of a Windows line.
+func withoutCR(data []byte) []byte {
+	if bytes.Contains(data, []byte("\r\n")) {
+		data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+	}
+	return bytes.TrimSuffix(data, []byte("\r"))
+}
+
 type scanStatus int
 
 const (
@@ -233,7 +264,7 @@ func scanFile(j job, o Options, pre *regexp.Regexp) (*FileResult, scanStatus) {
 	if fsx.IsBinary(data) {
 		return nil, scanBinary
 	}
-	if pre != nil && !pre.Match(data) {
+	if pre != nil && !pre.Match(withoutCR(data)) {
 		return nil, scanOK
 	}
 	lines := bytes.Split(data, []byte("\n"))
