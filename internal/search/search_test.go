@@ -148,6 +148,14 @@ func TestUnreadable(t *testing.T) {
 			t.Errorf("%s: exit %d, want %d:\n%s%s", p, o.Code, core.ExitNotFound, o.Stdout, o.Stderr)
 		}
 	}
+	// One bad path does not hide what the others have.
+	if o := testutil.Exec(t, reg, dir, "search", "hay", "locked", "a.txt", "locked.txt"); o.Code != core.ExitOK ||
+		!strings.Contains(o.Stdout, "1: hay") || strings.Count(o.Stdout, "permission denied") != 2 {
+		t.Errorf("several paths: exit %d:\n%s%s", o.Code, o.Stdout, o.Stderr)
+	}
+	if o := testutil.Exec(t, reg, dir, "search", "hay", "locked", "locked.txt"); o.Code != core.ExitNotFound {
+		t.Errorf("only bad paths: exit %d, want %d:\n%s%s", o.Code, core.ExitNotFound, o.Stdout, o.Stderr)
+	}
 	if o := testutil.Exec(t, reg, dir, "search", "needle"); o.Code != core.ExitNoMatch || !strings.Contains(o.Stdout, "locked/") || !strings.Contains(o.Stdout, "locked.txt") {
 		t.Errorf("exit %d, want %d and both names:\n%s%s", o.Code, core.ExitNoMatch, o.Stdout, o.Stderr)
 	}

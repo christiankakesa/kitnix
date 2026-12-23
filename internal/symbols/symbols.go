@@ -224,7 +224,6 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 			jobs = append(jobs, job{osPath: osPath, display: filepath.ToSlash(p), explicit: true})
 			continue
 		}
-		walked = true
 		opt := fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"), OnUnreadable: func(rel string, err error) {
 			problems = append(problems, core.AsError(core.PathErr(fsx.Display(p, rel), err)).Msg)
 		}}
@@ -243,8 +242,12 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 			return nil
 		})
 		if err != nil {
-			return nil, core.PathErr(p, err)
+			err = core.PathErr(p, err)
+			firstErr = cmp.Or(firstErr, err)
+			problems = append(problems, core.AsError(err).Msg)
+			continue
 		}
+		walked = true
 	}
 	var files []*File
 	for _, r := range extractAll(ctx, jobs) {

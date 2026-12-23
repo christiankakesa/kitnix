@@ -92,6 +92,9 @@ func TestUnreadable(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a", "x.go"), []byte("package a\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "f.go"), []byte("package f\n\nfunc F() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chmod(locked, 0o000); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +112,11 @@ func TestUnreadable(t *testing.T) {
 		{[]string{"tree", "-g", "*.go"}, 0, "1 not readable: a/locked/"},
 		{[]string{"tree", "a", "-g", "*.rs"}, 1, "1 not readable: a/locked/"},
 		{[]string{"tree", "a/locked"}, 3, "a/locked: permission denied"},
-		{[]string{"symbols", "."}, 1, "skipped: a/locked: permission denied"},
+		{[]string{"symbols", "."}, 0, "skipped: a/locked: permission denied"},
+		{[]string{"symbols", "a/locked"}, 3, "a/locked: permission denied"},
+		{[]string{"symbols", "a/locked", "f.go"}, 0, "func F()"},
+		{[]string{"symbols", "a/locked", "f.go"}, 0, "skipped: a/locked: permission denied"},
+		{[]string{"img", "info", "a/locked", "a"}, 1, "skipped: a/locked: permission denied"},
 	} {
 		out := testutil.Exec(t, app.Registry(), dir, c.args...)
 		if got := out.Stdout + out.Stderr; out.Code != c.code || !strings.Contains(got, c.want) {
