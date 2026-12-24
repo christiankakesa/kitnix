@@ -110,22 +110,33 @@ func TestChildFormat(t *testing.T) {
 	}
 }
 
-// An MCP server whose program is updated while it runs goes on running
-// scripts: in the new version, or on Linux in the one it has.
-func TestEvalAfterUpdate(t *testing.T) {
-	dir := t.TempDir()
-	exe := filepath.Join(dir, "kx.exe")
-	copySelf(t, exe, "")
+// A process that something else ends is not said to be a fault of the script.
+func TestKilled(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs kill")
+	}
+	script.SetIsolated(true)
+	defer script.SetIsolated(false)
+	o := testutil.Exec(t, app.Registry(), t.TempDir(), "eval", "-t", "15s", `fmt.Println("before"); kx.Do("run", "--shell", "--", fmt.Sprint("kill -9 ", os.Getpid()))`)
+	if out := o.Stdout + o.Stderr; o.Code != core.ExitFailed || !strings.Contains(out, "before\nerror: script crashed: its process was ended") || !strings.Contains(out, "\nnext: check what the script did so far") {
+		t.Errorf("exit %d: %s", o.Code, out)
+	}
+}
+
+// serve starts exe as an MCP server in dir and returns how to call its tools.
+func serve(t *testing.T, exe, dir string) func(tool, arg, value string) string {
+	t.Helper()
 	cmd := exec.Command(exe, "mcp")
+	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "KX_TEST_MAIN=1")
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), &mcp.CommandTransport{Command: cmd}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cs.Close()
-	eval := func(code string) string {
+	t.Cleanup(func() { _ = cs.Close() })
+	return func(tool, arg, value string) string {
 		t.Helper()
-		r, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "eval", Arguments: map[string]any{"code": code}})
+		r, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: map[string]any{arg: value}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -134,6 +145,88 @@ func TestEvalAfterUpdate(t *testing.T) {
 			t.Fatalf("not a text: %+v", r.Content[0])
 		}
 		return text.Text
+	}
+}
+
+// block keeps the program at exe from being started, and returns how to undo it.
+func block(t *testing.T, exe string) func() {
+	t.Helper()
+	do, undo := func() error { return os.Chmod(exe, 0o644) }, func() error { return os.Chmod(exe, 0o755) }
+	if runtime.GOOS == "windows" {
+		do, undo = func() error { return os.Rename(exe, exe+".old") }, func() error { return os.Rename(exe+".old", exe) }
+	}
+	if err := do(); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if err := undo(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Without a process for it, a script does not run in an MCP server: this one
+// would make later calls work in another folder.
+func TestEvalNoProcess(t *testing.T) {
+	bin, dir := t.TempDir(), t.TempDir()
+	exe := filepath.Join(bin, "kx.exe")
+	copySelf(t, exe, "")
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"f.txt": "right", "sub/f.txt": "wrong"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call := serve(t, exe, dir)
+	unblock := block(t, exe)
+	got := call("eval", "code", `fmt.Println(os.Chdir("sub"))`)
+	if !strings.HasPrefix(got, "error: the script did not run: cannot start kx for the script: ") || !strings.Contains(got, "\nnext: try again") {
+		t.Errorf("eval: %q", got)
+	}
+	if got := call("read", "path", "f.txt"); !strings.Contains(got, "right") {
+		t.Errorf("read: %q", got)
+	}
+	unblock()
+	if got := call("eval", "code", "1+1"); got != "2\n" {
+		t.Errorf("eval, later: %q", got)
+	}
+
+	// On the command line the process is only there for the script.
+	cmd := exec.Command(exe, "eval", "-")
+	cmd.Env = append(os.Environ(), "KX_TEST_MAIN=1")
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	unblock = block(t, exe)
+	defer unblock()
+	if _, err := io.WriteString(in, "fmt.Println(os.Getpid())"); err != nil {
+		t.Fatal(err)
+	}
+	_ = in.Close()
+	if err := cmd.Wait(); err != nil || out.String() != fmt.Sprintln(cmd.Process.Pid) {
+		t.Errorf("command line: %v, %q, want the process %d", err, out.String(), cmd.Process.Pid)
+	}
+}
+
+// An MCP server whose program is updated while it runs goes on running
+// scripts: in the new version, or on Linux in the one it has.
+func TestEvalAfterUpdate(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "kx.exe")
+	copySelf(t, exe, "")
+	call := serve(t, exe, dir)
+	eval := func(code string) string {
+		t.Helper()
+		return call("eval", "code", code)
 	}
 	if got := eval("1+1"); got != "2\n" {
 		t.Fatalf("before: %q", got)

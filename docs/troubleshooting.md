@@ -31,7 +31,8 @@ names it, and so do `type -a kx` and `Get-Command kx -All`.
 An antivirus may scan the new file first. The first launches can then take
 minutes or fail with "Access is denied". The installer keeps trying for 3
 minutes. If it ends with a warning, wait a few minutes and run `kx --version`.
-Nothing needs to be excluded from the scan.
+Nothing needs to be excluded from the scan. Until then, `eval` over MCP can
+answer "cannot start kx for the script"; the other tools go on.
 
 ## Windows: backslashes or accented letters get lost
 

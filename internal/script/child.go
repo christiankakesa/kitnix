@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -130,11 +131,13 @@ func Child(reg *core.Registry) bool {
 // errNoChild: the child did not start, so the script did not run.
 var errNoChild = errors.New("cannot start kx for the script")
 
+func noChild(err error) error { return fmt.Errorf("%w: %w", errNoChild, err) }
+
 // evalChild runs a script in a child process and writes its output to w.
 func evalChild(ctx context.Context, dir, src string, timeout time.Duration, w io.Writer) (reply, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return reply{}, errNoChild
+		return reply{}, noChild(err)
 	}
 	if runtime.GOOS == "linux" {
 		// This very program, also after an update replaced its file.
@@ -154,19 +157,26 @@ func evalChild(ctx context.Context, dir, src string, timeout time.Duration, w io
 	cmd.Env = append(os.Environ(), childEnv+"=1")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return reply{}, errNoChild
+		return reply{}, noChild(err)
 	}
 	cmd.Cancel = stdin.Close // it then stops what the script started, too
 	cmd.WaitDelay = childGrace
 	std, err := newStdio(w)
 	if err != nil {
-		return reply{}, errNoChild
+		_ = stdin.Close()
+		if r, ok := cmd.Stdin.(io.Closer); ok {
+			_ = r.Close()
+		}
+		return reply{}, noChild(err)
 	}
 	defer std.close()
 	var report bytes.Buffer
 	cmd.Stdout, cmd.Stderr = std.out, &capped{buf: &report, max: maxChildErr}
 	if err := cmd.Start(); err != nil {
-		return reply{}, errNoChild
+		if ctx.Err() != nil {
+			return reply{End: ending{Kind: endError, Text: ctx.Err().Error()}}, nil
+		}
+		return reply{}, noChild(err)
 	}
 	// If this fails the child is gone, which its report explains.
 	_ = json.NewEncoder(stdin).Encode(request{Format: format, Code: src, Dir: dir, Timeout: timeout})
@@ -191,6 +201,9 @@ func evalChild(ctx context.Context, dir, src string, timeout time.Duration, w io
 // valueInPanic matches how Go prints a reflect.Value that is no string.
 var valueInPanic = regexp.MustCompile(`^<(.+) Value>$`)
 
+// noReport starts the text of a crash that the Go runtime said nothing about.
+const noReport = "its process was ended, or ended without a word: "
+
 // crash reads how the Go runtime says a program ended.
 func crash(report string, waitErr error) ending {
 	for l := range strings.Lines(report) {
@@ -212,7 +225,7 @@ func crash(report string, waitErr error) ending {
 		}
 	}
 	if waitErr != nil {
-		return ending{Kind: endCrash, Text: waitErr.Error()}
+		return ending{Kind: endCrash, Text: noReport + waitErr.Error()}
 	}
 	return ending{Kind: endCrash, Text: "it ended without a result"}
 }
