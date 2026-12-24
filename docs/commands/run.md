@@ -74,7 +74,8 @@ kx eval -f script.go
   that exact name.
 - Each script runs in a process of its own. If it crashes, with a panic in a
   goroutine or an endless recursion, the output so far is shown with exit 7, and
-  the MCP server goes on.
+  the MCP server goes on. If that process cannot start, the MCP server does not
+  run the script and says why.
 - `kx help eval` lists the packages. There is no `os/exec`, `net` or `reflect`:
   use `kx.Do("run", …)`, `kx.Do("http", …)` and `kx.Do("ws", …)`.
 

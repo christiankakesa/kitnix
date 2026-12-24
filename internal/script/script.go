@@ -152,13 +152,20 @@ func run(ctx context.Context, in *core.Input, reg *core.Registry) (*core.Result,
 	return res, err
 }
 
-// eval runs a script, in a child process if that is possible.
+// eval runs a script in a child process. Without one, it runs the script in this
+// process if that is only there for it. It does not in an MCP server, which a
+// script could end, or move to another folder, where later calls would then
+// change the wrong files.
 func eval(ctx context.Context, in *core.Input, reg *core.Registry, src string, w io.Writer) (reply, error) {
 	timeout := in.Duration("timeout")
 	if isolated {
 		rep, err := evalChild(ctx, in.Dir, src, timeout, w)
 		if !errors.Is(err, errNoChild) {
 			return rep, err
+		}
+		if in.Mode == core.ModeMCP {
+			return reply{}, &core.Error{Code: core.ExitFailed, Err: err, Msg: "the script did not run: " + err.Error(),
+				Next: "try again in a minute, as an antivirus can block a new kx for a while; the other tools go on"}
 		}
 	}
 	if timeout > 0 {
