@@ -233,7 +233,7 @@ take about 24 KB of tool descriptions, 6,000 to 7,000 tokens, before the
 agent's own prompt. Four settings help:
 
 - Serve only the core tools (`read`, `search`, `tree`, `edit`, `run`, about
-  5 KB): use `"args": ["mcp", "--tools", "core"]`, or add what the project
+  6 KB): use `"args": ["mcp", "--tools", "core"]`, or add what the project
   needs, as in `"args": ["mcp", "--tools", "core,json,symbols"]`. The other
   commands still work through the shell.
 - Shorten kx's output with `"args": ["mcp", "--tools", "core", "--limit", "60"]`.
@@ -281,6 +281,7 @@ The three files in this folder say the same thing in each tool's own file:
 
 Copy the file to your project's root. If the project already has one,
 append the text instead, for example as a "Tools: kx" section at the end.
+After an update of kx, copy it again: it names what the new version can do.
 The files hold only rules for the agent: setup stays on this page, so it
 does not cost tokens in every session. Adapt them to your project. For
 example, name the files that only their tool may change (the files already
