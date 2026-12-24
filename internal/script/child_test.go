@@ -4,14 +4,20 @@ package script_test
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/cli"
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/script"
 	"github.com/christiankakesa/kitnix/internal/testutil"
@@ -19,10 +25,143 @@ import (
 
 // The test binary is its own child process, as kx is.
 func TestMain(m *testing.M) {
+	if exe, err := os.Executable(); err == nil {
+		if v, err := os.ReadFile(exe + ".version"); err == nil {
+			core.Version = string(v)
+			_ = os.Setenv("KX_TEST_VERSION", core.Version) // for TestEvalAfterUpdate
+		}
+	}
 	if script.Child(app.Registry()) {
 		return
 	}
+	if os.Getenv("KX_TEST_MAIN") != "" {
+		script.Isolate()
+		os.Exit(cli.Main(app.Registry(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	os.Exit(m.Run())
+}
+
+// copySelf writes this test program to a file, as another version if one is
+// given, see TestMain.
+func copySelf(t *testing.T, path, version string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if version != "" {
+		if err := os.WriteFile(path+".version", []byte(version), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// What a kx and the process of a script say to each other: it changes only
+// with format in child.go, since they can be two versions. The first request is
+// that of v0.6.2 to v0.6.6.
+func TestChildFormat(t *testing.T) {
+	if got := fmt.Sprintf("%q", script.EndKinds); got != `["" "timeout" "exit" "panic" "badcode" "error" "crash"]` {
+		t.Errorf("the ways to end: %s", got)
+	}
+	// One that this version does not know is not a success.
+	if res, err := script.Failure("later"); err != nil || res.Exit != core.ExitFailed {
+		t.Errorf("an unknown way to end: %+v, %v", res, err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const code = `"Code":"fmt.Println(1+1)","Dir":"","Timeout":20000000000}`
+	const well = "\nkx-eval-reply " + `{"Refused":null,"Value":"","Printable":false,"End":{"Kind":"","Text":"","Code":0}}` + "\n"
+	for _, c := range []struct{ name, request, stdout, reply string }{
+		{"an older version", `{"Version":"v0.6.6",` + code, "2\n", well},
+		{"this format", `{"Format":1,` + code, "2\n", well},
+		{"another format", `{"Format":2,` + code, "", "\nkx-eval-reply " + `{"Refused":{"Code":7,"Msg":"kx was updated while it ran`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cmd := exec.Command(exe)
+			cmd.Env = append(os.Environ(), "KX_EVAL_CHILD=1")
+			in, err := cmd.StdinPipe() // stays open: its end stops the script
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stdout, stderr strings.Builder
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(in, c.request); err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Wait(); err != nil {
+				t.Fatal(err)
+			}
+			if stdout.String() != c.stdout || !strings.HasPrefix(stderr.String(), c.reply) {
+				t.Errorf("output %q, reply %q", stdout.String(), stderr.String())
+			}
+		})
+	}
+}
+
+// An MCP server whose program is updated while it runs goes on running
+// scripts: in the new version, or on Linux in the one it has.
+func TestEvalAfterUpdate(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "kx.exe")
+	copySelf(t, exe, "")
+	cmd := exec.Command(exe, "mcp")
+	cmd.Env = append(os.Environ(), "KX_TEST_MAIN=1")
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	eval := func(code string) string {
+		t.Helper()
+		r, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "eval", Arguments: map[string]any{"code": code}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, ok := r.Content[0].(*mcp.TextContent)
+		if !ok {
+			t.Fatalf("not a text: %+v", r.Content[0])
+		}
+		return text.Text
+	}
+	if got := eval("1+1"); got != "2\n" {
+		t.Fatalf("before: %q", got)
+	}
+	// As the installers do; on Linux and macOS the old file goes away.
+	if err := os.Rename(exe, exe+".1234.old"); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Remove(exe + ".1234.old"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copySelf(t, exe, "another")
+	want := "another\n"
+	if runtime.GOOS == "linux" {
+		want = "\n" // still the program that runs
+	}
+	if got := eval(`fmt.Println(os.Getenv("KX_TEST_VERSION"))`); got != want {
+		t.Errorf("after: %q, want %q", got, want)
+	}
+	// Scripts still have a process of their own.
+	if got := eval(`go func() { panic("boom") }(); time.Sleep(20 * time.Second)`); !strings.Contains(got, "script crashed: boom") {
+		t.Errorf("a crash: %q", got)
+	}
+	if got := eval("1+3"); got != "4\n" {
+		t.Errorf("after a crash: %q", got)
+	}
 }
 
 // A script that crashes ends its own process, not this one, and what it

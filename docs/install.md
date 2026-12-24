@@ -82,7 +82,8 @@ Both are optional, and `kx doctor` shows them. Everything else works without the
 
 Run the same command again, or `brew upgrade kx`, or `scoop update kx`. A
 running `kx mcp` keeps the old version until its session restarts, so restart
-your agent. `kx --version` prints the version on your PATH.
+your agent (on Windows and macOS, `eval` scripts already run in the new one).
+`kx --version` prints the version on your PATH.
 
 ## Remove
 

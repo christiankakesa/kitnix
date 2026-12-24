@@ -177,7 +177,8 @@ func eval(ctx context.Context, in *core.Input, reg *core.Registry, src string, w
 	return evaluate(ctx, reg, in.Dir, src, std), nil
 }
 
-// reply is what comes of a script besides its output.
+// reply is what comes of a script besides its output. Another version of kx can
+// read it: see format before changing it, ending or endKind.
 type reply struct {
 	Refused   *core.Error // it was not run
 	Value     string      // of a package main without output
@@ -256,6 +257,9 @@ func endingOf(ctx context.Context, err error) ending {
 // failure adds a bad ending to the output printed so far, with its exit code.
 func failure(res *core.Result, src string, end ending) (*core.Result, error) {
 	switch end.Kind {
+	default: // from another version of kx
+		res.Exit = core.ExitFailed
+		res.Footer = append(res.Footer, fmt.Sprintf("error: script ended in a way this kx does not know: %s %s", end.Kind, end.Text), "next: ask the user to restart the kx MCP server")
 	case endWell:
 	case endTimeout:
 		res.Exit = core.ExitTimeout
