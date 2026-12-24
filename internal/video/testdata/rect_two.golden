@@ -1,0 +1,5 @@
+$ kx video frames flip.mkv --rect 0,0,8,8 --rect 8,8,8,8 -o x
+[stderr]
+error: frames and sheet take one --rect, got 2
+next: one call for each region; sample takes several
+[exit 2]

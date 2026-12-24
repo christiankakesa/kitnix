@@ -1,0 +1,5 @@
+$ kx video sheet flip.mkv --rect '0,0,8,8=#FF0000' -o x.png
+[stderr]
+error: frames and sheet show a region, not a colour
+next: leave out =#RRGGBB here; kx video sample measures a colour
+[exit 2]

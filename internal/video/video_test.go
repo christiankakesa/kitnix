@@ -3,6 +3,8 @@
 package video_test
 
 import (
+	"image/color"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -168,6 +170,7 @@ func TestRotation(t *testing.T) {
 		{Name: "rotated_probe", Args: []string{"video", "probe", "rot.mp4"}},
 		{Name: "rotated_frames", Args: []string{"video", "frames", "rot.mp4", "--count", "1", "-o", "r"}},
 		{Name: "rotated_sheet", Args: []string{"video", "sheet", "rot.mp4", "--count", "2", "--max", "400", "-o", "r.png"}},
+		{Name: "rotated_rect", Args: []string{"video", "frames", "rot.mp4", "--count", "1", "--rect", "0,300,240,20", "-o", "part"}}, // outside the stored picture, 240 high
 	}, mask)
 }
 
@@ -200,13 +203,13 @@ func TestTimeout(t *testing.T) {
 	}
 }
 
-// sample reads regions of the picture over time. flip.mkv is red for 1 s
-// then blue for 1 s on its left half, white on its right half. It is made
-// and stored in RGB, losslessly, so every pixel and every value is exact.
-func TestSample(t *testing.T) {
-	ff := needFFmpeg(t)
+// flip makes flip.mkv: red for 1 s then blue for 1 s on its left half, white on
+// its right half. It is made and stored in RGB, losslessly, so every pixel and
+// every value is exact.
+func flip(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
-	cmd := exec.Command(ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+	cmd := exec.Command(needFFmpeg(t), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
 		"-filter_complex", "color=c=red:s=32x48:r=25:d=1[r];color=c=blue:s=32x48:r=25:d=1[b];color=c=white:s=32x48:r=25:d=2[w];"+
 			"[r][b]concat=n=2:v=1:a=0[l];[l][w]hstack=inputs=2",
 		"-c:v", "ffv1", "-pix_fmt", "bgr0", "-bitexact", "flip.mkv")
@@ -214,6 +217,50 @@ func TestSample(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("ffmpeg: %v\n%s", err, out)
 	}
+	return dir
+}
+
+// --rect of frames and sheet shows a part of the picture, enlarged by a whole
+// factor.
+func TestCloseUp(t *testing.T) {
+	dir := flip(t)
+	testutil.RunGolden(t, app.Registry(), dir, []testutil.Case{
+		{Name: "rect_sheet", Args: []string{"video", "sheet", "flip.mkv", "--count", "2", "--rect", "31,5,3,1", "--max", "160", "-o", "sheet.png"}},
+		{Name: "rect_sheet_json", Args: []string{"video", "sheet", "flip.mkv", "--count", "2", "--rect", "31,5,3,1", "--max", "160", "-o", "json.png", "--json"}},
+		{Name: "rect_sheet_tall", Args: []string{"video", "sheet", "flip.mkv", "--count", "12", "--rect", "31,0,1,48", "-o", "tall.png"}},
+		{Name: "rect_frames", Args: []string{"video", "frames", "flip.mkv", "--at", "0,1", "--rect", "0,0,32,48", "--max", "100", "-o", "f"}},
+		{Name: "rect_frames_reduced", Args: []string{"video", "frames", "flip.mkv", "--at", "0", "--rect", "0,0,32,48", "--max", "24", "-o", "small"}},
+		{Name: "rect_two", Args: []string{"video", "frames", "flip.mkv", "--rect", "0,0,8,8", "--rect", "8,8,8,8", "-o", "x"}},
+		{Name: "rect_colour", Args: []string{"video", "sheet", "flip.mkv", "--rect", "0,0,8,8=#FF0000", "-o", "x.png"}},
+		{Name: "rect_outside", Args: []string{"video", "sheet", "flip.mkv", "--rect", "60,0,8,8", "-o", "x.png"}},
+	}, mask)
+	f, err := os.Open(filepath.Join(dir, "sheet.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	m, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One column of two tiles, each 50 times larger, with its label below.
+	for _, c := range []struct {
+		x, y int
+		want color.RGBA
+	}{
+		{4, 4, color.RGBA{255, 0, 0, 255}}, {53, 53, color.RGBA{255, 0, 0, 255}}, {54, 4, color.RGBA{255, 255, 255, 255}}, {153, 53, color.RGBA{255, 255, 255, 255}},
+		{154, 4, color.RGBA{32, 32, 32, 255}}, {150, 54, color.RGBA{32, 32, 32, 255}},
+		{4, 75, color.RGBA{0, 0, 255, 255}}, {53, 124, color.RGBA{0, 0, 255, 255}}, {54, 75, color.RGBA{255, 255, 255, 255}},
+	} {
+		if got := color.RGBAModel.Convert(m.At(c.x, c.y)); got != c.want {
+			t.Errorf("pixel %d,%d is %v, want %v", c.x, c.y, got, c.want)
+		}
+	}
+}
+
+// sample reads regions of the picture over time.
+func TestSample(t *testing.T) {
+	dir := flip(t)
 	testutil.RunGolden(t, app.Registry(), dir, []testutil.Case{
 		// Odd width and position: column 31 is red or blue, 32 and 33 white.
 		{Name: "sample", Args: []string{"video", "sample", "flip.mkv", "--every", "250ms", "--rect", "0,0,32,48=#FF0000", "--rect", "31,0,3,48", "--rect", "30,0,4,48=#FFFFFF"}},

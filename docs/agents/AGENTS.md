@@ -42,9 +42,9 @@ it, call it together with other work, not in a step of its own.
   text' --new 'text'` (`--stdin`: several edits and files, all or nothing)
 - Data: `kx json f ['jq query']`, the same for `yaml` and `csv`; without a query,
   an outline. `kx http get URL`, `kx ws URL`
-- Media: `kx img`, `kx video`, `kx audio`, `kx svg`. `kx video sheet` and
-  `kx svg render` make an image to look at; `kx video sample` measures a colour
-  in a region over time.
+- Media: `kx img`, `kx video`, `kx audio`, `kx svg`. `kx video sheet` (`--rect`:
+  a close-up) and `kx svg render` make an image to look at; `kx video sample`
+  measures a colour in a region over time.
 - Programs: `kx run -- make test` (head and tail of long output, full log kept),
   `kx eval 'Go code'` for logic that no command has
 

@@ -1,0 +1,5 @@
+$ kx video sheet flip.mkv --rect 60,0,8,8 -o x.png
+[stderr]
+error: --rect 60,0,8,8 is outside the picture
+next: the video is 64x48 as displayed; kx video frames <file> --at T --max 64 shows a frame at that size
+[exit 2]
