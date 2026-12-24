@@ -11,6 +11,22 @@ import (
 	"github.com/christiankakesa/kitnix/internal/core"
 )
 
+func TestBrokenList(t *testing.T) {
+	for s, want := range map[string]bool{
+		`[sh, -c, "grep x y"]`: true,
+		`['go', 'test']`:       true,
+		`[ -f a,b ]`:           false,
+		`[[ -f a,b ]]`:         false,
+		`go test a,b`:          false,
+		`[abc]`:                false,
+		`[`:                    false,
+	} {
+		if got := brokenList([]string{s}); got != want {
+			t.Errorf("%s: %t, want %t", s, got, want)
+		}
+	}
+}
+
 func TestNotFoundHint(t *testing.T) {
 	for _, c := range []struct {
 		goos, name string

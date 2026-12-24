@@ -415,7 +415,23 @@ func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
 	}
 	o.Dir = in.Dir
 	if in.IsSet("cwd") {
-		o.Dir = in.Path(in.String("cwd"))
+		cwd := in.String("cwd")
+		o.Dir = in.Path(cwd)
+		// Starting the program would fail with an error that blames the program.
+		if st, err := os.Stat(o.Dir); err != nil {
+			e := core.PathErr(cwd, err)
+			e.Msg = "--cwd " + e.Msg
+			return nil, e
+		} else if !st.IsDir() {
+			return nil, core.UsageErr("give the folder to run in", "--cwd %s is a file, not a directory", cwd)
+		}
+	}
+	if brokenList(o.Args) {
+		return nil, core.UsageErr(`send cmd as a JSON list, every item in double quotes and \ as \\: ["go","test","./..."]; or with shell, as one string: "go test ./... | tail"`,
+			"cmd is a list written as text, and not valid JSON: %s", core.ClipLine(o.Args[0], 100))
+	}
+	if o.Shell && isShellCommand(o.Args) {
+		o.Shell = false
 	}
 	if o.Save != "" {
 		o.Save = in.Path(o.Save)
@@ -571,6 +587,31 @@ func unknownToCmd(out *Outcome) bool {
 		if strings.Contains(l, "is not recognized as an internal or external command") {
 			return true
 		}
+	}
+	return false
+}
+
+// brokenList reports whether the command is one text like [sh, -c, "a b"]: a
+// list over MCP whose JSON is not valid (core reads the valid ones). The test
+// commands "[ -f x ]" and "[[ -f x ]]" are not.
+func brokenList(args []string) bool {
+	if len(args) != 1 {
+		return false
+	}
+	s := strings.TrimSpace(args[0])
+	return len(s) > 2 && s[0] == '[' && !strings.ContainsRune(" \t[", rune(s[1])) && s[len(s)-1] == ']' && strings.Contains(s, ",")
+}
+
+// isShellCommand reports whether args are sh -c 'script' already. With --shell
+// the words are joined, so another sh -c would run only the first word of the
+// script. A script still in quotes is meant to be joined.
+func isShellCommand(args []string) bool {
+	if len(args) != 3 || strings.HasPrefix(args[2], "'") || strings.HasPrefix(args[2], `"`) {
+		return false
+	}
+	switch strings.TrimSuffix(filepath.Base(args[0]), ".exe") {
+	case "sh", "bash", "dash", "zsh":
+		return args[1] == "-c" || args[1] == "-lc"
 	}
 	return false
 }

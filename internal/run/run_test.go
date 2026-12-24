@@ -148,6 +148,44 @@ func TestShell(t *testing.T) {
 	}
 }
 
+// sh -c 'script' with --shell runs the whole script, not its first word.
+func TestShellTwice(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh")
+	}
+	for _, args := range [][]string{
+		{"sh", "-c", "echo abc | tr a-c x-z"},
+		{"sh", "-c", "'echo abc | tr a-c x-z'"},
+		{"sh", "-c", "'echo abc'", "|", "tr", "a-c", "x-z"},
+	} {
+		o := testutil.Exec(t, app.Registry(), t.TempDir(), append([]string{"run", "--shell", "--"}, args...)...)
+		if o.Code != 0 || !strings.Contains(o.Stdout, "\nxyz\n") {
+			t.Errorf("%q: exit %d:\n%s%s", args, o.Code, o.Stdout, o.Stderr)
+		}
+	}
+}
+
+// A bad --cwd is named, instead of blaming the program.
+func TestBadCwd(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		cwd  string
+		code int
+		want string
+	}{
+		{"nope", core.ExitNotFound, "error: --cwd nope: no such file or directory\n"},
+		{"file", core.ExitUsage, "error: --cwd file is a file, not a directory\n"},
+	} {
+		o := testutil.Exec(t, app.Registry(), dir, "run", "--cwd", c.cwd, "--", "go", "version")
+		if o.Code != c.code || !strings.Contains(o.Stderr, c.want) {
+			t.Errorf("%s: exit %d, want %d with %q in:\n%s", c.cwd, o.Code, c.code, c.want, o.Stderr)
+		}
+	}
+}
+
 func TestTimeoutKillsGrandchildren(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("process groups are POSIX")
