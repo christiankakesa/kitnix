@@ -142,6 +142,7 @@ type Input struct {
 	Offset int
 	JSON   bool
 	Whole  bool // the call is kx.Data in kx eval
+	Piped  bool // set by a command that read Stdin: another call needs it again
 
 	vals  map[string]any // parsed flag values (explicitly set only)
 	order []string       // flag names in the order the user set them

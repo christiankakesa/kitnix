@@ -36,6 +36,18 @@ func TestWidth(t *testing.T) {
 	if out := search("--width", width, "--json"); !strings.Contains(out, `"`+line+`"`) {
 		t.Errorf("--width %s --json: not whole", width)
 	}
+	// All of the data is whole lines, too.
+	o := testutil.Exec(t, app.Registry(), dir, "eval", `d, err := kx.Data("search", "NEEDLE"); fmt.Println(len([]rune(kx.Str(d, "matches.1.text"))), err)`)
+	if o.Stdout != width+" <nil>\n" {
+		t.Errorf("kx.Data: %q %s", o.Stdout, o.Stderr)
+	}
+	// 15,000 characters, but more bytes than one output shows.
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte(strings.Repeat("漢", 15000)+"NEEDLE\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "search", "NEEDLE"); o.Code != core.ExitOK || strings.Contains(o.Stdout, "hint: ") {
+		t.Errorf("a hint for a line that is never shown whole: %s", o.Stdout)
+	}
 }
 
 // Text that is piped to kx without the path - is not searched, and a note says
@@ -108,6 +120,8 @@ func TestGolden(t *testing.T) {
 		{Name: "width_zero", Args: []string{"search", "NEEDLE", "--width", "0"}},
 		{Name: "stdin", Args: []string{"search", "b", "-", "main.go", "-C", "1"}, Stdin: "a\nb\nc\n"},
 		{Name: "stdin_no_match", Args: []string{"search", "nothing", "-"}, Stdin: "a\n"},
+		{Name: "stdin_twice", Args: []string{"search", "b", "-", "-", "-c"}, Stdin: "a\nb\n"},
+		{Name: "stdin_paged", Args: []string{"search", "b", "-", "--limit", "2"}, Stdin: "b1\nb2\nb3\n"},
 		{Name: "crlf", Args: []string{"search", "second", "crlf.txt"}},
 		{Name: "paged", Args: []string{"search", "line", "big.txt", "--limit", "3"}},
 		{Name: "paged_offset", Args: []string{"search", "line", "big.txt", "--limit", "3", "--offset", "3"}},

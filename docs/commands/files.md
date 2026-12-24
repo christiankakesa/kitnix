@@ -36,9 +36,9 @@ internal/edit/edit.go
 
 Patterns use Go's RE2 syntax: no lookaround, no backreferences.
 
-A line over 240 characters is cut around the match; `--width N` shows more, and
-the output names the N that shows it whole. Without a path, kx searches the
-folder also when text is piped to it, and a note says so.
+A line over 240 characters is cut around the match. `--width N` shows more, and a
+hint names the N that shows the matching lines whole, up to 16 KB. Without a path,
+kx searches the folder also when text is piped to it, and a note says so.
 
 The last line also counts what was not searched: binary files, files over 50 MB,
 and files and directories that cannot be read. With `--json` they are under

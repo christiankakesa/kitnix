@@ -84,8 +84,8 @@ type Match struct {
 	Line int    `json:"line"`
 	Col  int    `json:"col"` // 1-based byte column of the match start
 	Text string `json:"text"`
-	// cut is the length of the line in characters if Text is only a part of it.
-	cut int
+	// The length of the line if Text is only a part of it.
+	chars, bytes int
 }
 
 // FileResult holds the matches in one file.
@@ -131,9 +131,13 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		failed = core.PathErr(p, err)
 		missing = append(missing, core.AsError(failed).Msg)
 	}
+	piped := false
 	for _, p := range o.Paths {
 		if p == "-" && o.Stdin != nil {
-			jobs = append(jobs, job{display: p, idx: len(jobs), named: true, stdin: o.Stdin})
+			if !piped { // it can be read once
+				jobs = append(jobs, job{display: p, idx: len(jobs), named: true, stdin: o.Stdin})
+			}
+			piped = true
 			continue
 		}
 		osPath := p
@@ -349,7 +353,7 @@ func scanFile(j job, o Options, pre *regexp.Regexp) scanResult {
 		}
 		m := Match{Path: j.display, Line: i + 1, Col: loc[0] + 1, Text: core.ClipAround(string(l), loc[0], loc[1], o.Width)}
 		if core.Clipped(string(l), o.Width) {
-			m.cut = utf8.RuneCount(l)
+			m.chars, m.bytes = utf8.RuneCount(l), len(l)
 		}
 		r.Matches = append(r.Matches, m)
 		if o.Before > 0 || o.After > 0 {
@@ -440,7 +444,11 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	stored := MaxStored
 	if in.WholeData() {
 		stored = math.MaxInt
+		if !in.IsSet("width") {
+			width = MaxFileSize
+		}
 	}
+	in.Piped = in.Stdin != nil && slices.Contains(paths, "-")
 	sum, err := Search(ctx, Options{
 		Pattern: re, Paths: paths, Dir: in.Dir, Globs: in.Strings("glob"),
 		Before: before, After: after, MaxPerFile: stored, Width: width, Stdin: in.Stdin,
@@ -651,12 +659,12 @@ func matchList(in *core.Input, sum *Summary) *core.Result {
 	}
 	res.Footer = []string{fmt.Sprintf("%s in %s (%s)", plural(sum.Total, "match"), plural(len(sum.Files), "file"), scanned(sum))}
 	window := all[start:shown]
-	longest := 0
+	chars, size := 0, 0
 	for _, m := range window {
-		longest = max(longest, m.cut)
+		chars, size = max(chars, m.chars), max(size, m.bytes)
 	}
-	if longest > 0 && longest <= core.MaxBytes/2 {
-		res.Footer = append(res.Footer, fmt.Sprintf("hint: long lines are cut around the match; --width %d shows them whole", longest))
+	if chars > 0 && size <= core.MaxBytes/2 {
+		res.Footer = append(res.Footer, fmt.Sprintf("hint: long lines are cut around the match; --width %d shows them whole", chars))
 	}
 	// The lines are cut already: leave room for the line number and the marks.
 	res.Width = max(core.MaxLineRunes, 2*min(in.Int("width"), MaxFileSize))

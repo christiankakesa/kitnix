@@ -138,6 +138,16 @@ func Render(in *Input, r *Result) string {
 	return b.String()
 }
 
+// nextCall is the call for the next page. Without the same text in its standard
+// input, it would find nothing there and say so, which reads as the end.
+func (in *Input) nextCall(p *Page) string {
+	call := in.Invocation(p.Next)
+	if in.Piped {
+		return "pipe the same text again to " + call
+	}
+	return call
+}
+
 func (r *Result) width() int {
 	if r.Width > 0 {
 		return r.Width
@@ -148,7 +158,7 @@ func (r *Result) width() int {
 func truncationLine(in *Input, p *Page) string {
 	s := fmt.Sprintf("… truncated: %s %d-%d of %d shown.", p.Unit, p.Start+1, p.End, p.Total)
 	if p.Next != nil {
-		s += " next: " + in.Invocation(p.Next)
+		s += " next: " + in.nextCall(p)
 	}
 	return s
 }
@@ -209,7 +219,7 @@ func renderJSON(in *Input, r *Result) string {
 		}
 		jp := &jsonPage{Unit: page.Unit, Start: page.Start, End: page.End, Total: page.Total}
 		if page.More() && page.Next != nil {
-			jp.Next = in.Invocation(page.Next)
+			jp.Next = in.nextCall(page)
 		}
 		out.Page = jp
 	}
