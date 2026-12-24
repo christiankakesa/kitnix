@@ -4,11 +4,11 @@ package script_test
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -61,8 +61,48 @@ func copySelf(t *testing.T, path, version string) {
 	}
 }
 
+// What a kx and the process of a script say to each other: it changes only
+// with format in child.go, since they can be two versions. The first request is
+// that of v0.6.2 to v0.6.6.
+func TestChildFormat(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const code = `"Code":"fmt.Println(1+1)","Dir":"","Timeout":20000000000}`
+	const well = "\nkx-eval-reply " + `{"Refused":null,"Value":"","Printable":false,"End":{"Kind":"","Text":"","Code":0}}` + "\n"
+	for _, c := range []struct{ name, request, stdout, reply string }{
+		{"an older version", `{"Version":"v0.6.6",` + code, "2\n", well},
+		{"this format", `{"Format":1,` + code, "2\n", well},
+		{"another format", `{"Format":2,` + code, "", "\nkx-eval-reply " + `{"Refused":{"Code":7,"Msg":"kx was updated while it ran`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cmd := exec.Command(exe)
+			cmd.Env = append(os.Environ(), "KX_EVAL_CHILD=1")
+			in, err := cmd.StdinPipe() // stays open: its end stops the script
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stdout, stderr strings.Builder
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(in, c.request); err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Wait(); err != nil {
+				t.Fatal(err)
+			}
+			if stdout.String() != c.stdout || !strings.HasPrefix(stderr.String(), c.reply) {
+				t.Errorf("output %q, reply %q", stdout.String(), stderr.String())
+			}
+		})
+	}
+}
+
 // An MCP server whose program is updated while it runs goes on running
-// scripts, with the version it has.
+// scripts, in the new version.
 func TestEvalAfterUpdate(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "kx.exe")
@@ -80,7 +120,10 @@ func TestEvalAfterUpdate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		text, _ := r.Content[0].(*mcp.TextContent)
+		text, ok := r.Content[0].(*mcp.TextContent)
+		if !ok {
+			t.Fatalf("not a text: %+v", r.Content[0])
+		}
 		return text.Text
 	}
 	if got := eval("1+1"); got != "2\n" {
@@ -96,14 +139,7 @@ func TestEvalAfterUpdate(t *testing.T) {
 		}
 	}
 	copySelf(t, exe, "another")
-	got := eval("1+2")
-	if runtime.GOOS == "darwin" {
-		if !strings.HasPrefix(got, "3\n") || !strings.Contains(got, "note: kx was updated") {
-			t.Errorf("after: %q", got)
-		}
-		return
-	}
-	if got != "3\n" {
+	if got := eval("1+2"); got != "3\n" {
 		t.Errorf("after: %q", got)
 	}
 	// Scripts still have a process of their own.
@@ -112,22 +148,6 @@ func TestEvalAfterUpdate(t *testing.T) {
 	}
 	if got := eval("1+3"); got != "4\n" {
 		t.Errorf("after a crash: %q", got)
-	}
-}
-
-// Without a program of the same version, the script runs in this process, once,
-// and the output says so.
-func TestEvalOtherVersion(t *testing.T) {
-	other := filepath.Join(t.TempDir(), "kx.exe")
-	copySelf(t, other, "another")
-	script.SetIsolated(true)
-	defer script.SetIsolated(false)
-	script.SetProgram(other)
-	defer script.SetProgram("")
-	o := testutil.Exec(t, app.Registry(), t.TempDir(), "eval", `fmt.Println(os.Getpid())`)
-	pid, rest, _ := strings.Cut(o.Stdout, "\n")
-	if o.Code != core.ExitOK || pid != strconv.Itoa(os.Getpid()) || strings.Count(rest, "note: kx was updated") != 1 {
-		t.Errorf("exit %d: %s%s", o.Code, o.Stdout, o.Stderr)
 	}
 }
 

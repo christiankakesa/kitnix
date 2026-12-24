@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"regexp"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -48,17 +49,21 @@ const (
 	childGrace = 2400 * time.Millisecond // the process of the script
 )
 
+// format numbers what the two processes say to each other: request, reply and
+// replyMark. An update can replace the file of kx while an MCP server runs, and
+// its scripts then run in the new version, which is fine as long as both
+// understand each other. Raise it with any change that the other side would get
+// wrong; TestChildFormat shows one.
+const format = 1
+
 type request struct {
-	Version string
+	Format  int // 0 from v0.6.2 to v0.6.6, which is 1
 	Code    string
 	Dir     string
 	Timeout time.Duration
 }
 
 var isolated bool
-
-// program finds the program to start; a test starts another one.
-var program = thisProgram
 
 // Isolate makes eval run scripts in a child process. Only a program that calls
 // Child first can do this, as the child is the same program.
@@ -89,11 +94,9 @@ func Child(reg *core.Registry) bool {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		cancel()
 	}()
-	// The parent runs the script itself then. One up to v0.6.6 does not know
-	// Replaced, and shows the error.
-	rep := reply{Replaced: true, Refused: &core.Error{Code: core.ExitFailed, Msg: "kx was updated while this MCP server ran, and its eval cannot go on; its other tools can",
-		Next: "ask the user to restart the kx MCP server (Claude Code: /mcp reconnect kx)"}}
-	if req.Version == core.Version {
+	rep := reply{Refused: &core.Error{Code: core.ExitFailed, Msg: "kx was updated while it ran, and eval cannot go on; the other tools can",
+		Next: "ask the user to restart the kx MCP server"}}
+	if max(req.Format, 1) == format {
 		in, err := os.Open(os.DevNull)
 		if err != nil {
 			return true
@@ -127,9 +130,15 @@ var errNoChild = errors.New("cannot start kx for the script")
 
 // evalChild runs a script in a child process and writes its output to w.
 func evalChild(ctx context.Context, dir, src string, timeout time.Duration, w io.Writer) (reply, error) {
-	exe, err := program()
+	exe, err := os.Executable()
 	if err != nil {
 		return reply{}, errNoChild
+	}
+	if runtime.GOOS == "linux" {
+		// This very program, also after an update replaced its file.
+		if _, err := os.Stat("/proc/self/exe"); err == nil {
+			exe = "/proc/self/exe"
+		}
 	}
 	// The child ends by itself; this is for one that cannot.
 	limited := ctx
@@ -158,7 +167,7 @@ func evalChild(ctx context.Context, dir, src string, timeout time.Duration, w io
 		return reply{}, errNoChild
 	}
 	// If this fails the child is gone, which its report explains.
-	_ = json.NewEncoder(stdin).Encode(request{Version: core.Version, Code: src, Dir: dir, Timeout: timeout})
+	_ = json.NewEncoder(stdin).Encode(request{Format: format, Code: src, Dir: dir, Timeout: timeout})
 	waitErr := cmd.Wait()
 
 	b := report.Bytes()
