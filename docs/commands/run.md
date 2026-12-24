@@ -28,9 +28,12 @@ ok  	github.com/christiankakesa/kitnix/internal/gitignore	0.002s
 kx exits 0 if the program succeeded and 7 if it failed; the program's own exit
 code is on the first line. When lines are left out, the full output is in the
 log file named there; `--save FILE` puts it where you want. If that file cannot be
-written whole (a full disk), kx says so, and with `--save` it exits 7.
+written whole (a full disk), kx says so, and with `--save` it exits 7. Over MCP
+there is no exit code of kx: the first line has the program's, and a failed
+program is an error result.
 
-- `--shell` uses `sh -c`, and `cmd /C` on Windows.
+- `--shell` uses `sh -c`, and `cmd /C` on Windows. `sh -c 'script'` given with
+  `--shell` runs once, as it is.
 - `--times N` runs one after the other, up to 1000 times. `--timeout` is for each
   run, and the first timeout stops the series. The output shown is that of the
   first failed run, else of the last. Times include starting the program.
