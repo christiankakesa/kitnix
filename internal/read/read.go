@@ -246,7 +246,7 @@ func show(in *core.Input) (*core.Result, error) {
 
 func single(in *core.Input, rng Range) (*core.Result, error) {
 	name := in.Args[0]
-	f, err := Read(in.Path(name), name, rng, in.Limit)
+	f, err := Read(in.Path(name), name, rng, in.MaxItems())
 	if err != nil {
 		return nil, err
 	}
@@ -318,8 +318,8 @@ func block(f *File) []string {
 }
 
 func multi(in *core.Input, rng Range) (*core.Result, error) {
-	per := in.Limit
-	if !in.IsSet("limit") {
+	per, most := in.MaxItems(), in.MaxItems()
+	if !in.IsSet("limit") && !in.WholeData() {
 		per = max(in.Limit/len(in.Args), 20)
 	}
 	res := &core.Result{}
@@ -340,7 +340,7 @@ func multi(in *core.Input, rng Range) (*core.Result, error) {
 		}
 	}
 	for i, name := range in.Args {
-		if used >= in.Limit && !in.IsSet("limit") {
+		if used >= most && !in.IsSet("limit") {
 			for _, r := range in.Args[i:] {
 				if _, err := os.Stat(in.Path(r)); err != nil {
 					failure(r, err)

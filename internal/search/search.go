@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -397,9 +398,13 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if before < 0 || after < 0 {
 		return nil, core.UsageErr("use -C, -A or -B with 0 or more", "context lines must not be negative")
 	}
+	stored := MaxStored
+	if in.WholeData() {
+		stored = math.MaxInt
+	}
 	sum, err := Search(ctx, Options{
 		Pattern: re, Paths: paths, Dir: in.Dir, Globs: in.Strings("glob"),
-		Before: before, After: after, MaxPerFile: MaxStored,
+		Before: before, After: after, MaxPerFile: stored,
 		Walk: fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore")},
 	})
 	if err != nil {
@@ -528,8 +533,8 @@ func fileList(in *core.Input, sum *Summary) *core.Result {
 func matchList(in *core.Input, sum *Summary) *core.Result {
 	// The per-file cap spreads results over files; with a single file it only
 	// applies when asked for, so paging can walk the whole file.
-	capPer := MaxStored
-	if len(sum.Files) > 1 || in.IsSet("max-per-file") {
+	capPer := math.MaxInt // of those stored
+	if len(sum.Files) > 1 && !in.WholeData() || in.IsSet("max-per-file") {
 		capPer = in.Int("max-per-file")
 	}
 	var all []Match
@@ -546,7 +551,7 @@ func matchList(in *core.Input, sum *Summary) *core.Result {
 	start := min(in.Offset, len(all))
 	res := &core.Result{}
 	var ends []int
-	budget := in.Limit
+	budget := in.MaxItems()
 	shown := start
 	curPath := ""
 	lastLine := 0
