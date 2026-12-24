@@ -10,6 +10,7 @@ import (
 	"net/http/httptrace"
 	"net/netip"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -33,22 +34,69 @@ type guard struct {
 
 // privateError refuses an address that a redirect leads to.
 type privateError struct {
-	addr netip.Addr
+	addr string
 }
 
 func (e *privateError) Error() string {
-	return fmt.Sprintf("redirect to the private address %s", e.addr)
+	return "redirect to the private address " + e.addr
 }
 
-// sharedNet is the address space between a provider and its customers
-// (RFC 6598), which VPNs and some clouds use for their own services.
-var sharedNet = netip.MustParsePrefix("100.64.0.0/10")
+// privateNets are networks that are not the public internet and that netip has
+// no method for.
+var privateNets = []netip.Prefix{
+	// Between a provider and its customers (RFC 6598); VPNs and some clouds use
+	// it for their own services.
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("fec0::/10"),      // the older form of fc00::/7
+	netip.MustParsePrefix("64:ff9b:1::/48"), // NAT64 inside one network (RFC 8215)
+}
 
-// isPrivate reports whether an address is this machine's or of a network that
-// is not the public internet.
+// nat64 holds IPv4 addresses, in the last 4 bytes, for networks with IPv6 only.
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")
+
+// isPrivate reports whether an address is one of this machine or of a network
+// that is not the public internet.
 func isPrivate(ap netip.AddrPort) bool {
-	a := ap.Addr().Unmap()
-	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsUnspecified() || sharedNet.Contains(a)
+	a := ap.Addr().Unmap().WithZone("")
+	if nat64.Contains(a) {
+		b := a.As16()
+		a = netip.AddrFrom4([4]byte(b[12:]))
+	}
+	if a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsUnspecified() {
+		return true
+	}
+	for _, p := range privateNets {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	own, _ := net.InterfaceAddrs() // without them, the ranges above still hold
+	return isOwn(a, own)
+}
+
+// isOwn reports whether a is one of own, the addresses of this machine, or in
+// the same IPv6 network: a public address there can still be behind the user's
+// firewall.
+func isOwn(a netip.Addr, own []net.Addr) bool {
+	for _, o := range own {
+		n, ok := o.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		ip, ok := netip.AddrFromSlice(n.IP)
+		if !ok {
+			continue
+		}
+		ip = ip.Unmap()
+		bits := ip.BitLen()
+		if ip.Is6() {
+			bits = 64
+		}
+		if netip.PrefixFrom(ip, bits).Contains(a) {
+			return true
+		}
+	}
+	return false
 }
 
 // client returns a client that follows redirects under the guard. It has its
@@ -63,23 +111,25 @@ func (g *guard) client(timeout time.Duration) *http.Client {
 			DialContext:         d.DialContext,
 			ForceAttemptHTTP2:   true, // off by default with a dialer of one's own
 			TLSHandshakeTimeout: 10 * time.Second,
+			// Closing the idle connections misses one whose request has just
+			// timed out; it would stay open as long as the server likes.
+			IdleConnTimeout: time.Second,
 		},
 		CheckRedirect: g.redirect,
 	}
 }
 
-// watch returns a context that tells the guard where the first connection of
-// req goes.
-func (g *guard) watch(req *http.Request) context.Context {
+// watch returns a context, for req, that tells the guard where the first
+// connection goes.
+func (g *guard) watch(ctx context.Context, req *http.Request) context.Context {
 	proxied := g.proxied(req)
-	return httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{GotConn: func(c httptrace.GotConnInfo) {
+	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(c httptrace.GotConnInfo) {
 		if g.started {
 			return
 		}
 		g.started = true
 		if proxied {
-			ap, ok := literal(req.URL)
-			g.public = !ok || !g.private(ap)
+			g.public = !g.privateHost(req.URL)
 			return
 		}
 		ap, err := netip.ParseAddrPort(c.Conn.RemoteAddr().String())
@@ -98,8 +148,8 @@ func (g *guard) redirect(req *http.Request, via []*http.Request) error {
 	}
 	proxied := g.proxied(req)
 	g.check.Store(g.public && !proxied) // the proxy itself may well be private
-	if ap, ok := literal(req.URL); ok && proxied && g.public && g.private(ap) {
-		return &privateError{addr: ap.Addr()}
+	if g.public && proxied && g.privateHost(req.URL) {
+		return &privateError{addr: req.URL.Hostname()}
 	}
 	return nil
 }
@@ -114,13 +164,20 @@ func (g *guard) control(_, address string, _ syscall.RawConn) error {
 		return fmt.Errorf("check the address of a redirect: %w", err)
 	}
 	if g.private(ap) {
-		return &privateError{addr: ap.Addr()}
+		return &privateError{addr: ap.Addr().String()}
 	}
 	return nil
 }
 
-// literal returns the IP address written in a URL, if its host is one.
-func literal(u *url.URL) (netip.AddrPort, bool) {
-	a, err := netip.ParseAddr(u.Hostname())
-	return netip.AddrPortFrom(a, 0), err == nil
+// privateHost reports whether the host written in a URL is a private address,
+// for a proxy, which resolves it: also in a spelling that only some resolvers
+// know, such as 2852039166 or 0x7f.1, whatever its value. No public name ends
+// in a number.
+func (g *guard) privateHost(u *url.URL) bool {
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if a, err := netip.ParseAddr(host); err == nil {
+		return g.private(netip.AddrPortFrom(a, 0))
+	}
+	last := host[strings.LastIndexByte(host, '.')+1:]
+	return last == "localhost" || strings.HasPrefix(last, "0x") || last != "" && strings.Trim(last, "0123456789") == ""
 }

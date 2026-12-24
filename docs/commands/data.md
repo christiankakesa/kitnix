@@ -54,11 +54,11 @@ V=$(kx http 'https://go.dev/dl/?mode=json' --jq '.[0].version' -r -q)
 the result alone. When the exit code is not 0, the status is there. `ws` has it too,
 where a `--jq` query that finds nothing, or only `null`, then exits 1.
 
-Up to 5 redirects are followed, but none from a public address to a loopback,
-private or link-local one (exit 4): a web page must not choose what kx reads on
-your machine or network. An address you give works, such as
-`http://localhost:3000`. Behind a proxy, kx does not see where a host name leads,
-and checks only an IP address written in the URL.
+Up to 5 redirects are followed. When you give a public address, none may lead to
+your machine or a private network (exit 4): a web page must not choose what kx
+reads there. When you give a private one, such as `http://localhost:3000`, all are
+followed. Behind a proxy, kx does not see where a host name leads, and checks
+only an IP address written in the URL.
 
 ## ws
 

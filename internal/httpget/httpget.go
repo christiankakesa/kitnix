@@ -126,7 +126,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if in.IsSet("jq") && req.Header.Get("Accept") == "" {
 		req.Header.Set("Accept", "application/json")
 	}
-	resp, err := fetch(req, in.Duration("timeout"), maxSize, &guard{private: isPrivate, proxy: http.ProxyFromEnvironment})
+	resp, err := fetch(ctx, req, in.Duration("timeout"), maxSize, &guard{private: isPrivate, proxy: http.ProxyFromEnvironment})
 	if err != nil {
 		return nil, err
 	}
@@ -162,16 +162,16 @@ func SetHeaders(req *http.Request, headers []string) error {
 	return nil
 }
 
-func fetch(req *http.Request, timeout time.Duration, maxSize int64, g *guard) (*response, error) {
+func fetch(ctx context.Context, req *http.Request, timeout time.Duration, maxSize int64, g *guard) (*response, error) {
 	client := g.client(timeout)
 	defer client.CloseIdleConnections()
 	start := time.Now()
-	resp, err := client.Do(req.WithContext(g.watch(req)))
+	resp, err := client.Do(req.WithContext(g.watch(ctx, req)))
 	if err != nil {
 		var ue *url.Error
 		var pe *privateError
 		if errors.As(err, &ue) && errors.As(err, &pe) {
-			return nil, core.Errf(core.ExitPrecondition, "a public server chose that address, on this machine or its network; fetch it by its own URL only if you know what it is",
+			return nil, core.Errf(core.ExitPrecondition, "a server chose that address, on this machine or its network; fetch it by its own URL only if you know what it is",
 				"%s: not followed: it redirects to %s, at the private address %s", req.URL, ue.URL, pe.addr)
 		}
 		return nil, NetErr(req.URL.String(), timeout, err)
