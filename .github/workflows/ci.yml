@@ -42,6 +42,15 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
+      # Without ffmpeg the video and audio tests that need it skip. Here they
+      # must run, and KX_REQUIRE_FFMPEG makes them fail instead.
+      - if: matrix.os == 'ubuntu-latest'
+        name: ffmpeg
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
+          echo KX_REQUIRE_FFMPEG=1 >> "$GITHUB_ENV"
       # -count=1: golden tests read files; never trust the test cache in CI.
       - run: go test -count=1 ./...
 
