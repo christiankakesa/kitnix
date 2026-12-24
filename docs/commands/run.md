@@ -31,7 +31,8 @@ log file named there, which is removed after 7 days, when kx writes another one;
 `--save FILE` puts it where you want and is never removed. If that file cannot be
 written whole (a full disk), kx says so, and with `--save` it exits 7. Over MCP
 there is no exit code of kx: the first line has the program's, and a failed
-program is an error result.
+program is an error result. Every 10 seconds, a call that still runs says so to a
+client that asks for progress, so that a long, silent program is not given up.
 
 - `--shell` uses `sh -c`, and `cmd /C` on Windows. `sh -c 'script'` given with
   `--shell` runs once, as it is.

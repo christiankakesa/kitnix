@@ -186,7 +186,7 @@ func ServerWith(reg *core.Registry, set map[string]bool, limit int) *mcp.Server 
 		if c.Name == "mcp" || (set != nil && !set[c.Name]) {
 			continue
 		}
-		s.AddTool(&mcp.Tool{Name: c.Name, Description: description(c), InputSchema: Schema(c, limit)}, handler(c, limit))
+		s.AddTool(&mcp.Tool{Name: c.Name, Description: description(c), InputSchema: Schema(c, limit)}, handler(c, limit, progressEvery))
 	}
 	return s
 }
@@ -276,8 +276,47 @@ func flagSchema(f core.Flag) map[string]any {
 	return m
 }
 
-func handler(c *core.Command, limit int) mcp.ToolHandler {
+// progressEvery is how often a call that still runs says so. Some clients give
+// up after 30 seconds without a word.
+const progressEvery = 10 * time.Second
+
+// stillRunning tells the client, every so often, that its call is being worked
+// on, if it asked for that with a progress token: clients drop a call that is
+// silent for long, whatever the timeout of the call itself. stop ends it and
+// returns once nothing more is sent, as nothing may follow the answer.
+func stillRunning(ctx context.Context, req *mcp.CallToolRequest, every time.Duration) (stop func()) {
+	token := req.Params.GetProgressToken()
+	if token == nil {
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		start, tick := time.Now(), time.NewTicker(every)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			took := time.Since(start)
+			if req.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{ProgressToken: token,
+				Progress: took.Seconds(), Message: fmt.Sprintf("kx %s: running for %s", req.Params.Name, took.Round(time.Second))}) != nil {
+				return // the client has gone, or the call has ended
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
+func handler(c *core.Command, limit int, every time.Duration) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		defer stillRunning(ctx, req, every)()
 		params := map[string]any{}
 		if len(req.Params.Arguments) > 0 {
 			dec := json.NewDecoder(bytes.NewReader(req.Params.Arguments))
