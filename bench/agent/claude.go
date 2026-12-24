@@ -166,13 +166,25 @@ func command(ctx context.Context, o options, v variant, tmp, work string) (*exec
 		args = append(args, "--mcp-config", string(mcp))
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
-	cmd := exec.CommandContext(ctx, o.claude, args...)
+	name, args := privateTemp(o.claude, args, tmp, work)
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = work
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = append(cleanEnv(os.Environ()), "PATH="+path, "HOME="+home, "USERPROFILE="+home, "GOCACHE="+goCache(ctx), "PYTHONUSERBASE="+pythonBase(ctx),
 		"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CODE_MAX_RETRIES=4")
 	cmd.Env = append(cmd.Env, o.env...)
 	return cmd, cancel, nil
+}
+
+// privateTemp gives the program a /tmp of its own, where bwrap is installed
+// (Linux). Agents write there whatever TMPDIR says, and a run that finds the
+// files of an earlier one is slowed down by them, or helped.
+func privateTemp(program string, args []string, tmp, work string) (string, []string) {
+	bwrap, err := exec.LookPath("bwrap")
+	if err != nil {
+		return program, args
+	}
+	return bwrap, append([]string{"--dev-bind", "/", "/", "--tmpfs", "/tmp", "--bind", tmp, tmp, "--chdir", work, "--die-with-parent", "--", program}, args...)
 }
 
 // goCache keeps the user's build cache: without it, the first go test of each

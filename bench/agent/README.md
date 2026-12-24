@@ -30,7 +30,7 @@ go run ./bench/agent -paid -max-usd 20  # costs money
 go run ./bench/agent -report bench/results/agent-…
 ```
 
-It needs Claude Code, Go and ffmpeg. The runs use your `ANTHROPIC_API_KEY` or
+It needs Linux with Claude Code, Go, ffmpeg and bubblewrap (`bwrap`). The runs use your `ANTHROPIC_API_KEY` or
 `CLAUDE_CODE_OAUTH_TOKEN`; a login stored in your home folder is not seen.
 `-max-usd` is the most to spend in all: no run starts that could pass it, at
 `-run-usd` each. Claude Code checks the latter between turns, so a run can go a
@@ -41,6 +41,7 @@ first request of each variant, and fails if
 
 - the variant without kx is told of kx, or finds one in its shell;
 - another one is not told, or cannot call kx in the shell or over MCP;
+- a run can see the files that another one left in `/tmp`;
 - a right answer to a task is not found right;
 - a refused key does not stop the runs.
 
@@ -52,7 +53,7 @@ calls of kx, and the versions. Next to it is the transcript of each run. The
 table has the median and the range of each task and variant. Wrong runs count in
 it: they cost as much.
 
-- Each run has a new work folder and an empty home folder. The user's
+- Each run has a new work folder, an empty home folder and its own `/tmp`. The user's
   instruction files, settings, memory, MCP servers and shell profile are not
   there.
 - The programs on the machine stay, with ffmpeg and the Python packages, for all
