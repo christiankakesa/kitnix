@@ -110,6 +110,19 @@ func TestChildFormat(t *testing.T) {
 	}
 }
 
+// A process that something else ends is not said to be a fault of the script.
+func TestKilled(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs kill")
+	}
+	script.SetIsolated(true)
+	defer script.SetIsolated(false)
+	o := testutil.Exec(t, app.Registry(), t.TempDir(), "eval", "-t", "15s", `fmt.Println("before"); kx.Do("run", "--shell", "--", fmt.Sprint("kill -9 ", os.Getpid()))`)
+	if out := o.Stdout + o.Stderr; o.Code != core.ExitFailed || !strings.Contains(out, "before\nerror: script crashed: its process was ended") || !strings.Contains(out, "\nnext: check what the script did so far") {
+		t.Errorf("exit %d: %s", o.Code, out)
+	}
+}
+
 // serve starts exe as an MCP server in dir and returns how to call its tools.
 func serve(t *testing.T, exe, dir string) func(tool, arg, value string) string {
 	t.Helper()

@@ -165,7 +165,7 @@ func eval(ctx context.Context, in *core.Input, reg *core.Registry, src string, w
 		}
 		if in.Mode == core.ModeMCP {
 			return reply{}, &core.Error{Code: core.ExitFailed, Err: err, Msg: "the script did not run: " + err.Error(),
-				Next: "try again in a minute, as an antivirus can block a new kx for a while; the other tools go on"}
+				Next: "try again in a minute, as an antivirus can block a new kx for a while; if it goes on, ask the user to restart the kx MCP server"}
 		}
 	}
 	if timeout > 0 {
@@ -280,6 +280,9 @@ func failure(res *core.Result, src string, end ending) (*core.Result, error) {
 		next := "fix the script; to see a panic value, recover in that goroutine and print it"
 		if strings.Contains(end.Text, "stack overflow") {
 			next = "look for a recursion that does not end"
+		}
+		if strings.HasPrefix(end.Text, noReport) {
+			next = "check what the script did so far before you run it again; the system can end a process that needs too much memory, and so can an antivirus"
 		}
 		res.Exit = core.ExitFailed
 		res.Footer = append(res.Footer, "error: script crashed: "+end.Text, "next: "+next)

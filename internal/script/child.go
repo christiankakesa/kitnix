@@ -163,6 +163,10 @@ func evalChild(ctx context.Context, dir, src string, timeout time.Duration, w io
 	cmd.WaitDelay = childGrace
 	std, err := newStdio(w)
 	if err != nil {
+		_ = stdin.Close()
+		if r, ok := cmd.Stdin.(io.Closer); ok {
+			_ = r.Close()
+		}
 		return reply{}, noChild(err)
 	}
 	defer std.close()
@@ -197,6 +201,9 @@ func evalChild(ctx context.Context, dir, src string, timeout time.Duration, w io
 // valueInPanic matches how Go prints a reflect.Value that is no string.
 var valueInPanic = regexp.MustCompile(`^<(.+) Value>$`)
 
+// noReport starts the text of a crash that the Go runtime said nothing about.
+const noReport = "its process was ended, or ended without a word: "
+
 // crash reads how the Go runtime says a program ended.
 func crash(report string, waitErr error) ending {
 	for l := range strings.Lines(report) {
@@ -218,7 +225,7 @@ func crash(report string, waitErr error) ending {
 		}
 	}
 	if waitErr != nil {
-		return ending{Kind: endCrash, Text: waitErr.Error()}
+		return ending{Kind: endCrash, Text: noReport + waitErr.Error()}
 	}
 	return ending{Kind: endCrash, Text: "it ended without a result"}
 }
