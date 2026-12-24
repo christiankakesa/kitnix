@@ -49,11 +49,12 @@ const (
 	childGrace = 2400 * time.Millisecond // the process of the script
 )
 
-// format numbers what the two processes say to each other: request, reply and
-// replyMark. An update can replace the file of kx while an MCP server runs, and
-// its scripts then run in the new version, which is fine as long as both
-// understand each other. Raise it with any change that the other side would get
-// wrong; TestChildFormat shows one.
+// format numbers what the two processes say to each other: request, reply with
+// its ending and the values of endKind, and replyMark. An update can replace the
+// file of kx while an MCP server runs, and its scripts then run in the new
+// version, which is fine as long as both understand each other. Raise it with
+// any change that the other side would get wrong; TestChildFormat shows most.
+// An older parent must still read the refusal: replyMark and Refused stay.
 const format = 1
 
 type request struct {
@@ -66,7 +67,8 @@ type request struct {
 var isolated bool
 
 // Isolate makes eval run scripts in a child process. Only a program that calls
-// Child first can do this, as the child is the same program.
+// Child first can do this, as the child is the same program, or after an update
+// another version of it.
 func Isolate() { isolated = true }
 
 // Child runs the script this process was started for, if it was, and reports

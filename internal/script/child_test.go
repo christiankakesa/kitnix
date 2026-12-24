@@ -4,6 +4,7 @@ package script_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -27,6 +28,7 @@ func TestMain(m *testing.M) {
 	if exe, err := os.Executable(); err == nil {
 		if v, err := os.ReadFile(exe + ".version"); err == nil {
 			core.Version = string(v)
+			_ = os.Setenv("KX_TEST_VERSION", core.Version) // for TestEvalAfterUpdate
 		}
 	}
 	if script.Child(app.Registry()) {
@@ -65,6 +67,13 @@ func copySelf(t *testing.T, path, version string) {
 // with format in child.go, since they can be two versions. The first request is
 // that of v0.6.2 to v0.6.6.
 func TestChildFormat(t *testing.T) {
+	if got := fmt.Sprintf("%q", script.EndKinds); got != `["" "timeout" "exit" "panic" "badcode" "error" "crash"]` {
+		t.Errorf("the ways to end: %s", got)
+	}
+	// One that this version does not know is not a success.
+	if res, err := script.Failure("later"); err != nil || res.Exit != core.ExitFailed {
+		t.Errorf("an unknown way to end: %+v, %v", res, err)
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +111,7 @@ func TestChildFormat(t *testing.T) {
 }
 
 // An MCP server whose program is updated while it runs goes on running
-// scripts, in the new version.
+// scripts: in the new version, or on Linux in the one it has.
 func TestEvalAfterUpdate(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "kx.exe")
@@ -139,8 +148,12 @@ func TestEvalAfterUpdate(t *testing.T) {
 		}
 	}
 	copySelf(t, exe, "another")
-	if got := eval("1+2"); got != "3\n" {
-		t.Errorf("after: %q", got)
+	want := "another\n"
+	if runtime.GOOS == "linux" {
+		want = "\n" // still the program that runs
+	}
+	if got := eval(`fmt.Println(os.Getenv("KX_TEST_VERSION"))`); got != want {
+		t.Errorf("after: %q, want %q", got, want)
 	}
 	// Scripts still have a process of their own.
 	if got := eval(`go func() { panic("boom") }(); time.Sleep(20 * time.Second)`); !strings.Contains(got, "script crashed: boom") {
