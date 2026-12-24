@@ -141,6 +141,9 @@ func readFile(osPath, path string, r Range, limit int, room *int) (*File, error)
 		longest := maxLine
 		if room != nil {
 			longest = max(*room, 0) + 1
+			if r.Last > 0 && len(ring) == r.Last {
+				longest += len(ring[0]) + 16 // this line takes the place of that one
+			}
 		}
 		line, err := readLine(br, longest)
 		if errors.Is(err, io.EOF) {
@@ -163,8 +166,8 @@ func readFile(osPath, path string, r Range, limit int, room *int) (*File, error)
 			take(line, 1)
 		}
 		if room != nil && *room < 0 {
-			return nil, core.Errf(core.ExitLimit, "read a part with --lines or --limit, or use os.Open and bufio",
-				"%s: more than %s of lines for one call; read a part with --lines or --limit", path, fsx.HumanSize(maxWhole))
+			return nil, core.Errf(core.ExitLimit, "read a part with --lines, or use os.Open and bufio",
+				"%s: more than %s of lines for one call, with 16 bytes more for each line; read a part with --lines", path, fsx.HumanSize(maxWhole))
 		}
 	}
 	out.Total = n

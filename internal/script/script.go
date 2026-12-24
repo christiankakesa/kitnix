@@ -144,7 +144,12 @@ func run(ctx context.Context, in *core.Input, reg *core.Registry) (*core.Result,
 		res.Footer = append(res.Footer, "… output cut at 8 MiB")
 		res.Partial = "the output of the script was cut at 8 MiB"
 	}
-	return failure(res, src, rep.End)
+	n := len(res.Footer)
+	res, err = failure(res, src, rep.End)
+	if err == nil && res.Exit > core.ExitNoMatch && len(res.Footer) > n {
+		res.Partial = "the script did not end well: " + strings.TrimPrefix(res.Footer[n], "error: ")
+	}
+	return res, err
 }
 
 // eval runs a script, in a child process if that is possible.

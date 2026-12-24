@@ -18,6 +18,27 @@ func TestReadFileRoom(t *testing.T) {
 	if err := os.WriteFile(p, []byte(strings.Repeat("0123456789\n", 100)), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	long := filepath.Join(t.TempDir(), "long.txt")
+	if err := os.WriteFile(long, []byte(strings.Repeat(strings.Repeat("x", 100)+"\n", 3)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A line that takes the place of another in the last lines is whole, or an
+	// error: never cut.
+	for room := 90; room < 260; room++ {
+		for last := 1; last <= 2; last++ {
+			left := room
+			f, err := readFile(long, "long.txt", Range{Start: 1, Last: last}, 1<<30, &left)
+			if fits := room >= last*(100+16); fits != (err == nil) {
+				t.Errorf("room %d, last %d: error %v", room, last, err)
+			}
+			for i := 0; err == nil && i < len(f.Lines); i++ {
+				if len(f.Lines[i]) != 100 {
+					t.Errorf("room %d, last %d: a line of %d characters", room, last, len(f.Lines[i]))
+				}
+			}
+		}
+	}
+
 	const line = 10 + 16
 	for _, c := range []struct {
 		name string
