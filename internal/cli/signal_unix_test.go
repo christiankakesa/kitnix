@@ -6,6 +6,7 @@ package cli_test
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -106,6 +107,73 @@ func TestSignalWhileReading(t *testing.T) {
 	}
 	if cmd.ProcessState.String() == "signal: killed" {
 		t.Error("it did not end by itself")
+	}
+}
+
+// A client that closes only its end of stdout does not end kx mcp at the next
+// message, with the program of a call left alone: kx stops the program first.
+func TestClosedOutputStopsCalls(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	size := func() int64 {
+		st, err := os.Stat(filepath.Join(dir, "alive"))
+		if err != nil {
+			return 0
+		}
+		return st.Size()
+	}
+	cmd := exec.Command(exe, "mcp")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "KX_TEST_MAIN=1")
+	in, err := cmd.StdinPipe() // stays open
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	send := func(lines ...string) {
+		t.Helper()
+		if _, err := io.WriteString(in, strings.Join(lines, "\n")+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The program ends by itself after 20 seconds, should kx leave it alone.
+	send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run","arguments":{"cmd":["i=0; while [ $i -lt 400 ]; do i=$((i+1)); echo x >> alive; sleep 0.05; done"],"shell":true}}}`)
+	for end := time.Now().Add(20 * time.Second); size() == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the program does not run")
+		}
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
+	send(`{"jsonrpc":"2.0","id":3,"method":"ping"}`) // kx writes an answer
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		_ = cmd.Wait() // the exit code is not the point
+	}()
+	select {
+	case <-ended:
+	case <-time.After(15 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatal("the server does not end")
+	}
+	time.Sleep(200 * time.Millisecond)
+	before := size()
+	time.Sleep(300 * time.Millisecond)
+	if size() != before {
+		t.Error("the program still runs")
 	}
 }
 

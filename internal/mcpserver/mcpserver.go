@@ -9,8 +9,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -41,6 +44,13 @@ func Command(reg *core.Registry) *core.Command {
 				return nil, err
 			}
 			fsx.NoPipes.Store(true)
+			// A client that closes only its end of stdout must not end kx at
+			// the next write, with the programs it runs left alone: with this,
+			// the write fails, and the server stops its calls. A program that kx
+			// starts does not inherit it, as it would signal.Ignore.
+			broken := make(chan os.Signal, 1)
+			signal.Notify(broken, syscall.SIGPIPE)
+			defer signal.Stop(broken)
 			srv := ServerWith(reg, set, in.Limit)
 			calls := track(ctx, srv)
 			err = srv.Run(ctx, &mcp.StdioTransport{})
@@ -276,14 +286,17 @@ func flagSchema(f core.Flag) map[string]any {
 	return m
 }
 
-// progressEvery is how often a call that still runs says so. Some clients give
-// up after 30 seconds without a word.
+// progressEvery is how often a call that still runs says so. The shortest limit
+// known of a client is 30 seconds; whether a message extends it is up to that
+// client.
 const progressEvery = 10 * time.Second
 
 // stillRunning tells the client, every so often, that its call is being worked
 // on, if it asked for that with a progress token: clients drop a call that is
 // silent for long, whatever the timeout of the call itself. stop ends it and
-// returns once nothing more is sent, as nothing may follow the answer.
+// returns once nothing more is sent, as nothing may follow the answer. It waits
+// for a message that is being written; a client that does not read blocks the
+// answer as well.
 func stillRunning(ctx context.Context, req *mcp.CallToolRequest, every time.Duration) (stop func()) {
 	token := req.Params.GetProgressToken()
 	if token == nil {
