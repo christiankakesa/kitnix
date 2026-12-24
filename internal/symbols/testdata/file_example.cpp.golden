@@ -1,0 +1,11 @@
+$ kx symbols example.cpp
+example.cpp cpp, 34 lines, unparsed code from line 23, outline may be incomplete
+5 Shape::Shape() : id(0) {}
+7 Shape::~Shape() {}
+9-13 Shape &Shape::operator=(const Shape &other)
+16 List<T>::List() {}
+19-26 List<T>::append(T item)
+29 void hidden() {}
+32-34 int main()
+7 symbols in 1 file
+[exit 0]

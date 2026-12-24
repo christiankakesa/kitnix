@@ -1,0 +1,13 @@
+$ kx symbols example.zig
+example.zig zig, 34 lines
+5-13 pub const Point = struct
+  8-10 pub fn init(x: i32) Point
+  12 const Kind = enum { a, b };
+15 const Value = union(enum) { int: i32, none };
+17 const Failure = error{ Missing, Denied };
+19-27 pub fn List(comptime T: type) type
+  23-25 pub fn len(self: @This()) usize
+29 extern fn puts(s: [*:0]const u8) c_int;
+31-34 test "point"
+9 symbols in 1 file
+[exit 0]

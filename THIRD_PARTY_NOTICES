@@ -2020,9 +2020,21 @@ https://github.com/tree-sitter
 Parse tables generated from these grammars, at the commits shown, are
 embedded in kx.
 
+zig (MIT)
+  https://github.com/tree-sitter-grammars/tree-sitter-zig @ 6479aa13f32f701c383083d8b28360ebd682fb7d
+  Copyright (c) 2024 Amaan Qureshi <amaanq12@gmail.com>
+
 c_sharp (MIT)
   https://github.com/tree-sitter/tree-sitter-c-sharp @ 9150f7d56bb47f1a809fa23623f1ba1413e93fa9
   Copyright (c) 2014-2023 Max Brunsfeld, Damien Guard, Amaan Qureshi, and contributors.
+
+c (MIT)
+  https://github.com/tree-sitter/tree-sitter-c @ b780e47fc780ddc8da13afa35a3f4ed5c157823d
+  Copyright (c) 2014 Max Brunsfeld
+
+cpp (MIT)
+  https://github.com/tree-sitter/tree-sitter-cpp @ c009222808634c1014f82438d4883753516a2c24
+  Copyright (c) 2014 Max Brunsfeld
 
 java (MIT)
   https://github.com/tree-sitter/tree-sitter-java @ e10607b45ff745f5f876bfa3e94fbcc6b44bdc11

@@ -66,7 +66,7 @@ CGO_ENABLED=0 go install github.com/christiankakesa/kitnix/cmd/kx@latest
 
 `CGO_ENABLED=0` keeps the binary static, like the release builds. This build
 includes every tree-sitter grammar gotreesitter ships (about 3 MB more, 0.3 ms
-slower to start); the releases keep only the nine that `kx symbols` uses. To
+slower to start); the releases keep only the twelve that `kx symbols` uses. To
 build from a clone, see [development.md](development.md).
 
 ## External tools

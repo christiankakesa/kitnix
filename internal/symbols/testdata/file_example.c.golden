@@ -1,0 +1,15 @@
+$ kx symbols example.c
+example.c c, 40 lines
+4 #define MAX(a, b) ((a) > (b) ? (a) : (b))
+8-11 struct point
+13-15 typedef struct … } Size;
+17-19 typedef struct node … } Node;
+  17-19 typedef struct node
+21-23 typedef struct list … } list;
+25 typedef int (*callback)(int);
+27 enum color { RED, GREEN };
+29 static int helper(int a);
+31-33 char **names(void)
+35-40 helper(int a)
+11 symbols in 1 file
+[exit 0]

@@ -1,0 +1,19 @@
+$ kx symbols example.hpp
+example.hpp cpp, 40 lines, unparsed code from line 17, outline may be incomplete
+3-36 namespace demo::shapes
+  5-15 class Shape
+    7 Shape();
+    8 virtual ~Shape();
+    9 virtual double area() const = 0;
+    10 Shape &operator=(const Shape &other);
+    11 template <typename T> void visit(T visitor);
+  17-20 class DEMO_API Square : public Shape
+    19 double area() const;
+  22-25 struct Point
+    24 int sum() { return x; }
+  27 enum class Kind { A, B };
+  29 using Id = int;
+  32-34 T *first(T *items)
+39 int c_entry(int argc);
+15 symbols in 1 file
+[exit 0]

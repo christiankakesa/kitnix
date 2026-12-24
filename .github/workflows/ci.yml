@@ -23,7 +23,7 @@ permissions:
 env:
   CGO_ENABLED: "0"
   # Same grammar subset as the Makefile (GRAMMAR_TAGS).
-  GOFLAGS: -tags=grammar_subset,grammar_subset_python,grammar_subset_ruby,grammar_subset_rust,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_javascript,grammar_subset_java,grammar_subset_c_sharp,grammar_subset_php
+  GOFLAGS: -tags=grammar_subset,grammar_subset_python,grammar_subset_ruby,grammar_subset_rust,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_javascript,grammar_subset_java,grammar_subset_c_sharp,grammar_subset_php,grammar_subset_c,grammar_subset_cpp,grammar_subset_zig
 
 jobs:
   test:

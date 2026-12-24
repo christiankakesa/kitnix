@@ -4,6 +4,9 @@ Example.cs csharp, 33 lines
     19-22 public double Area()
 example.go go, 44 lines
 29-31 func (s *Square) Area() float64
+example.hpp cpp, 40 lines, unparsed code from line 17, outline may be incomplete
+    9 virtual double area() const = 0;
+    19 double area() const;
 example.rs rust, 44 lines
 15-17 pub trait Area
   16 fn area(&self) -> f64;
@@ -11,5 +14,5 @@ example.rs rust, 44 lines
 example.ts typescript, 32 lines
   2 area(): number;
   15-17 area(): number
-8 symbols in 4 files
+10 symbols in 5 files
 [exit 0]

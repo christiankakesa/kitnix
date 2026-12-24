@@ -39,8 +39,10 @@ func TestGolden(t *testing.T) {
 		{Name: "no_match", Args: []string{"symbols", "--name", "zzz"}},
 		{Name: "bad_name", Args: []string{"symbols", "--name", "("}},
 		{Name: "json", Args: []string{"symbols", "example.rb", "--json"}},
+		{Name: "cpp_bare_name", Args: []string{"symbols", "example.cpp", "--name", "^~?Shape$"}},
+		{Name: "cpp_constructor", Args: []string{"symbols", "example.hpp", "example.cpp", "-k", "constructor"}},
 	}
-	for _, f := range []string{"example.go", "example.py", "example.rb", "example.rs", "example.ts", "example.js", "Example.java", "Example.cs", "example.php"} {
+	for _, f := range []string{"example.go", "example.py", "example.rb", "example.rs", "example.ts", "example.js", "Example.java", "Example.cs", "example.php", "example.c", "example.hpp", "example.cpp", "example.zig"} {
 		cases = append(cases, testutil.Case{Name: "file_" + f, Args: []string{"symbols", f}})
 	}
 	testutil.RunGolden(t, app.Registry(), dir, cases, nil)
@@ -54,5 +56,38 @@ func TestLineComments(t *testing.T) {
 	}
 	if o := testutil.Exec(t, app.Registry(), dir, "symbols", "a.go"); !strings.Contains(o.Stdout, "\n4 func G() {}\n") {
 		t.Errorf("%s", o.Stdout)
+	}
+}
+
+// A folder with code in other languages only says so; an empty one, or one
+// where the filter matches nothing, does not.
+func TestUnsupportedFolder(t *testing.T) {
+	const note = "note: 2 files, none in a supported language (c, cpp, csharp, go, "
+	dir := t.TempDir()
+	for _, name := range []string{"other/a.swift", "other/b.kt", "mixed/a.swift", "mixed/b.go"} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("package a\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"symbols", "other"}, true},
+		{[]string{"symbols", "other", "--json"}, true},
+		{[]string{"symbols", "mixed"}, false},
+		{[]string{"symbols", "empty"}, false},
+	} {
+		o := testutil.Exec(t, app.Registry(), dir, tc.args...)
+		if got := strings.Contains(o.Stdout, note); got != tc.want || o.Code != 1 {
+			t.Errorf("%v: note %t, want %t; exit %d\n%s", tc.args, got, tc.want, o.Code, o.Stdout)
+		}
 	}
 }

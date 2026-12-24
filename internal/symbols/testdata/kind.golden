@@ -16,10 +16,32 @@ broken.py python, 9 lines, unparsed code from line 4, outline may be incomplete
 1-2 def ok()
   5-6 def m(self)
 8-9 def after()
+example.c c, 40 lines
+29 static int helper(int a);
+31-33 char **names(void)
+35-40 helper(int a)
+example.cpp cpp, 34 lines, unparsed code from line 23, outline may be incomplete
+5 Shape::Shape() : id(0) {}
+7 Shape::~Shape() {}
+9-13 Shape &Shape::operator=(const Shape &other)
+16 List<T>::List() {}
+19-26 List<T>::append(T item)
+29 void hidden() {}
+32-34 int main()
 example.go go, 44 lines
 29-31 func (s *Square) Area() float64
 34-40 func Map[T, U any](items []T, f func(T) U) []U
 42-44 func describe(s Shape) string
+example.hpp cpp, 40 lines, unparsed code from line 17, outline may be incomplete
+    7 Shape();
+    8 virtual ~Shape();
+    9 virtual double area() const = 0;
+    10 Shape &operator=(const Shape &other);
+    11 template <typename T> void visit(T visitor);
+    19 double area() const;
+    24 int sum() { return x; }
+  32-34 T *first(T *items)
+39 int c_entry(int argc);
 example.js javascript, 29 lines
   2-4 constructor()
   6-8 increment()
@@ -61,5 +83,11 @@ example.ts typescript, 32 lines
 24-26 export function total(shapes: Shape[]): number
 28 export const double = (n: number): number => n * 2;
 30-32 const helper = function (x: number)
-51 symbols in 11 files
+example.zig zig, 34 lines
+  8-10 pub fn init(x: i32) Point
+19-27 pub fn List(comptime T: type) type
+  23-25 pub fn len(self: @This()) usize
+29 extern fn puts(s: [*:0]const u8) c_int;
+31-34 test "point"
+75 symbols in 15 files
 [exit 0]

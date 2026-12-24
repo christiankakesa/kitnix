@@ -13,6 +13,9 @@ func FuzzOutline(f *testing.F) {
 	f.Add(".py", []byte("class A:\n  def f(self): pass\n"))
 	f.Add(".ts", []byte("export class A { f(): void {} }\n"))
 	f.Add(".md", []byte("# a\n```\n# b\n```\n"))
+	f.Add(".c", []byte("typedef struct a { int x; } a;\nstatic int *f(void) { return 0; }\n"))
+	f.Add(".h", []byte("class API A : B { A(); };\nA::A() { C c(1); }\n"))
+	f.Add(".zig", []byte("const A = struct { fn f() void {} };\ntest \"a\" {}\n"))
 	f.Fuzz(func(t *testing.T, ext string, src []byte) {
 		e, ok := byExt[ext]
 		if !ok || len(src) > 4096 {

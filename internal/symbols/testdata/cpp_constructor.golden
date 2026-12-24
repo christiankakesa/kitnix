@@ -1,0 +1,8 @@
+$ kx symbols example.hpp example.cpp -k constructor
+example.hpp cpp, 40 lines, unparsed code from line 17, outline may be incomplete
+    7 Shape();
+example.cpp cpp, 34 lines, unparsed code from line 23, outline may be incomplete
+5 Shape::Shape() : id(0) {}
+16 List<T>::List() {}
+3 symbols in 2 files
+[exit 0]

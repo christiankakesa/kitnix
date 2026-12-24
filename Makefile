@@ -34,10 +34,10 @@ export CGO_ENABLED := 0
 
 # gotreesitter compiles support code for ~200 languages unless told otherwise.
 # These tags keep only the grammars kx symbols uses (Python, Ruby, Rust,
-# TypeScript, TSX, JavaScript, Java, C#, PHP): smaller and faster to start.
+# TypeScript, TSX, JavaScript, Java, C#, PHP, C, C++, Zig): smaller and faster to start.
 # Keep the list in step with internal/symbols/treesitter.go, the CI env and
 # .golangci.yml. A build without the tags still works, only bigger.
-GRAMMAR_TAGS := grammar_subset,grammar_subset_python,grammar_subset_ruby,grammar_subset_rust,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_javascript,grammar_subset_java,grammar_subset_c_sharp,grammar_subset_php
+GRAMMAR_TAGS := grammar_subset,grammar_subset_python,grammar_subset_ruby,grammar_subset_rust,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_javascript,grammar_subset_java,grammar_subset_c_sharp,grammar_subset_php,grammar_subset_c,grammar_subset_cpp,grammar_subset_zig
 export GOFLAGS := -tags=$(GRAMMAR_TAGS)
 
 CI_IMAGE := kx-ci:local

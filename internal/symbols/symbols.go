@@ -19,6 +19,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -91,6 +92,15 @@ var byExt = map[string]extractor{
 	".java": {"java", "tree-sitter", tsFor("java")},
 	".cs":   {"csharp", "tree-sitter", tsFor("csharp")},
 	".php":  {"php", "tree-sitter", tsFor("php")},
+	".c":    {"c", "tree-sitter", tsFor("c")},
+	".h":    {"cpp", "tree-sitter", tsFor("cpp")},
+	".cc":   {"cpp", "tree-sitter", tsFor("cpp")},
+	".cpp":  {"cpp", "tree-sitter", tsFor("cpp")},
+	".cxx":  {"cpp", "tree-sitter", tsFor("cpp")},
+	".hh":   {"cpp", "tree-sitter", tsFor("cpp")},
+	".hpp":  {"cpp", "tree-sitter", tsFor("cpp")},
+	".hxx":  {"cpp", "tree-sitter", tsFor("cpp")},
+	".zig":  {"zig", "tree-sitter", tsFor("zig")},
 }
 
 // Supported lists the file extensions kx symbols understands.
@@ -101,6 +111,16 @@ func Supported() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// languages lists the languages kx symbols understands.
+func languages() []string {
+	var out []string
+	for _, e := range byExt {
+		out = append(out, e.lang)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // hiddenByDefault are kinds shown only with --all.
@@ -216,6 +236,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	var problems []string
 	var firstErr error // of a path given on the command line
 	walked := false
+	others := 0 // files found by walking, in no supported language
 	for _, p := range paths {
 		osPath := in.Path(p)
 		st, err := os.Stat(osPath)
@@ -237,6 +258,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 				return nil
 			}
 			if _, ok := byExt[strings.ToLower(path.Ext(e.Rel))]; !ok {
+				others++
 				return nil
 			}
 			disp := e.Rel
@@ -276,7 +298,13 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	for _, f := range files {
 		f.Symbols = filter.apply(f.Symbols)
 	}
-	return render(in, files, problems, filter.active()), nil
+	res := render(in, files, problems, filter.active())
+	// "0 symbols" alone would read as "no code here".
+	if len(jobs) == 0 && others > 0 {
+		res.Notes = append(res.Notes, fmt.Sprintf("note: %s, none in a supported language (%s); kx search reads any text file",
+			plural(others, "file"), strings.Join(languages(), ", ")))
+	}
+	return res, nil
 }
 
 type filter struct {
@@ -343,8 +371,12 @@ func (f *filter) apply(syms []Symbol) []Symbol {
 		} else if !f.all && hiddenByDefault[s.Kind] {
 			continue
 		}
-		// Go methods are named Type.Method; the bare method name matches too.
+		// Go methods are named Type.Method, and C++ ones Type::Method; the bare
+		// method name matches too.
 		bare := s.Name[strings.LastIndexByte(s.Name, '.')+1:]
+		if i := strings.LastIndex(s.Name, "::"); i >= 0 {
+			bare = s.Name[i+2:]
+		}
 		if f.name != nil && !f.name.MatchString(s.Name) && !f.name.MatchString(bare) {
 			continue
 		}
