@@ -52,6 +52,10 @@ Some agents limit every tool call (ZCode: Timeout MS, 30 seconds by default).
 Raise the limit in the agent. kx has its own, `--timeout`, on the commands that
 can take long.
 
+Others, such as Claude Code, give up a call that sends nothing for long (30
+minutes). kx up to v0.6.6 was silent until its answer; newer ones report progress
+every 10 seconds to an agent that asks for it.
+
 ## A small or local model loses track
 
 All 17 tools take 6,000 to 7,000 tokens of descriptions. Serve fewer, with
