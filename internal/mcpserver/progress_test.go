@@ -90,6 +90,28 @@ func TestProgress(t *testing.T) {
 		}
 	}
 
+	// The messages end with stop, not with the context of the call.
+	var before, after int
+	srv.AddTool(&mcp.Tool{Name: "stopped", InputSchema: Schema(slow, 200)}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		stop := stillRunning(ctx, req, every)
+		time.Sleep(5 * every)
+		stop()
+		time.Sleep(10 * every) // for those on their way
+		before = count()
+		time.Sleep(10 * every)
+		after = count()
+		return &mcp.CallToolResult{}, nil
+	})
+	p := &mcp.CallToolParams{Name: "stopped"}
+	p.SetProgressToken(7)
+	if _, err := cs.CallTool(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	if before == n || after != before {
+		t.Errorf("%d messages, then %d after stop", before-n, after-before)
+	}
+	n = count()
+
 	// No token: the call says nothing, however long it takes.
 	enough = make(chan struct{})
 	time.AfterFunc(10*every, func() { close(enough) })
