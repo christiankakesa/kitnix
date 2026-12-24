@@ -13,7 +13,10 @@ and the exact command or MCP call that shows the problem.
 kx is a tool for AI coding agents and runs with the privileges of the
 user or agent that starts it. It is not a sandbox:
 
-- `kx run` executes the command it is given.
+- `kx run` executes the command it is given. When it or `kx ws` cuts an output,
+  the whole of it stays in a log, in the folder `kx-runs` (or `kx-runs-` and your
+  user number) of the temporary folder. Only you can read it. The next log
+  written removes those older than 7 days.
 - `kx edit` and the file-writing actions change files where they are told.
 - `kx eval` interprets Go code with a curated standard library that
   includes `os` (files), but not `os/exec`, `net` or `reflect`; it reaches

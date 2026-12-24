@@ -27,7 +27,8 @@ ok  	github.com/christiankakesa/kitnix/internal/gitignore	0.002s
 
 kx exits 0 if the program succeeded and 7 if it failed; the program's own exit
 code is on the first line. When lines are left out, the full output is in the
-log file named there; `--save FILE` puts it where you want. If that file cannot be
+log file named there, which is removed after 7 days, when kx writes another one;
+`--save FILE` puts it where you want and is never removed. If that file cannot be
 written whole (a full disk), kx says so, and with `--save` it exits 7. Over MCP
 there is no exit code of kx: the first line has the program's, and a failed
 program is an error result.

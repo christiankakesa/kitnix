@@ -613,7 +613,7 @@ func shortenJSON(in *core.Input, data map[string]any) bool {
 }
 
 func saveLog(lines []string) (string, error) {
-	f, err := fsx.TempLog("ws-" + time.Now().Format("20060102-150405") + "-*.log")
+	f, err := fsx.TempLog("ws")
 	if err != nil {
 		return "", err
 	}
