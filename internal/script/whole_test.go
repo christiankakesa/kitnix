@@ -85,6 +85,11 @@ func TestDataIsWhole(t *testing.T) {
 			"2 kx csv: the data is not complete: query error after 2 results: "},
 		{"output of a nested script", `d, err := kx.Data("eval", "for i := 0; i < 100000; i++ { fmt.Println(strings.Repeat(\"x\", 99)) }"); fmt.Println(len(kx.List(d, "output")) > 1000, err)`,
 			"true kx eval: the data is not complete: the output of the script was cut at 8 MiB"},
+		{"nested script that panics", `d, err := kx.Data("eval", "fmt.Println(1); fmt.Println(2); panic(\"no\")"); fmt.Println(len(kx.List(d, "output")), err)`,
+			"2 kx eval: the data is not complete: the script did not end well: script panicked: no"},
+		{"nested script without enough time", `d, err := kx.Data("eval", "fmt.Println(1); time.Sleep(time.Minute)", "-t", "300ms"); fmt.Println(len(kx.List(d, "output")), err)`,
+			"1 kx eval: the data is not complete: the script did not end well: script timed out"},
+		{"nested script that ends well", `d, err := kx.Data("eval", "fmt.Println(1); os.Exit(0)"); fmt.Println(len(kx.List(d, "output")), err)`, "1 <nil>"},
 		{"long line", `d, err := kx.Data("read", "wide.txt"); fmt.Println(len(kx.Str(d, "lines", 0)), err)`, "3145728 <nil>"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
