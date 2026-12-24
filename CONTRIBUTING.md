@@ -45,6 +45,27 @@ make dev-ci-run       # everything CI runs, in Docker
 - **English everywhere**, and an `SPDX-License-Identifier: Apache-2.0` line
   at the top of every source file (`make spdx-check`).
 
+## Adding a language to `kx symbols`
+
+The commit `symbols: C, C++ and Zig` is a complete example.
+
+1. Check that gotreesitter ships the grammar, and its license: MIT, BSD or
+   Apache-2.0, not copyleft.
+2. In `internal/symbols/treesitter.go`, import the grammar and write its tags
+   query: definitions only. Add the language to `tsLangs`, and its file
+   extensions to `byExt` in `symbols.go`.
+3. Add its build tag to `GRAMMAR_TAGS` in the `Makefile`, to `GOFLAGS` in
+   `.github/workflows/ci.yml` and to `build-tags` in `.golangci.yml`, and its
+   name to `docs/commands/files.md`. `TestGrammarTagLists` and
+   `TestDocumentedLanguages` compare them with the code.
+4. Add `testdata/code/example.<ext>` with every kind of definition, nested ones
+   too, a case in `TestGolden` and a seed in `FuzzOutline`. Run
+   `make golden-update` and read the new outline.
+5. Try it on a large project in that language: note the names it misses and the
+   time it takes, and write the limits in `docs/commands/files.md`.
+6. Run `make notices`, and update the size and the grammars in
+   `DEPENDENCIES.md`.
+
 ## Pull requests
 
 Keep a pull request to one change, with tests, and say in its description
