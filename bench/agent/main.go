@@ -98,6 +98,9 @@ func run() error {
 		fmt.Printf("nothing started. At most $%.0f with -run-usd %g; add -paid -max-usd N to start\n", float64(total)*o.runUSD, o.runUSD)
 		return nil
 	}
+	if _, err := exec.LookPath("bwrap"); err != nil {
+		return fmt.Errorf("the runs would share /tmp and find the files of each other: install bubblewrap (bwrap), on Linux")
+	}
 	if *maxUSD <= 0 {
 		return fmt.Errorf("-paid needs -max-usd, the most to spend")
 	}

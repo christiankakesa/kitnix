@@ -124,9 +124,14 @@ func checkAll(ctx context.Context, o options, ts []task, vs []variant) error {
 	o.timeout = time.Minute
 	// The last value of a variable counts: the user's key and login stay out.
 	o.env = []string{"ANTHROPIC_BASE_URL=http://" + l.Addr().String(), "ANTHROPIC_API_KEY=not-a-key", "ANTHROPIC_AUTH_TOKEN=", "CLAUDE_CODE_OAUTH_TOKEN="}
+	left, err := os.CreateTemp("/tmp", "agent-bench-left-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = errors.Join(left.Close(), os.Remove(left.Name())) }()
 	for _, v := range vs {
 		api.seen, api.script = nil, []call{
-			{"Bash", `{"command":"command -v kx || echo no-kx-here","description":"Look for kx"}`},
+			{"Bash", fmt.Sprintf(`{"command":"command -v kx || echo no-kx-here; test ! -e %s || echo shared-tmp","description":"Look for kx"}`, left.Name())},
 			{"Write", `{"file_path":"new.txt","content":"text"}`},
 		}
 		if v.instructions != "" {
@@ -240,6 +245,9 @@ func checkVariant(ctx context.Context, o options, v variant, api *fakeAPI) error
 	}
 	if found := !strings.Contains(rs[0], "no-kx-here"); found != want {
 		return fmt.Errorf("kx in the agent's shell: %t, want %t: %s", found, want, rs[0])
+	}
+	if strings.Contains(rs[0], "shared-tmp") {
+		return errors.New("the runs share /tmp, so one can find the files of another: install bubblewrap (bwrap), on Linux")
 	}
 	if want && !strings.Contains(rs[3], "text") {
 		return fmt.Errorf("kx read over MCP: %s", rs[3])
