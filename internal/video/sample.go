@@ -232,11 +232,7 @@ func sample(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	if err := needVideo(info, src); err != nil {
 		return nil, err
 	}
-	v := info.Video()
-	vw, vh := v.Width, v.Height
-	if v.Rotation%180 != 0 {
-		vw, vh = vh, vw
-	}
+	vw, vh := info.displayed()
 	if vw <= 0 || vh <= 0 || info.Duration <= 0 {
 		return nil, core.Errf(core.ExitPrecondition, "", "%s: unknown video size or duration", src)
 	}

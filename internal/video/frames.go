@@ -258,6 +258,68 @@ func fitScale(maxDim int) string {
 	return fmt.Sprintf("scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease", maxDim, maxDim)
 }
 
+// closeUp is the part of the picture that --rect of frames and sheet picks.
+type closeUp struct {
+	spec string
+	r    image.Rectangle
+}
+
+// oneRect reads --rect of frames and sheet; nil without one.
+func oneRect(in *core.Input, info *Info, src string) (*closeUp, error) {
+	specs := in.Strings("rect")
+	if len(specs) == 0 {
+		return nil, nil
+	}
+	if len(specs) > 1 {
+		return nil, core.UsageErr("one call for each region; sample takes several", "frames and sheet take one --rect, got %d", len(specs))
+	}
+	w, h := info.displayed()
+	if w <= 0 || h <= 0 {
+		return nil, core.Errf(core.ExitPrecondition, "", "%s: unknown video size", src)
+	}
+	rg, err := parseRegion(specs[0], 0, w, h)
+	if err != nil {
+		return nil, err
+	}
+	if rg.match {
+		return nil, core.UsageErr("leave out =#RRGGBB here; kx video sample measures a colour", "frames and sheet show a region, not a colour")
+	}
+	return &closeUp{spec: strings.TrimSpace(specs[0]), r: rg.r}, nil
+}
+
+// fit is the size of the region in a box: a whole number of times larger, so
+// that every pixel stays a square of one colour, or smaller if it must be.
+func (c *closeUp) fit(boxW, boxH int) (w, h int) {
+	w, h = c.r.Dx(), c.r.Dy()
+	if n := min(boxW/w, boxH/h); n >= 1 {
+		return n * w, n * h
+	}
+	f := min(float64(boxW)/float64(w), float64(boxH)/float64(h))
+	return max(1, int(float64(w)*f)), max(1, int(float64(h)*f))
+}
+
+// filter crops and scales to w×h. RGB first, so odd sizes and positions are
+// exact.
+func (c *closeUp) filter(w, h int) string {
+	f := fmt.Sprintf("format=rgb24,crop=%d:%d:%d:%d:exact=1", c.r.Dx(), c.r.Dy(), c.r.Min.X, c.r.Min.Y)
+	if w < c.r.Dx() {
+		return f + fmt.Sprintf(",scale=%d:%d", w, h)
+	}
+	return f + fmt.Sprintf(",scale=%d:%d:flags=neighbor", w, h)
+}
+
+// describe says how the region w pixels wide relates to the video.
+func (c *closeUp) describe(w int) string {
+	s := fmt.Sprintf("region %s", c.spec)
+	switch {
+	case w > c.r.Dx():
+		s += fmt.Sprintf(" enlarged %dx", w/c.r.Dx())
+	case w < c.r.Dx():
+		s += fmt.Sprintf(" reduced to %d%%", w*100/c.r.Dx())
+	}
+	return s
+}
+
 func needVideo(info *Info, display string) error {
 	if info.Video() == nil {
 		return core.Errf(core.ExitPrecondition, "for its audio: kx video convert <file> -o out.mp3 (or .wav, .flac)", "%s has no video stream", display)
@@ -287,6 +349,14 @@ func frames(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	if err := needVideo(info, src); err != nil {
 		return nil, err
 	}
+	rect, err := oneRect(in, info, src)
+	if err != nil {
+		return nil, err
+	}
+	scale := fitScale(maxDim)
+	if rect != nil {
+		scale = rect.filter(rect.fit(maxDim, maxDim))
+	}
 	ts, how, err := timestamps(in, info.Duration, 10)
 	if err != nil {
 		return nil, err
@@ -302,7 +372,7 @@ func frames(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, core.PathErr(out, err)
 	}
-	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: fitScale(maxDim), timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
+	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: scale, timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
 	sizes := make([]int, len(ts))
 	var dims image.Point
 	var mu sync.Mutex
@@ -336,7 +406,12 @@ func frames(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	sz := dims
 	res.Footer = []string{fmt.Sprintf("%d frames (%s), %dx%d JPEG, %s in all, from %s (%s)",
 		len(ts), how, sz.X, sz.Y, fsx.HumanSize(total), src, clock(info.Duration))}
-	res.Data = map[string]any{"frames": list, "width": sz.X, "height": sz.Y, "duration_s": info.Duration}
+	data := map[string]any{"frames": list, "width": sz.X, "height": sz.Y, "duration_s": info.Duration}
+	if rect != nil {
+		res.Footer = append(res.Footer, rect.describe(sz.X))
+		data["rect"] = rect.spec
+	}
+	res.Data = data
 	return res, nil
 }
 
@@ -365,28 +440,41 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 	if err := needVideo(info, src); err != nil {
 		return nil, err
 	}
+	rect, err := oneRect(in, info, src)
+	if err != nil {
+		return nil, err
+	}
 	ts, how, err := timestamps(in, info.Duration, 12)
 	if err != nil {
 		return nil, err
 	}
 	cols := int(math.Ceil(math.Sqrt(float64(len(ts)))))
+	if rect != nil {
+		// Wide regions in few columns, tall ones in many: about 16:9 in all.
+		shape := float64(rect.r.Dy()) / float64(rect.r.Dx()) * 16 / 9
+		cols = min(len(ts), max(1, int(math.Round(math.Sqrt(float64(len(ts))*shape)))), max(1, width/(labelW+4)))
+	}
 	rows := (len(ts) + cols - 1) / cols
 	const gap = 4
 	tileW := (width - gap*(cols+1)) / cols
 	if tileW < 32 {
 		return nil, core.UsageErr("fewer frames or a larger --max", "tiles would be %d px wide", tileW)
 	}
-	// The tile height follows the displayed aspect ratio (rotation turns it).
-	v := info.Video()
-	vw, vh := v.Width, v.Height
-	if v.Rotation%180 != 0 {
-		vw, vh = vh, vw
-	}
+	// The tile height follows the displayed aspect ratio.
+	vw, vh := info.displayed()
 	if vw <= 0 || vh <= 0 {
 		return nil, core.Errf(core.ExitPrecondition, "", "%s: unknown video size", src)
 	}
 	tileH := (tileW*vh/vw + 1) &^ 1
-	canvas := image.Rect(0, 0, gap+cols*(tileW+gap), gap+rows*(tileH+gap))
+	scale := fmt.Sprintf("scale=%d:%d", tileW, tileH)
+	cellW, cellH := tileW, tileH
+	if rect != nil {
+		tileW, tileH = rect.fit(tileW, max(1, width/rows))
+		scale = rect.filter(tileW, tileH)
+		// The label goes below the tile: in a low one it would hide the picture.
+		cellW, cellH = max(tileW, labelW), tileH+labelH
+	}
+	canvas := image.Rect(0, 0, gap+cols*(cellW+gap), gap+rows*(cellH+gap))
 	if img.TooBig(canvas.Dx(), canvas.Dy()) {
 		return nil, core.Errf(core.ExitLimit, "fewer frames or a smaller --max",
 			"the sheet would be %dx%d (%.0f megapixels); the limit is %d", canvas.Dx(), canvas.Dy(),
@@ -394,13 +482,13 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 	}
 	sheetImg := image.NewRGBA(canvas)
 	draw.Draw(sheetImg, canvas, image.NewUniform(color.RGBA{32, 32, 32, 255}), image.Point{}, draw.Src)
-	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: fmt.Sprintf("scale=%d:%d", tileW, tileH), timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
+	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: scale, timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
 	// Tiles do not overlap, so workers draw into the canvas concurrently.
 	err = g.grabEach(ctx, ts, func(i int, p image.Image) error {
-		x, y := gap+(i%cols)*(tileW+gap), gap+(i/cols)*(tileH+gap)
+		x, y := gap+(i%cols)*(cellW+gap), gap+(i/cols)*(cellH+gap)
 		r := image.Rect(x, y, x+p.Bounds().Dx(), y+p.Bounds().Dy()).Intersect(image.Rect(x, y, x+tileW, y+tileH))
 		draw.Draw(sheetImg, r, p, p.Bounds().Min, draw.Src)
-		label(sheetImg, r, clock(ts[i]))
+		label(sheetImg, image.Rect(x, y, x+cellW, y+cellH), clock(ts[i]))
 		return nil
 	})
 	if err != nil {
@@ -416,16 +504,25 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 	bb := sheetImg.Bounds()
 	line := fmt.Sprintf("ok %s: %dx%d, %d frames (%s) in %dx%d, labelled with their time, %s",
 		filepath.ToSlash(out), bb.Dx(), bb.Dy(), len(ts), how, cols, rows, fsx.HumanSize(int64(len(b))))
-	return &core.Result{Lines: []string{line, "from " + info.Lines()[0]}, Data: map[string]any{
-		"path": filepath.ToSlash(out), "width": bb.Dx(), "height": bb.Dy(), "cols": cols, "rows": rows,
-		"times_s": ts, "bytes": len(b), "source": info}}, nil
+	res := &core.Result{Lines: []string{line, "from " + info.Lines()[0]}}
+	data := map[string]any{"path": filepath.ToSlash(out), "width": bb.Dx(), "height": bb.Dy(), "cols": cols, "rows": rows,
+		"times_s": ts, "bytes": len(b), "source": info}
+	if rect != nil {
+		res.Lines = append(res.Lines, rect.describe(tileW))
+		data["rect"] = rect.spec
+	}
+	res.Data = data
+	return res, nil
 }
+
+// The size of a label with a time under ten minutes.
+const labelW, labelH = 64, 17
 
 // label writes text on a dark box in the bottom-left corner of r.
 func label(dst draw.Image, r image.Rectangle, text string) {
 	face := basicfont.Face7x13
 	w := font.MeasureString(face, text).Ceil()
-	box := image.Rect(r.Min.X, r.Max.Y-17, r.Min.X+w+8, r.Max.Y).Intersect(r)
+	box := image.Rect(r.Min.X, r.Max.Y-labelH, r.Min.X+w+8, r.Max.Y).Intersect(r)
 	draw.Draw(dst, box, image.NewUniform(color.RGBA{0, 0, 0, 200}), image.Point{}, draw.Over)
 	d := font.Drawer{Dst: dst, Src: image.White, Face: face, Dot: fixed.P(r.Min.X+4, r.Max.Y-4)}
 	d.DrawString(text)

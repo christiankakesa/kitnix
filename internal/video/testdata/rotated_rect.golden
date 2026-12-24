@@ -1,0 +1,5 @@
+$ kx video frames rot.mp4 --count 1 --rect 0,300,240,20 -o part
+part/f0001-00002.000s.jpg  0:02.000
+1 frames (1 evenly spaced), 480x40 JPEG, SIZE in all, from rot.mp4 (0:04.000)
+region 0,300,240,20 enlarged 2x
+[exit 0]

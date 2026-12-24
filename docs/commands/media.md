@@ -38,6 +38,7 @@ PNG, JPEG, GIF and WebP, both ways; the extension of `-o` picks the format.
 kx video probe talk.mp4                          # duration, streams, codecs
 kx video sheet talk.mp4 -o sheet.jpg             # labelled frames in one image
 kx video sheet talk.mp4 --from 1:30 --to 1:35 --every 250ms -o part.jpg
+kx video sheet game.mp4 --count 6 --rect 0,0,240,60 -o bar.png  # a close-up
 kx video frames talk.mp4 --every 5s -o frames/
 kx video sample game.mp4 --every 250ms --rect 666,413,3,134=#1699B6 -o bar.csv
 kx video cut talk.mp4 --from 1:00 --to 2:00 -o part.mp4
@@ -58,7 +59,9 @@ An agent cannot watch a video, but it can look at a `sheet`.
   rest in `.mka`. If the format of `-o` cannot hold the track, it encodes again
   and says so. With several tracks, it names the one it took.
 - **frames** and **sheet** take the first frame at or after each time, 200 frames
-  at most per call.
+  at most per call. With `--rect x,y,w,h` they show only that part, cut from the
+  full picture and enlarged a whole number of times to fit `--max`, so that
+  every pixel stays sharp. The answer gives the factor.
 
 ### sample: a region over time
 

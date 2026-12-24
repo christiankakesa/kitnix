@@ -175,6 +175,19 @@ func (in *Info) Video() *Stream {
 	return nil
 }
 
+// displayed is the size of the picture as players show it, turned if the
+// stream says so; 0, 0 if it is not known.
+func (in *Info) displayed() (w, h int) {
+	v := in.Video()
+	if v == nil {
+		return 0, 0
+	}
+	if v.Rotation%180 != 0 {
+		return v.Height, v.Width
+	}
+	return v.Width, v.Height
+}
+
 // Audio returns the first audio stream.
 func (in *Info) Audio() *Stream {
 	for i := range in.Streams {
