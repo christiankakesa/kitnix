@@ -3,8 +3,10 @@
 package search_test
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -12,6 +14,74 @@ import (
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
+
+// The hint under a cut line names the width that shows it whole.
+func TestWidth(t *testing.T) {
+	dir := t.TempDir()
+	line := strings.Repeat("é", 2000) + "NEEDLE" + strings.Repeat("y", 3000)
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("context "+line+"\n"+line+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	search := func(args ...string) string {
+		return testutil.Exec(t, app.Registry(), dir, append([]string{"search", "^é+NEEDLE", "-B", "1"}, args...)...).Stdout
+	}
+	_, hint, _ := strings.Cut(search(), "\nhint: long lines are cut around the match; --width ")
+	width, _, _ := strings.Cut(hint, " ")
+	if width != "5006" {
+		t.Fatalf("the hint names %q", width)
+	}
+	if out := search("--width", width); !strings.Contains(out, "2: "+line+"\n") || !strings.Contains(out, "1- context "+line+"\n") || strings.Contains(out, "hint: ") {
+		t.Errorf("--width %s: %d bytes, not whole or still a hint", width, len(out))
+	}
+	if out := search("--width", width, "--json"); !strings.Contains(out, `"`+line+`"`) {
+		t.Errorf("--width %s --json: not whole", width)
+	}
+}
+
+// Text that is piped to kx without the path - is not searched, and a note says
+// so. Nothing is read: an agent can leave a pipe there that never ends.
+func TestStdinNote(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("in the folder\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, w, err := os.Pipe() // w stays open
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	const note = "note: this searched the folder, not the standard input"
+	search := func(stdin io.Reader, args ...string) string {
+		return core.Exec(t.Context(), app.Registry(), append([]string{"search"}, args...), core.Env{Dir: dir, Stdin: stdin}).Stdout
+	}
+	if out := search(r, "folder"); runtime.GOOS == "windows" && strings.Contains(out, note) {
+		t.Errorf("a note for an empty pipe:\n%s", out)
+	}
+	if _, err := w.WriteString("in the pipe\n"); err != nil {
+		t.Fatal(err)
+	}
+	for _, pattern := range []string{"folder", "pipe"} {
+		if out := search(r, pattern); strings.Count(out, note) != 1 {
+			t.Errorf("%s: no note:\n%s", pattern, out)
+		}
+	}
+	if out := search(r, "folder", "."); strings.Contains(out, "note: ") {
+		t.Errorf("a note although a path is given:\n%s", out)
+	}
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	if out := search(null, "folder"); strings.Contains(out, "note: ") {
+		t.Errorf("a note without a pipe:\n%s", out)
+	}
+	_ = w.Close()
+	if out := search(r, "pipe", "-"); !strings.HasPrefix(out, "-\n1: in the pipe\n") {
+		t.Errorf("the pipe was read before, or is not found:\n%s", out)
+	}
+}
 
 func TestGolden(t *testing.T) {
 	dir := testutil.Sample(t)
@@ -34,6 +104,10 @@ func TestGolden(t *testing.T) {
 		{Name: "fixed", Args: []string{"search", "g.Greet()", "-F"}},
 		{Name: "word", Args: []string{"search", "Greet", "-w", "-c"}},
 		{Name: "long_line", Args: []string{"search", "NEEDLE"}},
+		{Name: "long_line_width", Args: []string{"search", "NEEDLE", "--width", "40"}},
+		{Name: "width_zero", Args: []string{"search", "NEEDLE", "--width", "0"}},
+		{Name: "stdin", Args: []string{"search", "b", "-", "main.go", "-C", "1"}, Stdin: "a\nb\nc\n"},
+		{Name: "stdin_no_match", Args: []string{"search", "nothing", "-"}, Stdin: "a\n"},
 		{Name: "crlf", Args: []string{"search", "second", "crlf.txt"}},
 		{Name: "paged", Args: []string{"search", "line", "big.txt", "--limit", "3"}},
 		{Name: "paged_offset", Args: []string{"search", "line", "big.txt", "--limit", "3", "--offset", "3"}},

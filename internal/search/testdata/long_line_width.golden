@@ -1,0 +1,6 @@
+$ kx search NEEDLE --width 40
+long.txt
+1: (489 chars)…xxxxxxxxxxxNEEDLEyyyyyyyyyyyyyyyyyyyyyyy…(+477 chars)
+1 match in 1 file (10 files scanned, 1 binary skipped)
+hint: long lines are cut around the match; --width 1006 shows them whole
+[exit 0]

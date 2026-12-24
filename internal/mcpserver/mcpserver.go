@@ -241,7 +241,7 @@ func Schema(c *core.Command, limit int) map[string]any { // any-ok: JSON to enco
 		}
 	}
 	for _, f := range c.Flags {
-		if f.NoOp {
+		if f.NoOp || f.CLIOnly {
 			continue
 		}
 		props[strings.ReplaceAll(f.Name, "-", "_")] = flagSchema(f)

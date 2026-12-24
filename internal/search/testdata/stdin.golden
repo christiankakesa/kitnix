@@ -1,0 +1,7 @@
+$ kx search b - main.go -C 1
+-
+1- a
+2: b
+3- c
+1 match in 1 file (2 files scanned)
+[exit 0]

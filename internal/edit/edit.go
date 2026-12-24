@@ -38,7 +38,7 @@ func Command() *core.Command {
 			{Name: "old-file", Kind: core.String, Usage: "read --old from a file"},
 			{Name: "new-file", Kind: core.String, Usage: "read --new from a file"},
 			{Name: "edits", Kind: core.String, Usage: `JSON [{"old":…,"new":…,"all":false}], or @@@ text`},
-			{Name: "stdin", Kind: core.Bool, Usage: "read --edits from stdin"},
+			{Name: "stdin", Kind: core.Bool, Usage: "read --edits from stdin", CLIOnly: true},
 			{Name: "create", Kind: core.Bool, Usage: "make a new file from --new"},
 			{Name: "dry-run", Kind: core.Bool, Usage: "check, do not write"},
 			{Name: "show", Kind: core.Bool, Usage: "print changed lines"},

@@ -38,6 +38,7 @@ type Flag struct {
 	Usage   string // one short line
 	Hidden  bool   // accepted but not listed in help (aliases agents type from habit)
 	NoOp    bool   // accepted and ignored; also left out of MCP schemas
+	CLIOnly bool   // of no use over MCP: accepted there, but not published
 	// Values, when set, are the only values the flag takes. MCP publishes
 	// them as a JSON Schema enum; Usage must still name them for the CLI.
 	Values []string
