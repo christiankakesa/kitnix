@@ -237,7 +237,5 @@ func blockNotFound(path, content string, b block) error {
 			fmt.Sprintf("kx read %s --lines %d:%d and copy the lines whole, indentation included", core.Quote(path), l, l+strings.Count(old, "\n")),
 			"old text is only part of the lines at L%d in %s", l, path)
 	}
-	e := core.AsError(notFound(path, content, Edit{Old: old, New: strings.TrimSuffix(b.new, "\n")}, ""))
-	words := strings.NewReplacer("--old", "old text", "--new", "new text")
-	return core.Errf(e.Code, words.Replace(e.Next), "%s", words.Replace(e.Msg))
+	return notFound(path, content, Edit{Old: old, New: strings.TrimSuffix(b.new, "\n")}, "", true)
 }

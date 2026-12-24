@@ -1,0 +1,7 @@
+$ kx edit main.go --old 'return "Hello, " + g.Name // TODO: translate' --new x
+[stderr]
+error: --old not found in main.go; L15 is close (in $SAMPLE)
+  L15    return "Hello, " + g.Name // TODO: localize
+  --old  return "Hello, " + g.Name // TODO: translate
+next: kx read main.go --lines 15:15 and copy the text exactly
+[exit 4]

@@ -86,7 +86,7 @@ func check(in *core.Input, sections []section) ([]*target, error) {
 		if e.Code != core.ExitNotFound {
 			code = core.ExitPrecondition
 		}
-		s := fmt.Sprintf("  line %d: %s", line, e.Msg)
+		s := fmt.Sprintf("  line %d: %s", line, strings.ReplaceAll(e.Msg, "\n", "\n  "))
 		if e.Next != "" {
 			s += "\n    next: " + e.Next
 		}
@@ -105,6 +105,8 @@ func check(in *core.Input, sections []section) ([]*target, error) {
 		for _, b := range s.blocks {
 			out, ch, err := applyBlock(s.path, t.after, b)
 			if err != nil {
+				_, _, unedited := applyBlock(s.path, string(t.before), b)
+				err = betterError(err, unedited)
 				fail(b.line, err)
 				continue
 			}

@@ -80,64 +80,89 @@ func allCRLF(s string) bool {
 // Apply applies edits in order to content. It returns the new content and one
 // Change per edit, or an *core.Error naming the first edit that failed.
 func Apply(path, content string, edits []Edit) (string, []Change, error) {
+	original := content
 	changes := make([]Change, 0, len(edits))
 	for i, e := range edits {
 		prefix := ""
 		if len(edits) > 1 {
 			prefix = fmt.Sprintf("edit %d of %d: ", i+1, len(edits))
 		}
-		if e.Old == "" {
-			return "", nil, core.UsageErr("give the exact text to replace with --old", "%s--old is empty", prefix)
-		}
-		old, nw := e.Old, e.New
-		n := strings.Count(content, old)
-		if n == 0 && strings.Contains(content, "\r\n") && strings.Contains(old, "\n") && !strings.Contains(old, "\r\n") {
-			// The file uses CRLF but the agent sent LF: match in the file's convention.
-			old = strings.ReplaceAll(old, "\n", "\r\n")
-			nw = strings.ReplaceAll(strings.ReplaceAll(nw, "\r\n", "\n"), "\n", "\r\n")
-			n = strings.Count(content, old)
-		}
-		if !strings.Contains(old, "\n") && strings.Contains(nw, "\n") && !strings.Contains(nw, "\r\n") && allCRLF(content) {
-			nw = strings.ReplaceAll(nw, "\n", "\r\n")
-		}
-		if n == 0 {
-			return "", nil, notFound(path, content, e, prefix)
-		}
-		if n > 1 && !e.All {
-			lines := occurrenceLines(content, old, 10)
-			e := core.Errf(core.ExitPrecondition,
-				fmt.Sprintf("add surrounding lines to --old so it is unique, or pass --all to replace all %d", n),
-				"%s--old found %d times in %s (%s)", prefix, n, path, fmtLines(lines, n))
-			e.Err = errManyMatches
-			return "", nil, e
-		}
-		ch := Change{Count: n, OldLines: strings.Count(old, "\n") + 1, NewLines: strings.Count(nw, "\n") + 1}
-		if nw == "" {
-			ch.NewLines = 0
-		}
-		var b strings.Builder
-		rest := content
-		line := 1
-		for {
-			k := strings.Index(rest, old)
-			if k < 0 {
-				break
+		out, ch, err := applyOne(path, content, e, prefix)
+		if err != nil {
+			if i > 0 {
+				_, _, unedited := applyOne(path, original, e, prefix)
+				err = betterError(err, unedited)
 			}
-			b.WriteString(rest[:k])
-			line += strings.Count(rest[:k], "\n")
-			ch.Lines = append(ch.Lines, line)
-			b.WriteString(nw)
-			line += strings.Count(nw, "\n")
-			rest = rest[k+len(old):]
-			if !e.All {
-				break
-			}
+			return "", nil, err
 		}
-		b.WriteString(rest)
-		content = b.String()
+		content = out
 		changes = append(changes, ch)
 	}
 	return content, changes, nil
+}
+
+// betterError picks the error of an edit that failed after others. When one
+// fails, nothing is written, so the lines to name are those of the file as it
+// is, not as the edits before leave it. unedited is the error of the same edit
+// on that file; it counts if it says the same.
+func betterError(err, unedited error) error {
+	if unedited != nil && errors.Is(unedited, errManyMatches) == errors.Is(err, errManyMatches) {
+		return unedited
+	}
+	return err
+}
+
+// applyOne applies one edit. prefix starts its errors.
+func applyOne(path, content string, e Edit, prefix string) (string, Change, error) {
+	if e.Old == "" {
+		return "", Change{}, core.UsageErr("give the exact text to replace with --old", "%s--old is empty", prefix)
+	}
+	old, nw := e.Old, e.New
+	n := strings.Count(content, old)
+	if n == 0 && strings.Contains(content, "\r\n") && strings.Contains(old, "\n") && !strings.Contains(old, "\r\n") {
+		// The file uses CRLF but the agent sent LF: match in the file's convention.
+		old = strings.ReplaceAll(old, "\n", "\r\n")
+		nw = strings.ReplaceAll(strings.ReplaceAll(nw, "\r\n", "\n"), "\n", "\r\n")
+		n = strings.Count(content, old)
+	}
+	if !strings.Contains(old, "\n") && strings.Contains(nw, "\n") && !strings.Contains(nw, "\r\n") && allCRLF(content) {
+		nw = strings.ReplaceAll(nw, "\n", "\r\n")
+	}
+	if n == 0 {
+		return "", Change{}, notFound(path, content, e, prefix, false)
+	}
+	if n > 1 && !e.All {
+		lines := occurrenceLines(content, old, 10)
+		e := core.Errf(core.ExitPrecondition,
+			fmt.Sprintf("add surrounding lines to --old so it is unique, or pass --all to replace all %d", n),
+			"%s--old found %d times in %s (%s)", prefix, n, path, fmtLines(lines, n))
+		e.Err = errManyMatches
+		return "", Change{}, e
+	}
+	ch := Change{Count: n, OldLines: strings.Count(old, "\n") + 1, NewLines: strings.Count(nw, "\n") + 1}
+	if nw == "" {
+		ch.NewLines = 0
+	}
+	var b strings.Builder
+	rest := content
+	line := 1
+	for {
+		k := strings.Index(rest, old)
+		if k < 0 {
+			break
+		}
+		b.WriteString(rest[:k])
+		line += strings.Count(rest[:k], "\n")
+		ch.Lines = append(ch.Lines, line)
+		b.WriteString(nw)
+		line += strings.Count(nw, "\n")
+		rest = rest[k+len(old):]
+		if !e.All {
+			break
+		}
+	}
+	b.WriteString(rest)
+	return b.String(), ch, nil
 }
 
 func occurrenceLines(content, old string, max int) []int {
@@ -169,20 +194,30 @@ func fmtLines(lines []int, total int) string {
 	return s
 }
 
-// notFound explains why --old was not found and what to do next.
-func notFound(path, content string, e Edit, prefix string) error {
+// notFound explains why the old text was not found and what to do next. block
+// says that it is whole lines of a patch, not --old.
+func notFound(path, content string, e Edit, prefix string, block bool) error {
 	q := core.Quote(path)
+	oldName, newName := "--old", "--new"
+	if block {
+		oldName, newName = "old text", "new text"
+	}
 	if l, ok := fuzzyLine(content, e.Old); ok {
 		return core.Errf(core.ExitPrecondition,
 			fmt.Sprintf("kx read %s --lines %d:%d and copy the text exactly", q, max(1, l-2), l+strings.Count(e.Old, "\n")+2),
-			"%s--old not found in %s; L%d matches except for whitespace (indentation, tabs or line endings)", prefix, path, l)
+			"%s%s not found in %s; L%d matches except for whitespace (indentation, tabs or line endings)", prefix, oldName, path, l)
 	}
 	// A short --new (like "x") appears by chance; only trust a substantial one.
 	if len(strings.TrimSpace(e.New)) >= 6 && strings.Contains(content, e.New) {
 		l := occurrenceLines(content, e.New, 1)[0]
 		return core.Errf(core.ExitPrecondition,
 			fmt.Sprintf("the edit may already be applied; check with kx read %s --lines %d:%d", q, max(1, l-2), l+strings.Count(e.New, "\n")+2),
-			"%s--old not found in %s, but --new is already present at L%d", prefix, path, l)
+			"%s%s not found in %s, but %s is already present at L%d", prefix, oldName, path, newName, l)
+	}
+	if c, ok := findClosest(content, e.Old, block); ok {
+		return core.Errf(core.ExitPrecondition,
+			fmt.Sprintf("kx read %s --lines %d:%d and copy the text exactly", q, c.line, c.line+c.lines-1),
+			"%s%s not found in %s; %s", prefix, oldName, path, c.describe(oldName))
 	}
 	first := firstLine(e.Old)
 	if first != "" {
@@ -190,15 +225,28 @@ func notFound(path, content string, e Edit, prefix string) error {
 			if strings.TrimSpace(line) == first {
 				return core.Errf(core.ExitPrecondition,
 					fmt.Sprintf("kx read %s --lines %d:%d and copy the text exactly", q, i+1, i+1+strings.Count(e.Old, "\n")+2),
-					"%s--old not found in %s; its first line matches L%d but later lines differ", prefix, path, i+1)
+					"%s%s not found in %s; its first line matches L%d but later lines differ", prefix, oldName, path, i+1)
 			}
 		}
 	}
 	next := "kx read " + q + " to see the current text"
-	if first != "" {
-		next = "kx search -F " + core.Quote(core.ClipLine(first, 60)) + " " + q + " to locate it, or kx read " + q
+	if r := []rune(first); len(r) > 60 {
+		first = string(r[:60])
 	}
-	return core.Errf(core.ExitPrecondition, next, "%s--old not found in %s", prefix, path)
+	if first != "" {
+		search := "kx search -F "
+		if strings.HasPrefix(first, "-") { // a list item, not a flag
+			search += "-- "
+		}
+		search += core.Quote(first)
+		// In this file it finds only what is there.
+		if strings.Contains(content, first) {
+			next = search + " " + q + " to locate it, or kx read " + q
+		} else {
+			next += "; if it is in another file, " + search
+		}
+	}
+	return core.Errf(core.ExitPrecondition, next, "%s%s not found in %s", prefix, oldName, path)
 }
 
 func firstLine(s string) string {

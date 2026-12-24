@@ -1,0 +1,9 @@
+$ kx edit main.go --old 'func main() {
+	log.SetFlags(0)
+	server := newServer(config)
+	server.Run()
+}' --new x
+[stderr]
+error: --old not found in main.go; its first line matches L22 but later lines differ (in $SAMPLE)
+next: kx read main.go --lines 22:28 and copy the text exactly
+[exit 4]
