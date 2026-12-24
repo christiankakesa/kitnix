@@ -196,17 +196,31 @@ func (in *Input) Path(p string) string {
 	return filepath.Join(in.Dir, p)
 }
 
-// Window returns the [start,end) slice of total items selected by --offset and --limit.
+// Window returns the [start,end) slice of total items selected by --offset and
+// --limit: all of them for WholeData.
 func (in *Input) Window(total int) (start, end int) {
+	if in.WholeData() {
+		return 0, total
+	}
 	start = min(max(in.Offset, 0), total)
 	end = min(start+in.Limit, total)
 	return start, end
 }
 
-// WholeData reports whether --json data that is not paged by nature is wanted
-// whole: a script (kx.Data in kx eval) gets it so unless it asks for a page.
+// WholeData reports whether --json data is wanted whole: a script (kx.Data in
+// kx eval) gets it so unless it asks for a page. The default limit is there for
+// what an agent reads; a script that counts or sums would be wrong without a
+// sign of it.
 func (in *Input) WholeData() bool {
-	return in.Mode == ModeScript && !in.IsSet("limit") && !in.IsSet("offset")
+	return in.Mode == ModeScript && in.JSON && !in.IsSet("limit") && !in.IsSet("offset")
+}
+
+// MaxItems is --limit for commands that do not page through Window.
+func (in *Input) MaxItems() int {
+	if in.WholeData() {
+		return math.MaxInt
+	}
+	return in.Limit
 }
 
 func zeroOf(k Kind) any {
