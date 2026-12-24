@@ -3,6 +3,7 @@
 package tree_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,6 +50,62 @@ func TestVCSReported(t *testing.T) {
 	}
 }
 
+// Following the next: hints lists every entry, also those beyond
+// --max-entries.
+func TestPagesPastMaxEntries(t *testing.T) {
+	dir := t.TempDir()
+	want := map[string]bool{}
+	for _, d := range []string{"a", "b"} {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 12 {
+			name := fmt.Sprintf("%s%02d", d, i)
+			want[name] = true
+			if err := os.WriteFile(filepath.Join(dir, d, name), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	args := []string{"tree", "--max-entries", "5", "--limit", "6"}
+	got := map[string]int{}
+	for calls := 0; args != nil; calls++ {
+		if calls == 20 {
+			t.Fatal("the next: hints do not end")
+		}
+		out := testutil.Exec(t, app.Registry(), dir, args...)
+		args = nil
+		for line := range strings.Lines(out.Stdout) {
+			name, _, _ := strings.Cut(strings.TrimSpace(line), " ")
+			if want[name] {
+				got[name]++
+			}
+			if _, next, ok := strings.Cut(strings.TrimSpace(line), "next: kx "); ok {
+				args = strings.Fields(next)
+			}
+		}
+	}
+	for name := range want {
+		if got[name] == 0 {
+			t.Errorf("%s is on no page", name)
+		}
+	}
+}
+
+// The default --max-entries keeps a tree short: no hint leads past it.
+func TestDefaultMaxEntriesEnds(t *testing.T) {
+	dir := t.TempDir()
+	for i := range 40 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%02d", i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := testutil.Exec(t, app.Registry(), dir, "tree", "--offset", "20")
+	if !strings.Contains(out.Stdout, "(--max-entries 40 shows all)") || strings.Contains(out.Stdout, "next:") {
+		t.Errorf("%s", out.Stdout)
+	}
+}
+
 func TestGlob(t *testing.T) {
 	dir := t.TempDir()
 	for f, s := range map[string]string{"a/b/c/deep.mjs": "x", "empty.mjs": "", "a/main.go": "x", "a/x.go": "x", ".gitignore": "out/\n", "out/gen.mjs": "xy"} {
@@ -73,7 +130,8 @@ func TestGlob(t *testing.T) {
 		{[]string{"-g", "*.mjs", "--limit", "1"}, 0, "next: kx tree --glob '*.mjs' --limit 1 --offset 1"},
 		{[]string{"-g", "*.js"}, 1, "no file passes --glob *.js; files there: .go (2), .mjs (2)\n"},
 		{[]string{"-g", "[", "a"}, 2, "bad --glob"},
-		{[]string{"-g", "*.go", "--dirs"}, 2, "cannot be combined"},
+		{[]string{"-g", "*.go", "--dirs"}, 2, "--limit and --offset: kx tree --glob '*.go'\n"},
+		{[]string{"a", "-g", "*.go", "--max-entries", "50"}, 2, "--limit and --offset: kx tree a --glob '*.go' --limit 50\n"},
 	} {
 		out := testutil.Exec(t, app.Registry(), dir, append([]string{"tree"}, c.args...)...)
 		if got := out.Stdout + out.Stderr; out.Code != c.code || !strings.Contains(got, c.want) {
