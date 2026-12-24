@@ -30,9 +30,23 @@ func needFFmpeg(t *testing.T) string {
 	return ff
 }
 
-func ffDecode(t *testing.T, ff, p string, rate, ch int) []float32 {
+// cannotMake ends a test whose input this ffmpeg has no encoder for.
+func cannotMake(t *testing.T, name string, out []byte) {
 	t.Helper()
-	out, err := exec.Command(ff, "-v", "error", "-i", p, "-f", "f32le", "-ar", strconv.Itoa(rate), "-ac", strconv.Itoa(ch), "-").Output()
+	if os.Getenv("KX_REQUIRE_FFMPEG") == "1" {
+		t.Fatalf("ffmpeg must make %s here (KX_REQUIRE_FFMPEG=1): %s", name, out)
+	}
+	t.Skipf("this ffmpeg cannot make %s: %s", name, out)
+}
+
+// ffDecode decodes p with ffmpeg; decoder is "" for the usual one.
+func ffDecode(t *testing.T, ff, decoder, p string, rate, ch int) []float32 {
+	t.Helper()
+	args := []string{"-v", "error"}
+	if decoder != "" {
+		args = append(args, "-c:a", decoder)
+	}
+	out, err := exec.Command(ff, append(args, "-i", p, "-f", "f32le", "-ar", strconv.Itoa(rate), "-ac", strconv.Itoa(ch), "-")...).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,31 +72,41 @@ func kxDecode(t *testing.T, p string) (*Source, []float32) {
 func TestAgainstFFmpeg(t *testing.T) {
 	ff := needFFmpeg(t)
 	dir := t.TempDir()
-	gen := func(name string, args ...string) string {
+	gen := func(t *testing.T, name string, args ...string) string {
+		t.Helper()
 		p := filepath.Join(dir, name)
 		a := append([]string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "lavfi", "-i",
 			"aevalsrc='0.4*sin(2*PI*220*t)*sin(2*PI*1.3*t)+0.2*sin(2*PI*1760*t)|0.3*sin(2*PI*330*t)':s=44100:d=4"}, args...)
 		if out, err := exec.Command(ff, append(a, p)...).CombinedOutput(); err != nil {
-			t.Skipf("this ffmpeg cannot make %s: %s", name, out)
+			cannotMake(t, name, out)
 		}
 		return p
 	}
+	// The reference for Opus is libopus: ffmpeg's own decoder differs from it
+	// at low bit rates (13 to 30 dB). kx had 73 dB or more, and 127 dB for
+	// speech in mono.
+	opus := func(args ...string) []string { return append([]string{"-c:a", "libopus", "-ar", "48000"}, args...) }
 	for _, c := range []struct {
-		name   string
-		args   []string
-		minSNR float64 // dB against ffmpeg's decode
-		exact  bool    // same length as ffmpeg
+		name    string
+		args    []string
+		decoder string  // ffmpeg's, "" for the usual one
+		minSNR  float64 // dB against ffmpeg's decode
+		exact   bool    // same length as ffmpeg
 	}{
-		{"pcm.wav", []string{"-c:a", "pcm_s16le"}, math.Inf(1), true},
-		{"s24.flac", []string{"-c:a", "flac", "-sample_fmt", "s32"}, math.Inf(1), true},
-		{"gapless.mp3", []string{"-c:a", "libmp3lame", "-b:a", "128k"}, 100, true},
-		{"noxing.mp3", []string{"-c:a", "libmp3lame", "-b:a", "128k", "-write_xing", "0"}, 0, false},
-		{"q4.ogg", []string{"-c:a", "libvorbis", "-q:a", "4"}, 100, true},
+		{"pcm.wav", []string{"-c:a", "pcm_s16le"}, "", math.Inf(1), true},
+		{"s24.flac", []string{"-c:a", "flac", "-sample_fmt", "s32"}, "", math.Inf(1), true},
+		{"gapless.mp3", []string{"-c:a", "libmp3lame", "-b:a", "128k"}, "", 100, true},
+		{"noxing.mp3", []string{"-c:a", "libmp3lame", "-b:a", "128k", "-write_xing", "0"}, "", 0, false},
+		{"q4.ogg", []string{"-c:a", "libvorbis", "-q:a", "4"}, "", 100, true},
+		{"speech-mono.opus", opus("-ac", "1", "-b:a", "16k", "-application", "voip"), "libopus", 100, true},
+		{"speech-stereo.opus", opus("-b:a", "24k", "-application", "voip"), "libopus", 65, true},
+		{"mono.opus", opus("-ac", "1", "-b:a", "96k"), "libopus", 65, true},
+		{"stereo.opus", opus("-b:a", "192k"), "libopus", 65, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			p := gen(c.name, c.args...)
+			p := gen(t, c.name, c.args...)
 			s, got := kxDecode(t, p)
-			ref := ffDecode(t, ff, p, s.Rate, s.Channels)
+			ref := ffDecode(t, ff, c.decoder, p, s.Rate, s.Channels)
 			if c.exact && len(got) != len(ref) {
 				t.Errorf("kx decodes %d frames, ffmpeg %d", len(got)/s.Channels, len(ref)/s.Channels)
 			}
@@ -111,7 +135,7 @@ func TestAgainstFFmpeg(t *testing.T) {
 		})
 	}
 	t.Run("loudness", func(t *testing.T) {
-		p := gen("loud.wav", "-c:a", "pcm_s16le")
+		p := gen(t, "loud.wav", "-c:a", "pcm_s16le")
 		s, err := Open(context.Background(), p, p)
 		if err != nil {
 			t.Fatal(err)
@@ -146,7 +170,7 @@ func TestLengthWithoutHeader(t *testing.T) {
 			p := filepath.Join(dir, name)
 			a := append([]string{"-loglevel", "error", "-f", "lavfi", "-i", "aevalsrc='if(lt(t,10),0.4*sin(2*PI*440*t),0)':s=44100:d=20"}, args...)
 			if out, err := exec.Command(ff, append(a, p)...).CombinedOutput(); err != nil {
-				t.Skipf("this ffmpeg cannot make %s: %s", name, out)
+				cannotMake(t, name, out)
 			}
 			s, err := Open(context.Background(), p, name)
 			if err != nil {

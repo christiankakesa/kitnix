@@ -67,7 +67,7 @@ the image pins the versions the committed files were made with.
 | Tool | Version | Needed for | Without it |
 |---|---|---|---|
 | golangci-lint | v2.16.0, built with Go 1.27+ (`GOLANGCI=path` picks one) | `make lint`, `make check` | they stop |
-| ffmpeg, ffprobe | any recent | video and audio tests | those tests skip (a note says so); CI runs them |
+| ffmpeg, ffprobe | any recent | video and audio tests | those tests skip (a note says so); the image and the `ubuntu-latest` job of CI run them |
 | C compiler | any | `make test-race` | it stops |
 | libwebp tools (img2webp, cwebp, webpmux, anim_dump, dwebp) | 1.3.2 | `make webp-fixtures` | it stops |
 | python3 with fonttools, Liberation Fonts | fonts-liberation 2.1.5 (checked by hash) | `make fonts` | it stops |
@@ -84,7 +84,7 @@ Opt-in tests, off unless their variable is set:
 | `KX_SVG_CORPUS` | renders a list of SVG files and compares them with resvg |
 | `KX_IMG_CORPUS` | checks `kx img info`'s header parsing against full decoding, on a list of image files |
 | `KX_CHECK_PINS` | downloads every pinned ffmpeg build (about 250 MB) into that empty directory, checking size and SHA-256 |
-| `KX_REQUIRE_FFMPEG` | makes the ffmpeg tests fail instead of skipping (set in the image) |
+| `KX_REQUIRE_FFMPEG` | makes the ffmpeg tests fail instead of skipping (set in the image and in the `ubuntu-latest` job of CI) |
 
 ## Generated files
 
