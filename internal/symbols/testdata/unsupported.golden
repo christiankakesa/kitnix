@@ -1,5 +1,5 @@
 $ kx symbols broken.go.txt
 [stderr]
 error: broken.go.txt: no symbol support for this file type
-next: supported: .cjs .cs .cts .go .java .js .jsx .mjs .mts .php .py .pyi .rb .rs .ts .tsx
+next: supported: .c .cc .cjs .cpp .cs .cts .cxx .go .h .hh .hpp .hxx .java .js .jsx .mjs .mts .php .py .pyi .rb .rs .ts .tsx .zig
 [exit 2]

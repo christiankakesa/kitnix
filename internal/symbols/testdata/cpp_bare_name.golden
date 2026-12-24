@@ -1,0 +1,6 @@
+$ kx symbols example.cpp --name '^~?Shape$'
+example.cpp cpp, 34 lines, unparsed code from line 23, outline may be incomplete
+5 Shape::Shape() : id(0) {}
+7 Shape::~Shape() {}
+2 symbols in 1 file
+[exit 0]

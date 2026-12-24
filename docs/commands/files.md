@@ -126,7 +126,8 @@ internal/query/query.go go, 514 lines
 ```
 
 Then `kx read` the range you need. Languages: Go, Python, Ruby, Rust,
-TypeScript, JavaScript, Java, C# and PHP.
+TypeScript, JavaScript, Java, C#, PHP, C, C++ and Zig. A `.h` file is read as
+C++.
 
 ## Limits
 
@@ -148,5 +149,10 @@ TypeScript, JavaScript, Java, C# and PHP.
   misses: `~` in Rust macros (0.8% of 14,566 crate files), or C# `#if`/`#else`
   branches that split one declaration (4% of 1,007 Unity files, 37 of 43 next
   to a directive).
+- C and C++ macros such as `API_EXPORT` or `G_BEGIN_DECLS` are not expanded, so
+  many files have such a line (37% of 123 C files and 24% of 404 C++ files of
+  whisper.cpp, 61% of 6,762 system headers). Few names are lost: 0.4% of the
+  functions defined in those C and C++ files, 3% in the headers. Use `kx search`
+  for a name you miss.
 - Files are parsed in parallel (14,566 Rust files in 3.1 s on the development
   machine). `--offset` parses them again.

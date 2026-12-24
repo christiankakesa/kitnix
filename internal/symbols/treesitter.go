@@ -5,12 +5,15 @@ package symbols
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	ts "github.com/odvcencio/gotreesitter"
+	"github.com/odvcencio/gotreesitter/grammars/c"
 	"github.com/odvcencio/gotreesitter/grammars/c_sharp"
+	"github.com/odvcencio/gotreesitter/grammars/cpp"
 	"github.com/odvcencio/gotreesitter/grammars/java"
 	"github.com/odvcencio/gotreesitter/grammars/javascript"
 	"github.com/odvcencio/gotreesitter/grammars/php"
@@ -19,6 +22,9 @@ import (
 	"github.com/odvcencio/gotreesitter/grammars/rust"
 	"github.com/odvcencio/gotreesitter/grammars/tsx"
 	"github.com/odvcencio/gotreesitter/grammars/typescript"
+	"github.com/odvcencio/gotreesitter/grammars/zig"
+
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 // The tags queries below are kx's own: definitions only, in the tree-sitter
@@ -129,6 +135,9 @@ var tsLangs = map[string]*tsLang{
 	"java":       {lang: java.Language, query: javaTags},
 	"csharp":     {lang: c_sharp.Language, query: csharpTags},
 	"php":        {lang: php.Language, query: phpTags},
+	"c":          {lang: c.Language, query: cTags},
+	"cpp":        {lang: cpp.Language, query: cppTags},
+	"zig":        {lang: zig.Language, query: zigTags},
 }
 
 func (l *tsLang) get() (*ts.Outliner, error) {
@@ -179,24 +188,52 @@ func tsFor(name string) func(context.Context, []byte) ([]Symbol, error) {
 			return nil, fmt.Errorf("outline declined: %s", report.DeclineReason)
 		}
 		lines := splitLines(src)
-		var walk func(syms []ts.OutlineSymbol, depth int, parentKind string)
-		walk = func(syms []ts.OutlineSymbol, depth int, parentKind string) {
+		var walk func(syms []ts.OutlineSymbol, depth int, parentKind, parentName string)
+		walk = func(syms []ts.OutlineSymbol, depth int, parentKind, parentName string) {
 			for _, s := range syms {
 				kind := s.Kind
-				if kind == "function" && (parentKind == "class" || parentKind == "impl" || parentKind == "trait") {
+				if kind == "prototype" {
+					// Inside a function, "Foo y(x);" is a variable.
+					if parentKind == "function" || parentKind == "method" || parentKind == "constructor" {
+						continue
+					}
+					kind = "function"
+				}
+				if kind == "function" && (holdsMethods[parentKind] || name == "cpp" && isMember(s.Name)) {
 					kind = "method"
+				}
+				if kind == "method" && name == "cpp" && isConstructor(s.Name, parentName) {
+					kind = "constructor"
+				}
+				// typedef struct S { … } S;
+				if parentKind == "type" && s.Name == parentName {
+					continue
 				}
 				start := int(s.Range.StartPoint.Row) + 1
 				end := int(s.Range.EndPoint.Row) + 1
 				if s.Range.EndPoint.Column == 0 && end > start {
 					end--
 				}
+				nameLine := int(s.NameRange.StartPoint.Row) + 1
+				sig := signature(lines, nameLine)
+				if (name == "c" || name == "cpp") && (kind == "function" || kind == "method") && isStatement(sig) {
+					continue
+				}
+				if last := int(s.NameRange.EndPoint.Row) + 1; last > nameLine {
+					// "Class::" and "method(int x)" on two lines, as in GNU code.
+					s.Name = joinLines(s.Name)
+					sig = joinLines(strings.Join(lines[nameLine-1:last-1], "\n") + "\n" + signature(lines, last))
+					sig = core.ClipLine(sig, 160)
+				}
+				if i := strings.LastIndexByte(sig, '}'); kind == "type" && nameLine > start && i >= 0 {
+					sig = signature(lines, start) + " … " + sig[i:]
+				}
 				out = append(out, Symbol{Kind: kind, Name: s.Name, Start: start, End: end,
-					Signature: signature(lines, int(s.NameRange.StartPoint.Row)+1), Depth: depth})
-				walk(s.Children, depth+1, kind)
+					Signature: sig, Depth: depth})
+				walk(s.Children, depth+1, kind, s.Name)
 			}
 		}
-		walk(outline, 0, "")
+		walk(outline, 0, "", "")
 		// tree-sitter recovers from syntax errors (and from valid code its
 		// grammar does not cover, e.g. unusual macro tokens), so the outline
 		// may still be mostly right; say where the first gap is.
@@ -211,6 +248,16 @@ func tsFor(name string) func(context.Context, []byte) ([]Symbol, error) {
 		return out, nil
 	}
 }
+
+// joinLines puts text of several lines on one, with a space between them
+// except after "::".
+func joinLines(s string) string {
+	return strings.ReplaceAll(strings.Join(strings.Fields(s), " "), ":: ", "::")
+}
+
+// holdsMethods are the kinds whose functions are methods ("type" is an opaque
+// type in Zig).
+var holdsMethods = map[string]bool{"class": true, "impl": true, "trait": true, "struct": true, "enum": true, "type": true}
 
 // tooBroken reports whether the outline would take too long. The query, which
 // cannot be stopped, takes time by the square of the children of an ERROR

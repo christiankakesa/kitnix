@@ -33,7 +33,7 @@ Linux .tar.xz would have needed an xz decoder, so it is not used. Python is used
 | github.com/traefik/yaegi | v0.16.3 | Apache-2.0 | `kx eval`: a pure-Go Go interpreter. Only a curated part of its stdlib symbol table is linked (`internal/script/symbols`). | yaegi v2 (new engine, marked experimental). Full stdlib symbols: +9 MB and more startup cost. |
 | github.com/itchyny/gojq | v0.12.21 | MIT | `kx json/yaml/csv <query>` and `http get --jq`: jq, the query language agents already know, as a library. Active (Dec 2026). No file or network access from queries. | Our own path syntax: one more language for agents to learn. |
 | go.yaml.in/yaml/v4 | v4.0.0 | Apache-2.0; the libyaml port is MIT (its NOTICE) | `kx yaml`. Maintained by the YAML organization, successor of gopkg.in/yaml.v3. | gopkg.in/yaml.v3: repository archived (Apr 2025). |
-| github.com/odvcencio/gotreesitter | v0.59.0 | MIT; grammars MIT (see below) | `kx symbols` for Python, Ruby, Rust, TypeScript, TSX, JavaScript, Java, C#, PHP: a pure-Go tree-sitter runtime, no cgo. Policy: tree-sitter is the default for every language other than Go. Active (Dec 2026), no module dependencies of its own in the build. kx imports one package per grammar and builds with `-tags grammar_subset,…` (`GRAMMAR_TAGS` in the Makefile) so only those nine are compiled in. **Cost: about +8.6 MB binary (mostly the parser engine; each grammar is 40-150 KB) and about +0.5 ms startup.** | smacker/go-tree-sitter and the official bindings: cgo. Regex outlines: wrong on nesting, decorators and multi-line signatures. |
+| github.com/odvcencio/gotreesitter | v0.59.0 | MIT; grammars MIT (see below) | `kx symbols` for Python, Ruby, Rust, TypeScript, TSX, JavaScript, Java, C#, PHP, C, C++, Zig: a pure-Go tree-sitter runtime, no cgo. Policy: tree-sitter is the default for every language other than Go. Active (Dec 2026), no module dependencies of its own in the build. kx imports one package per grammar and builds with `-tags grammar_subset,…` (`GRAMMAR_TAGS` in the Makefile) so only those twelve are compiled in. **Cost: about +9.3 MB binary (mostly the parser engine; most grammars are 40-150 KB, C# 310 KB, C++ 420 KB) and about +0.5 ms startup. The first C++ file of a process takes 0.4 s (C# 0.3 s, others under 0.1 s): loading the grammar and analyzing the query.** | smacker/go-tree-sitter and the official bindings: cgo. Regex outlines: wrong on nesting, decorators and multi-line signatures. |
 | golang.org/x/image | v0.49.0 | BSD-3-Clause | `kx img`: Catmull-Rom resampling (`x/image/draw`) and WebP headers (`DecodeConfig`, also for WebP inside SVGs); `kx svg`: glyph outlines (`font/sfnt`). Go team. Its WebP decoder is no longer used: it converts lossy pictures as full-range YCbCr, up to 21 levels off per channel against libwebp. | Writing a resampler and font parser: large and risky. |
 | github.com/kolesa-team/go-webp/v2 | v2.1.0 | MIT; code adapted from libwebp 1.6 is BSD-3-Clause (its NOTICE) | `kx img` and `kx svg`: WebP decoding (stills and, through kx's own container code, animation frames: identical to libwebp 1.3.2 on the test files) and still WebP output, lossy (with alpha) and lossless, in pure Go plus Go assembly (SSE4.1/AVX2/AVX-512 on amd64, NEON on arm64, chosen at run time; `-tags purego` gives identical output), no cgo. Replaced ffmpeg for lossy WebP (maintainer decision, Dec 2026). Measured: same size as ffmpeg/libwebp at q80 on a 12 MP photo (932 vs 948 KB), byte-identical on the q75 fixture, 12 MP resize-and-encode 0.56 s (0.85 s via ffmpeg). Active: v2.0.0 Nov 2026, v2.1.0 Dec 2026; young, so pinned. **Cost: about +0.8 MB, no measurable startup change.** Its only dependency is golang.org/x/sys (CPU feature detection). | ffmpeg as a subprocess (the previous design): an external install and a temp file per image. chai2010/webp: cgo (libwebp), marked unmaintained. |
 | github.com/HugoSmits86/nativewebp | v1.3.0 | MIT | `kx img`: animated WebP output (lossless, VP8L), which go-webp does not write. Active (May 2026), its only dependency is x/image. | Dropping animated WebP output: GIF→WebP is a common size reduction. |
@@ -68,12 +68,14 @@ and the module cache, and fails if a linked module has no license file or a
 linked grammar is copyleft. CI fails when it is out of date, and `make dist`
 packs it into every release archive. gotreesitter embeds about 200 grammar blobs
 in its source, four of them GPL-3.0 or MPL-2.0; a byte search of the kx
-binary (2026-12-18) found only the nine grammars kx uses. Other modules in `go.sum`
+binary (2026-12-18) found only the nine grammars kx used then. Other modules in `go.sum`
 (gojq's CLI dependencies, gotreesitter's test dependencies) are not linked.
 
 ### Grammars embedded by gotreesitter
 
-All MIT, from github.com/tree-sitter: tree-sitter-python (© 2016 Max
+All MIT, from github.com/tree-sitter (Zig: tree-sitter-grammars):
+tree-sitter-c and tree-sitter-cpp (© 2014 Max Brunsfeld), tree-sitter-zig
+(© 2024 Amaan Qureshi), tree-sitter-python (© 2016 Max
 Brunsfeld), tree-sitter-ruby (© 2016 Rob Rix), tree-sitter-rust (© 2017 Maxim
 Sokolov), tree-sitter-typescript incl. TSX (© 2017 Max Brunsfeld),
 tree-sitter-javascript (© 2014 Max Brunsfeld), tree-sitter-java (© 2017
@@ -82,7 +84,7 @@ Amaan Qureshi and contributors), tree-sitter-php (© 2017 Josh Vera, GitHub;
 © 2019 Max Brunsfeld, Amaan Qureshi, Christian Frøystad, Caleb White).
 Pinned commits are listed in
 gotreesitter's `THIRD_PARTY_NOTICES`. The tags queries in
-`internal/symbols/treesitter.go` are kx's own.
+`internal/symbols/treesitter.go` and `cfamily.go` are kx's own.
 
 ## Written in-house instead of adding a dependency
 

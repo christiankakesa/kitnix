@@ -5,6 +5,6 @@ Example.cs csharp, 33 lines (continued)
     14-17 public Square(double side)
     19-22 public double Area()
     24 public static Square Unit() => new Square(1);
-84 symbols in 11 files
-… truncated: lines 4-8 of 95 shown. next: kx symbols --limit 5 --offset 8
+126 symbols in 15 files
+… truncated: lines 4-8 of 141 shown. next: kx symbols --limit 5 --offset 8
 [exit 0]
