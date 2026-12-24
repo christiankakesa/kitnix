@@ -4,45 +4,78 @@ package edit
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 // closest is the place in a file that the old text almost matches.
 type closest struct {
-	line       int    // of the file, 1-based, where the old text would start
-	lines      int    // of the old text
-	differ     int    // how many of them differ
-	at         int    // the line of the file to show, one that differs
-	file, text string // that line in the file, and in the old text
+	from, to int // its lines in the file, 1-based
+	lines    int // of the old text
+	differ   int // how many of them differ
+	// The line of the file to show, one that differs, and that line in the file
+	// and in the old text.
+	at         int
+	file, text string
+	// left is the last of the lines from at on that the old text leaves out; 0
+	// if it does not leave out any there.
+	left int
 }
 
-// maxCompared limits the pairs of lines that findClosest compares: about a
-// tenth of a second.
-const maxCompared = 10_000_000
+// effort limits the work of findClosest for all edits of one call, about in
+// bytes compared.
+type effort int
+
+// newEffort is some tenths of a second.
+func newEffort() *effort {
+	e := effort(1_000_000_000)
+	return &e
+}
+
+// take reports whether there is enough left for n more, and uses it.
+func (e *effort) take(n int) bool {
+	if e == nil || n < 0 || effort(n) > *e {
+		return false
+	}
+	*e -= effort(n)
+	return true
+}
 
 // findClosest looks for the lines of content most like old, leaving out the
 // spaces around them. whole says that old is whole lines; without it, the first
 // may start and the last may end inside a line.
-func findClosest(content, old string, whole bool) (closest, bool) {
+func findClosest(content, old string, whole bool, work *effort) (closest, bool) {
 	want := splitLines(old)
-	if n := strings.Count(content, "\n") + 1; len(want) == 0 || len(want) > n || n > maxCompared/len(want) {
+	n := strings.Count(content, "\n") + 1
+	if len(want) == 0 || len(want) > n || len(content)+16*n > int(*newEffort())/len(want) || !work.take((len(content)+16*n)*len(want)) {
 		return closest{}, false
 	}
 	have := splitLines(content)
-	for i, l := range have {
-		have[i] = strings.TrimSpace(l)
-	}
-	weight, total := make([]float64, len(want)), 0.0
+	times := make(map[string]int, len(want)) // that a line of old is in the file
 	for k, l := range want {
 		want[k] = strings.TrimSpace(l)
-		for _, r := range want[k] {
+		times[want[k]] = 0
+	}
+	for i, l := range have {
+		have[i] = strings.TrimSpace(l)
+		if c, ok := times[have[i]]; ok {
+			times[have[i]] = c + 1
+		}
+	}
+	// A line like "return nil" is in many places and tells little about which
+	// one is meant; one like "}" tells nothing.
+	weight, total := make([]float64, len(want)), 0.0
+	for k, l := range want {
+		for _, r := range l {
 			if unicode.IsLetter(r) || unicode.IsDigit(r) {
 				weight[k]++
 			}
 		}
+		weight[k] /= float64(max(1, times[l]))
 		total += weight[k]
 	}
 	same := func(i, k int) bool {
@@ -55,7 +88,7 @@ func findClosest(content, old string, whole bool) (closest, bool) {
 		score := 0.0
 		for k := range want {
 			if weight[k] == 0 {
-				continue // a line like "}" is everywhere
+				continue
 			}
 			if same(i, k) {
 				score += weight[k]
@@ -78,11 +111,15 @@ func findClosest(content, old string, whole bool) (closest, bool) {
 	}
 	// Show a line that differs next to one that matches: farther away, the
 	// lines may only be shifted.
-	c, show, matched := closest{line: start + 1, lines: len(want)}, -1, false
+	c := closest{from: start + 1, to: start + len(want), lines: len(want)}
+	first, show, matched := -1, -1, false
 	for k := range want {
 		switch {
 		case !same(start, k):
 			c.differ++
+			if first < 0 {
+				first = k
+			}
 			if show < 0 || !matched {
 				show = k
 			}
@@ -93,11 +130,30 @@ func findClosest(content, old string, whole bool) (closest, bool) {
 	if show < 0 {
 		return closest{}, false
 	}
-	if !matched { // no line is the same: the first one that differs
-		for show = 0; same(start, show); show++ {
-		}
+	if !matched {
+		show = first
 	}
 	c.at, c.file, c.text = start+show+1, have[start+show], want[show]
+	if !matched || weight[show] == 0 {
+		return c, true
+	}
+	// When the line is there as it is a little farther, away from the lines
+	// that match, the old text leaves out the lines between.
+	const far = 10
+	i := start + show
+	if first == show && show > 0 { // the lines before it match
+		if d := slices.Index(have[i:min(len(have), i+far+1)], want[show]); d > 0 {
+			c.left, c.to = i+d, c.to+d
+		}
+	} else {
+		for j := i - 1; j >= max(0, i-far); j-- {
+			if have[j] == want[show] {
+				c.at, c.left, c.file, c.from = j+2, i+1, have[j+1], max(1, c.from-(i-j))
+				break
+			}
+		}
+	}
+	c.to = min(c.to, len(have))
 	return c, true
 }
 
@@ -108,42 +164,86 @@ func alike(a, b string) float64 {
 	if short*2 < long {
 		return 0
 	}
-	from, to := common(a, b)
-	if n := from + to; n*2 >= long {
+	if n := common(a, b); n*2 >= long {
 		return float64(n) / float64(long)
 	}
 	return 0
 }
 
 // common counts the bytes that are the same at the start and at the end.
-func common(a, b string) (from, to int) {
-	n := min(len(a), len(b))
-	for from < n && a[from] == b[from] {
-		from++
-	}
+func common(a, b string) int {
+	from, to, n := prefix(a, b), 0, min(len(a), len(b))
 	for to < n-from && a[len(a)-1-to] == b[len(b)-1-to] {
 		to++
 	}
-	return from, to
+	return from + to
+}
+
+// prefix counts the bytes that are the same at the start.
+func prefix(a, b string) int {
+	n := 0
+	for n < min(len(a), len(b)) && a[n] == b[n] {
+		n++
+	}
+	return n
 }
 
 // describe says where the place is and shows one line that differs. name is
 // what the old text is called.
 func (c closest) describe(name string) string {
-	where := fmt.Sprintf("L%d is close", c.line)
+	const width = 160
+	where := lineRange(c.from, c.to) + " is close"
+	label := fmt.Sprintf("L%d", c.at)
+	if c.left > 0 {
+		verb := "is"
+		if c.left > c.at {
+			verb = "are"
+		}
+		return fmt.Sprintf("%s, but %s %s not in the %s\n  %s  %s", where, lineRange(c.at, c.left), verb,
+			strings.TrimPrefix(name, "--"), label, visible(core.ClipLine(c.file, width)))
+	}
 	if c.lines > 1 {
-		where = fmt.Sprintf("L%d:%d is close, %d of %d lines differ", c.line, c.line+c.lines-1, c.differ, c.lines)
+		where += fmt.Sprintf(", %d of %d lines differ", c.differ, c.lines)
 		if c.differ == 1 {
 			where += "s"
 		}
 	}
-	const width = 160
-	from, _ := common(c.file, c.text)
+	from := prefix(c.file, c.text)
 	file := visible(core.ClipAround(c.file, from, from, width))
 	text := visible(core.ClipAround(c.text, from, from, width))
-	label := fmt.Sprintf("L%d", c.at)
 	pad := max(len(label), len(name))
-	return fmt.Sprintf("%s\n  %-*s  %s\n  %-*s  %s", where, pad, label, file, pad, name, text)
+	out := fmt.Sprintf("%s\n  %-*s  %s\n  %-*s  %s", where, pad, label, file, pad, name, text)
+	// Letters of two alphabets can look the same, and some characters only
+	// change the one before.
+	a, plainA := charAt(c.file, from)
+	b, plainB := charAt(c.text, from)
+	if !plainA || !plainB {
+		out += fmt.Sprintf("\n  the first difference: %s in the file, %s in the %s", a, b, strings.TrimPrefix(name, "--"))
+	}
+	return out
+}
+
+func lineRange(from, to int) string {
+	if from == to {
+		return fmt.Sprintf("L%d", from)
+	}
+	return fmt.Sprintf("L%d:%d", from, to)
+}
+
+// charAt names the character that the byte at i belongs to. plain says that it
+// is ASCII, or the end.
+func charAt(s string, i int) (name string, plain bool) {
+	if i >= len(s) {
+		return "the end of the line", true
+	}
+	for i > 0 && !utf8.RuneStart(s[i]) {
+		i--
+	}
+	r, size := utf8.DecodeRuneInString(s[i:])
+	if r == utf8.RuneError && size == 1 {
+		return fmt.Sprintf("the byte %02X", s[i]), false
+	}
+	return fmt.Sprintf("U+%04X", r), r < utf8.RuneSelf
 }
 
 // visible writes characters that do not show, such as U+FEFF, as escapes.

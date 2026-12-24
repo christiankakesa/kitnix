@@ -7,5 +7,5 @@ func main' --new x
 error: --old not found in main.go; L18:22 is close, 1 of 5 lines differs (in $SAMPLE)
   L19    return strings.ToUpper(s)
   --old  return strings.ToLower(s)
-next: kx read main.go --lines 18:22 and copy the text exactly
+next: kx read main.go --lines 16:24 and copy the text exactly
 [exit 4]

@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
@@ -80,18 +81,18 @@ func allCRLF(s string) bool {
 // Apply applies edits in order to content. It returns the new content and one
 // Change per edit, or an *core.Error naming the first edit that failed.
 func Apply(path, content string, edits []Edit) (string, []Change, error) {
-	original := content
+	original, work := content, newEffort()
 	changes := make([]Change, 0, len(edits))
 	for i, e := range edits {
 		prefix := ""
 		if len(edits) > 1 {
 			prefix = fmt.Sprintf("edit %d of %d: ", i+1, len(edits))
 		}
-		out, ch, err := applyOne(path, content, e, prefix)
+		out, ch, err := applyOne(path, content, e, prefix, work)
 		if err != nil {
-			if i > 0 {
-				_, _, unedited := applyOne(path, original, e, prefix)
-				err = betterError(err, unedited)
+			if content != original {
+				_, ch, unedited := applyOne(path, original, e, prefix, work)
+				err = afterOthers(err, unedited, ch, prefix+"--old", path)
 			}
 			return "", nil, err
 		}
@@ -101,19 +102,30 @@ func Apply(path, content string, edits []Edit) (string, []Change, error) {
 	return content, changes, nil
 }
 
-// betterError picks the error of an edit that failed after others. When one
-// fails, nothing is written, so the lines to name are those of the file as it
-// is, not as the edits before leave it. unedited is the error of the same edit
-// on that file; it counts if it says the same.
-func betterError(err, unedited error) error {
-	if unedited != nil && errors.Is(unedited, errManyMatches) == errors.Is(err, errManyMatches) {
+// afterOthers is the error of an edit that failed with err after others changed
+// the text. Nothing is written then, so what it says must be true for the file
+// as it is. unedited and ch are what the same edit gives on that file. what is
+// the name of the old text.
+func afterOthers(err, unedited error, ch Change, what, path string) error {
+	many, manyBefore := errors.Is(err, errManyMatches), errors.Is(unedited, errManyMatches)
+	if many == manyBefore && unedited != nil {
 		return unedited
 	}
-	return err
+	if !many {
+		where := ""
+		if len(ch.Lines) > 0 {
+			where = " at " + fmtLines(ch.Lines[:min(len(ch.Lines), 10)], len(ch.Lines))
+		}
+		return core.Errf(core.ExitPrecondition, "put both changes in one edit",
+			"%s is in %s%s, but an edit before it in this call changes it", what, path, where)
+	}
+	e := *core.AsError(err)
+	e.Msg += " as the edits before it in this call leave it"
+	return &e
 }
 
 // applyOne applies one edit. prefix starts its errors.
-func applyOne(path, content string, e Edit, prefix string) (string, Change, error) {
+func applyOne(path, content string, e Edit, prefix string, work *effort) (string, Change, error) {
 	if e.Old == "" {
 		return "", Change{}, core.UsageErr("give the exact text to replace with --old", "%s--old is empty", prefix)
 	}
@@ -129,7 +141,7 @@ func applyOne(path, content string, e Edit, prefix string) (string, Change, erro
 		nw = strings.ReplaceAll(nw, "\n", "\r\n")
 	}
 	if n == 0 {
-		return "", Change{}, notFound(path, content, e, prefix, false)
+		return "", Change{}, notFound(path, content, e, prefix, false, work)
 	}
 	if n > 1 && !e.All {
 		lines := occurrenceLines(content, old, 10)
@@ -196,7 +208,7 @@ func fmtLines(lines []int, total int) string {
 
 // notFound explains why the old text was not found and what to do next. block
 // says that it is whole lines of a patch, not --old.
-func notFound(path, content string, e Edit, prefix string, block bool) error {
+func notFound(path, content string, e Edit, prefix string, block bool, work *effort) error {
 	q := core.Quote(path)
 	oldName, newName := "--old", "--new"
 	if block {
@@ -214,9 +226,9 @@ func notFound(path, content string, e Edit, prefix string, block bool) error {
 			fmt.Sprintf("the edit may already be applied; check with kx read %s --lines %d:%d", q, max(1, l-2), l+strings.Count(e.New, "\n")+2),
 			"%s%s not found in %s, but %s is already present at L%d", prefix, oldName, path, newName, l)
 	}
-	if c, ok := findClosest(content, e.Old, block); ok {
+	if c, ok := findClosest(content, e.Old, block, work); ok {
 		return core.Errf(core.ExitPrecondition,
-			fmt.Sprintf("kx read %s --lines %d:%d and copy the text exactly", q, c.line, c.line+c.lines-1),
+			fmt.Sprintf("kx read %s --lines %d:%d and copy the text exactly", q, max(1, c.from-2), c.to+2),
 			"%s%s not found in %s; %s", prefix, oldName, path, c.describe(oldName))
 	}
 	first := firstLine(e.Old)
@@ -277,15 +289,15 @@ func fuzzyLine(content, old string) (int, bool) {
 func squash(s string) (string, []int) {
 	var b strings.Builder
 	idx := make([]int, 0, len(s))
-	for i, r := range s {
-		if unicode.IsSpace(r) {
-			continue
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if !unicode.IsSpace(r) {
+			b.WriteString(s[i : i+size]) // a byte that is not UTF-8 stays as it is
+			for range size {
+				idx = append(idx, i)
+			}
 		}
-		start := b.Len()
-		b.WriteRune(r)
-		for range b.Len() - start {
-			idx = append(idx, i)
-		}
+		i += size
 	}
 	return b.String(), idx
 }

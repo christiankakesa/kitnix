@@ -87,7 +87,7 @@ func TestPatchCloseLine(t *testing.T) {
   line 8: old text not found in Makefile; L3:5 is close, 1 of 3 lines differs
     L3        # The engines are a module of their own.
     old text  # The engines are a module of its own.
-    next: kx read Makefile --lines 3:5 and copy the text exactly
+    next: kx read Makefile --lines 1:7 and copy the text exactly
 `
 	if o.Code != core.ExitPrecondition || !strings.HasPrefix(o.Stderr, want) {
 		t.Errorf("exit %d\n%s\nwant\n%s", o.Code, o.Stderr, want)

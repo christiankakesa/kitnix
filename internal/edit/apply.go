@@ -77,6 +77,7 @@ func check(in *core.Input, sections []section) ([]*target, error) {
 	var targets []*target
 	var failed []string
 	var first *core.Error
+	work := newEffort()
 	parts, code := 0, core.ExitNotFound
 	fail := func(line int, err error) {
 		e := core.AsError(err)
@@ -103,10 +104,12 @@ func check(in *core.Input, sections []section) ([]*target, error) {
 			targets = append(targets, t)
 		}
 		for _, b := range s.blocks {
-			out, ch, err := applyBlock(s.path, t.after, b)
+			out, ch, err := applyBlock(s.path, t.after, b, work)
 			if err != nil {
-				_, _, unedited := applyBlock(s.path, string(t.before), b)
-				err = betterError(err, unedited)
+				if original := string(t.before); original != t.after {
+					_, ch, unedited := applyBlock(s.path, original, b, work)
+					err = afterOthers(err, unedited, ch, "old text", s.path)
+				}
 				fail(b.line, err)
 				continue
 			}
