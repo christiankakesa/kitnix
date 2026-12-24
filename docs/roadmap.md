@@ -9,7 +9,7 @@ Effort: S is one small pull request, M a few, L more than that.
 | Step | Item | Effort | Needs |
 |---|---|---|---|
 | 1 | [Agent benchmark](#agent-benchmark) | L | |
-| 2 | [Shorter instructions](#shorter-instructions) | M | the benchmark pilot |
+| 2 | [Shorter instructions](#shorter-instructions) | S | |
 | 3 | [Compare and measure images](#compare-and-measure-images) | M | |
 
 ## Agent benchmark
@@ -18,8 +18,8 @@ Effort: S is one small pull request, M a few, L more than that.
 so that those places can be fixed. [benchmarks.md](benchmarks.md) measures
 milliseconds only.
 
-**Variants:** the same agent, model and tasks, with no kx, with the full
-instructions, and with the [short ones](#shorter-instructions).
+**Variants:** the same agent, model and tasks, with no kx and with kx and its
+instructions; other instructions when they are to be compared.
 
 **Measured for each run:** input, cached input and output tokens, each on its
 own; turns, time and cost; and success, decided by a script. For every task, the
@@ -27,12 +27,12 @@ median and the spread.
 
 **Steps:**
 
-1. Run the pilot of [bench/agent](https://github.com/christiankakesa/kitnix/blob/main/bench/agent/README.md) with Claude Opus 5.6:
-   three tasks, three runs of each variant.
-2. Write the full set of 8 to 10 tasks, two or three of them tasks where kx should
-   not help. Do not tune kx on them.
-3. Fix the waste that the pilot shows in kx and its instructions, then run the
-   full set.
+1. Fix the waste that the pilot of [bench/agent](https://github.com/christiankakesa/kitnix/blob/main/bench/agent/README.md)
+   showed: on three small tasks, the agent was right every time with and without
+   kx, and needed more tokens and turns with it.
+2. Write the full set of 8 to 10 tasks, longer ones among them, and two or three
+   where kx should not help. Do not tune kx on them.
+3. Run the full set.
 
 It runs by hand, never in the normal CI: it costs money and needs a key.
 
@@ -42,16 +42,14 @@ is fixed or has an issue.
 ## Shorter instructions
 
 **Goal:** use fewer tokens for the instructions in every session.
-`docs/agents/AGENTS.md` is about 8 KB.
+`docs/agents/AGENTS.md` is about 3 KB: the rules, which come from real mistakes,
+and a short list of commands.
 
 **Steps:**
 
-1. Measure the [short variant](https://github.com/christiankakesa/kitnix/blob/main/bench/agent/short.md) in the benchmark: all the
-   rules, and `kx help <command>` in place of the command table. The rules stay,
-   since several come from real mistakes.
-2. Measure a variant that names kx only for data, media and running programs.
+1. Measure a variant that names kx only for data, media and running programs.
    Agents often have good tools for files.
-3. Make the better one the default, and keep the three agent files in step
+2. Make the better one the default, and keep the three agent files in step
    (`TestAgentFilesMatch`).
 
 **Done when** the default uses fewer tokens and solves as many tasks.

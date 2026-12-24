@@ -105,21 +105,15 @@ func TestPromptsDoNotNameKX(t *testing.T) {
 	}
 }
 
-// The short instructions leave out commands, never rules.
-func TestShortKeepsTheRules(t *testing.T) {
-	rules := func(name string) string {
-		b, err := os.ReadFile(filepath.Join(testutil.RepoRoot(), filepath.FromSlash(name)))
-		if err != nil {
-			t.Fatal(err)
+// The variants read their instructions from the repository.
+func TestVariantFiles(t *testing.T) {
+	for _, v := range variants {
+		if v.instructions == "" {
+			continue
 		}
-		before, _, ok := strings.Cut(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n## Commands\n")
-		if !ok {
-			t.Fatalf("%s has no commands", name)
+		if _, err := os.Stat(filepath.Join(testutil.RepoRoot(), filepath.FromSlash(v.instructions))); err != nil {
+			t.Errorf("%s: %v", v.name, err)
 		}
-		return before
-	}
-	if rules("bench/agent/short.md") != rules("docs/agents/CLAUDE.md") {
-		t.Error("bench/agent/short.md and docs/agents/CLAUDE.md differ before their commands")
 	}
 }
 
