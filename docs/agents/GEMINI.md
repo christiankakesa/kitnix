@@ -42,7 +42,8 @@ it, call it together with other work, not in a step of its own.
 
 - Files: `kx read f --lines 40:80`, `kx search 'regex' [paths] -g '*.go'`,
   `kx tree [dir]`, `kx symbols f` (outline of code), `kx edit f --old 'exact
-  text' --new 'text'` (`--stdin`: several edits and files, all or nothing)
+  text' --new 'text'`. Several edits or files, all or nothing: `kx edit --stdin`
+  with whole lines under `@@@ file f`, `@@@ old`, `@@@ new`
 - Data: `kx json f ['jq query']`, the same for `yaml` and `csv`; without a query,
   an outline. `kx http get URL`, `kx ws URL`
 - Media: `kx img`, `kx video`, `kx audio`, `kx svg`. `kx video sheet` (`--rect`:
