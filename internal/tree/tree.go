@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -131,6 +132,7 @@ type Entry struct {
 	// Unreadable: a directory whose content could not be listed.
 	Unreadable bool `json:"unreadable,omitempty"`
 	text       string
+	all        int // with More: the entries of the directory, shown or not
 }
 
 // Lines flattens the tree to printable entries, expanding depth levels.
@@ -181,9 +183,10 @@ func Lines(root *Node, depth, maxEntries int, dirsOnly bool) []Entry {
 			if hidden.files > 0 {
 				parts = append(parts, plural(hidden.files, "file"))
 			}
-			out = append(out, Entry{Path: prefix + "…", More: hidden.dirs + hidden.files, Size: hidden.size,
-				text: fmt.Sprintf("%s… %d more: %s, %s (raise --max-entries)", indent, hidden.dirs+hidden.files,
-					strings.Join(parts, ", "), fsx.HumanSize(hidden.size))})
+			more := hidden.dirs + hidden.files
+			out = append(out, Entry{Path: prefix + "…", More: more, Size: hidden.size, all: shown + more,
+				text: fmt.Sprintf("%s… %d more: %s, %s (--max-entries %d shows all)", indent, more,
+					strings.Join(parts, ", "), fsx.HumanSize(hidden.size), shown+more)})
 		}
 	}
 	walk(root, "", "", 1)
@@ -227,7 +230,11 @@ func vcsSummary(vcs map[string]int) string {
 func listFiles(in *core.Input, p, osPath string) (*core.Result, error) {
 	for _, f := range []string{"dirs", "max-entries"} {
 		if in.IsSet(f) {
-			return nil, core.UsageErr("--glob lists files; use --limit and --offset for more or fewer", "--glob and --%s cannot be combined", f)
+			call := map[string]string{"dirs": "", "max-entries": ""}
+			if in.IsSet("max-entries") && !in.IsSet("limit") {
+				call["limit"] = strconv.Itoa(max(in.Int("max-entries"), 1))
+			}
+			return nil, core.UsageErr("--glob lists files, paged with --limit and --offset: "+in.Invocation(call), "--glob and --%s cannot be combined", f)
 		}
 	}
 	globs, bad := fsx.ParseGlobs(in.Strings("glob"))
@@ -345,6 +352,17 @@ func run(_ context.Context, in *core.Input) (*core.Result, error) {
 	if len(vcs) > 0 {
 		res.Footer = append([]string{"not shown: " + vcsSummary(vcs)}, res.Footer...)
 		data["vcs_skipped"] = vcs
+	}
+	// Paging ends where --max-entries cuts a directory. The entries before the
+	// first cut keep their place when it is raised, so the rest starts there.
+	// Only for a caller who set it: the default is there to keep a tree short.
+	first := slices.IndexFunc(all, func(e Entry) bool { return e.More > 0 })
+	if in.IsSet("max-entries") && start > 0 && end == len(all) && first >= 0 {
+		most := 0
+		for _, e := range all {
+			most = max(most, e.all)
+		}
+		res.Notes = append(res.Notes, "next: "+in.Invocation(map[string]string{"max-entries": strconv.Itoa(most), "offset": strconv.Itoa(first)}))
 	}
 	res.Data = data
 	res.Page = core.OffsetPage("entries", start, end, len(all), 0)
