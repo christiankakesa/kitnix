@@ -58,10 +58,14 @@ kx eval -f script.go
 
 - A snippet is the body of `main`; a final expression is printed.
 - `kx.Do` runs a kx command and returns its text, up to 200 lines unless you give
-  a `--limit`. `kx.Data` returns its `--json` data, all of it unless you give a
-  `--limit` or `--offset`. Two things still leave out a part, and say how much:
-  the output of `run` and `ws` (`omitted`), and large folders in `tree` without
-  `--glob` (`more`; `--max-entries` and `--depth` show more).
+  a `--limit`.
+- `kx.Data` returns the `--json` data of a command, all of it. Give no `--limit`
+  or `--offset`, unless you want a page. If a query fails on the way, you get the
+  results so far and an error. More than 100 MiB of lines from one `read` is an
+  error too. Some commands leave out a part and say so in the data: `run` keeps
+  the start and the end of the output (`omitted`), `tree` without `--glob` shows
+  30 entries per folder (`more`), and `search` skips files over 50 MB
+  (`skipped`).
 - `kx.Get`, `kx.Str`, `kx.Num` and `kx.List` walk that data by key and index:
   `kx.Str(d, "files", 0, "path")`, or `kx.Str(d, "files.0.path")` when no key has
   that exact name.

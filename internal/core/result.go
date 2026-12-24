@@ -26,6 +26,9 @@ type Result struct {
 	Exit   int      // ExitOK, ExitNoMatch, or a failure code when there is still output to show
 	Page   *Page    // nil when the output is complete by nature
 	Width  int      // characters shown per line; 0 = MaxLineRunes
+	// Partial says why Data is not all there is, when nothing in Data does.
+	// kx.Data in kx eval returns it as an error, with the data.
+	Partial string
 }
 
 // Page describes which part of a larger output is shown.
@@ -164,6 +167,8 @@ type jsonOK struct {
 	Data  any       `json:"data"`
 	Page  *jsonPage `json:"page,omitempty"`
 	Notes []string  `json:"notes,omitempty"`
+	// Partial is for kx.Data only: Notes says it in other modes.
+	Partial string `json:"partial,omitempty"`
 }
 
 func renderJSON(in *Input, r *Result) string {
@@ -177,6 +182,9 @@ func renderJSON(in *Input, r *Result) string {
 		data, cut = boundJSON(data, r.width())
 	}
 	out := jsonOK{OK: true, Exit: r.Exit, Data: data}
+	if in.Whole {
+		out.Partial = r.Partial
+	}
 	if cut != "" {
 		out.Notes = append(out.Notes, fmt.Sprintf("output cut at %d KiB: %s shortened. next: lower --limit or narrow the request", MaxJSONBytes/1024, cut))
 	}

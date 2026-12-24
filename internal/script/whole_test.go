@@ -43,6 +43,8 @@ func TestDataIsWhole(t *testing.T) {
 	write("n.json", "["+strings.TrimSuffix(strings.ReplaceAll(lines.String(), "\n", ","), ",")+"]")
 	write("p.go", code.String())
 	write("long.txt", strings.Repeat("x\n", 10_500)) // more than search keeps for an agent
+	write("wide.txt", strings.Repeat("x", 3<<20))    // a longer line than read keeps for an agent
+	write("bad.csv", "v\n1\n2\nx\n4\n")
 
 	for _, c := range []struct {
 		name, args, path string
@@ -61,6 +63,7 @@ func TestDataIsWhole(t *testing.T) {
 		{"yaml", `"yaml", "n.yaml", ".[]"`, `"results"`, n},
 		{"csv", `"csv", "n.csv", ".[]"`, `"results"`, n},
 		{"symbols", `"symbols", "p.go"`, `"files", 0, "symbols"`, n},
+		{"more results than a query gives an agent", `"json", "n.json", "range(100001)"`, `"results"`, 100_001},
 		// A page that is asked for stays a page.
 		{"--limit", `"json", "n.json", ".[]", "--limit", "7"`, `"results"`, 7},
 		{"--offset", `"json", "n.json", ".[]", "--offset", "10"`, `"results"`, 200},
@@ -74,6 +77,29 @@ func TestDataIsWhole(t *testing.T) {
 				t.Errorf("got %q, want %q\n%s", o.Stdout, want, o.Stderr)
 			}
 		})
+	}
+
+	// What is missing all the same is an error, with the data there is.
+	for _, c := range []struct{ name, code, want string }{
+		{"query error", `d, err := kx.Data("csv", "bad.csv", ".[] | .v | tonumber"); fmt.Println(len(kx.List(d, "results")), err)`,
+			"2 kx csv: the data is not complete: query error after 2 results: "},
+		{"output of a nested script", `d, err := kx.Data("eval", "for i := 0; i < 100000; i++ { fmt.Println(strings.Repeat(\"x\", 99)) }"); fmt.Println(len(kx.List(d, "output")) > 1000, err)`,
+			"true kx eval: the data is not complete: the output of the script was cut at 8 MiB"},
+		{"long line", `d, err := kx.Data("read", "wide.txt"); fmt.Println(len(kx.Str(d, "lines", 0)), err)`, "3145728 <nil>"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if o := testutil.Exec(t, app.Registry(), dir, "eval", c.code); !strings.HasPrefix(o.Stdout, c.want) {
+				t.Errorf("got %.200q, want %q\n%s", o.Stdout, c.want, o.Stderr)
+			}
+		})
+	}
+
+	// kx.Do keeps its limit with --json too.
+	for _, args := range []string{`"read", "a.txt"`, `"read", "a.txt", "b.txt"`, `"search", "[0-9]", "a.txt"`, `"json", "n.json", ".[]"`, `"tree", "many", "--glob", "*.txt"`} {
+		o := testutil.Exec(t, app.Registry(), dir, "eval", fmt.Sprintf(`s, err := kx.Do(%s, "--json"); fmt.Println(strings.Contains(s, "450"), strings.Contains(s, "partial\":\""), err)`, args))
+		if o.Stdout != "false false <nil>\n" {
+			t.Errorf("kx.Do(%s, --json): %q %s", args, o.Stdout, o.Stderr)
+		}
 	}
 
 	// What an agent reads keeps its limit, in text and in JSON.

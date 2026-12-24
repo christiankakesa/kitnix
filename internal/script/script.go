@@ -142,6 +142,7 @@ func run(ctx context.Context, in *core.Input, reg *core.Registry) (*core.Result,
 	}
 	if w.cut {
 		res.Footer = append(res.Footer, "… output cut at 8 MiB")
+		res.Partial = "the output of the script was cut at 8 MiB"
 	}
 	return failure(res, src, rep.End)
 }
@@ -342,7 +343,7 @@ var calls atomic.Int32
 
 // kxSymbols exposes the "kx" package to scripts.
 func kxSymbols(ctx context.Context, reg *core.Registry, dir string) interp.Exports {
-	call := func(args []string) (core.Outcome, error) {
+	call := func(args []string, whole bool) (core.Outcome, error) {
 		if len(args) == 0 {
 			return core.Outcome{}, errors.New("kx.Do: no command given")
 		}
@@ -351,11 +352,11 @@ func kxSymbols(ctx context.Context, reg *core.Registry, dir string) interp.Expor
 		}
 		calls.Add(1)
 		defer calls.Add(-1)
-		out := core.Exec(ctx, reg, args, core.Env{Dir: dir, Mode: core.ModeScript})
+		out := core.Exec(ctx, reg, args, core.Env{Dir: dir, Mode: core.ModeScript, Whole: whole})
 		return out, nil
 	}
 	do := func(args ...string) (string, error) {
-		out, err := call(args)
+		out, err := call(args, false)
 		if err != nil {
 			return "", err
 		}
@@ -365,14 +366,15 @@ func kxSymbols(ctx context.Context, reg *core.Registry, dir string) interp.Expor
 		return out.Stdout, nil
 	}
 	data := func(args ...string) (any, error) {
-		out, err := call(withJSON(args))
+		out, err := call(withJSON(args), true)
 		if err != nil {
 			return nil, err
 		}
 		var env struct {
-			OK    bool `json:"ok"`
-			Data  any  `json:"data"`
-			Error *struct {
+			OK      bool   `json:"ok"`
+			Data    any    `json:"data"`
+			Partial string `json:"partial"`
+			Error   *struct {
 				Message string `json:"message"`
 				Next    string `json:"next"`
 			} `json:"error"`
@@ -382,6 +384,9 @@ func kxSymbols(ctx context.Context, reg *core.Registry, dir string) interp.Expor
 		}
 		if !env.OK && env.Error != nil {
 			return nil, fmt.Errorf("kx %s: %s", args[0], env.Error.Message)
+		}
+		if env.Partial != "" {
+			return env.Data, fmt.Errorf("kx %s: the data is not complete: %s", args[0], env.Partial)
 		}
 		return env.Data, nil
 	}

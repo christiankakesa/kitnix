@@ -101,6 +101,16 @@ type File struct {
 // Read reads the lines of osPath selected by r, showing at most limit lines.
 // path is the name used in messages (as the user wrote it).
 func Read(osPath, path string, r Range, limit int) (*File, error) {
+	return readFile(osPath, path, r, limit, nil)
+}
+
+// maxWhole bounds the lines that a script gets from one call without --limit.
+// They take about ten times as much memory on their way through JSON.
+const maxWhole = 100 << 20
+
+// readFile is Read. If room is not nil, lines are not cut, and room is what is
+// left of maxWhole: more is an error.
+func readFile(osPath, path string, r Range, limit int, room *int) (*File, error) {
 	f, err := fsx.Open(osPath)
 	if err != nil {
 		return nil, core.PathErr(path, err)
@@ -122,8 +132,17 @@ func Read(osPath, path string, r Range, limit int) (*File, error) {
 	out := &File{Path: path, Lines: []string{}}
 	var ring []string // for Last
 	n := 0
+	take := func(line string, sign int) {
+		if room != nil {
+			*room -= sign * (len(line) + 16) // and its string header
+		}
+	}
 	for {
-		line, err := readLine(br)
+		longest := maxLine
+		if room != nil {
+			longest = max(*room, 0) + 1
+		}
+		line, err := readLine(br, longest)
 		if errors.Is(err, io.EOF) {
 			break
 		}
@@ -134,11 +153,18 @@ func Read(osPath, path string, r Range, limit int) (*File, error) {
 		switch {
 		case r.Last > 0:
 			if len(ring) == r.Last {
+				take(ring[0], -1)
 				ring = ring[1:]
 			}
 			ring = append(ring, line)
+			take(line, 1)
 		case n >= r.Start && (r.End == 0 || n <= r.End) && len(out.Lines) < limit:
 			out.Lines = append(out.Lines, line)
+			take(line, 1)
+		}
+		if room != nil && *room < 0 {
+			return nil, core.Errf(core.ExitLimit, "read a part with --lines or --limit, or use os.Open and bufio",
+				"%s: more than %s of lines for one call; read a part with --lines or --limit", path, fsx.HumanSize(maxWhole))
 		}
 	}
 	out.Total = n
@@ -165,10 +191,12 @@ func Read(osPath, path string, r Range, limit int) (*File, error) {
 	return out, nil
 }
 
-// readLine returns the next line without its line ending. Lines longer than
-// 1 MiB are cut (the renderer clips them far earlier anyway).
-func readLine(br *bufio.Reader) (string, error) {
-	const maxLine = 1 << 20
+// maxLine is the longest line kept for an agent: the renderer clips lines far
+// earlier anyway.
+const maxLine = 1 << 20
+
+// readLine returns the next line without its line ending, cut at maxLine bytes.
+func readLine(br *bufio.Reader, maxLine int) (string, error) {
 	var buf []byte
 	for {
 		chunk, err := br.ReadSlice('\n')
@@ -246,7 +274,7 @@ func show(in *core.Input) (*core.Result, error) {
 
 func single(in *core.Input, rng Range) (*core.Result, error) {
 	name := in.Args[0]
-	f, err := Read(in.Path(name), name, rng, in.MaxItems())
+	f, err := readFile(in.Path(name), name, rng, in.MaxItems(), roomFor(in))
 	if err != nil {
 		return nil, err
 	}
@@ -317,7 +345,17 @@ func block(f *File) []string {
 	return out
 }
 
+// roomFor is the bound of what a script gets whole; nil for all others.
+func roomFor(in *core.Input) *int {
+	if !in.WholeData() {
+		return nil
+	}
+	room := maxWhole
+	return &room
+}
+
 func multi(in *core.Input, rng Range) (*core.Result, error) {
+	room := roomFor(in)
 	per, most := in.MaxItems(), in.MaxItems()
 	if !in.IsSet("limit") && !in.WholeData() {
 		per = max(in.Limit/len(in.Args), 20)
@@ -358,7 +396,10 @@ func multi(in *core.Input, rng Range) (*core.Result, error) {
 			res.Footer = append(res.Footer, fmt.Sprintf("… %d more files not shown. next: %s", len(more), next))
 			break
 		}
-		f, err := Read(in.Path(name), name, rng, per)
+		f, err := readFile(in.Path(name), name, rng, per, room)
+		if room != nil && *room < 0 {
+			return nil, err
+		}
 		if err != nil {
 			failure(name, err)
 			continue

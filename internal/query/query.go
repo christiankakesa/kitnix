@@ -179,6 +179,7 @@ type Options struct {
 	Timeout time.Duration
 	Columns []string // preferred CSV column order
 	Width   int      // lay out longer results over several lines; 0 = one line each
+	All     bool     // do not stop at MaxResults; time and memory still have limits
 }
 
 // Output is everything a jq run produced.
@@ -277,7 +278,7 @@ loop:
 			}
 			out.Count++
 			em.add(r)
-			if out.Count >= MaxResults {
+			if out.Count >= MaxResults && !o.All {
 				out.Capped = true
 				break loop
 			}
@@ -314,7 +315,8 @@ func (out *Output) Result(in *core.Input, hint string) (*core.Result, error) {
 		res.Footer = append(res.Footer, clipped)
 	}
 	if out.Err != nil {
-		res.Footer = append(res.Footer, fmt.Sprintf("query error after %s: %v", plural(out.Count, "result"), out.Err))
+		res.Partial = fmt.Sprintf("query error after %s: %v", plural(out.Count, "result"), out.Err)
+		res.Footer = append(res.Footer, res.Partial)
 		res.Exit = core.ExitFailed
 	}
 	data, items := out.em.data(out.Lines, start, end)
@@ -347,7 +349,7 @@ func LayoutWidth(in *core.Input, width int) int {
 }
 
 func runQuery(ctx context.Context, in *core.Input, d *doc, width int) (*core.Result, error) {
-	out, err := Run(ctx, d.values, Options{Width: LayoutWidth(in, width), Query: in.Arg(1), Args: in.Strings("arg"), Raw: in.Bool("raw"),
+	out, err := Run(ctx, d.values, Options{Width: LayoutWidth(in, width), All: in.Whole, Query: in.Arg(1), Args: in.Strings("arg"), Raw: in.Bool("raw"),
 		CSV: in.Bool("csv"), Timeout: in.Duration("timeout"), Columns: d.columns})
 	if err != nil {
 		return nil, err
