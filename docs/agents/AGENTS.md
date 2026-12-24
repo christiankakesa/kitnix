@@ -100,7 +100,7 @@ few more. One plain `v := …` per value avoids most of them. After `v, ok := x.
 only when `ok` is true: when it is false, `v` keeps its old value.
 
 `kx run` exits 0 if the program succeeded, 7 if it failed (its exit code is on
-the first output line), 6 on timeout. When output is cut, the full log path is
+the first output line; over MCP, only there), 6 on timeout. When output is cut, the full log path is
 in the `next:` hint: read it with `kx read`. Lines are cut at 300 characters;
 `--width N` on `kx run`, `kx read`, `kx json` and `kx eval` shows more. `--ok-codes 1-7` is for
 programs such as robocopy, whose success is not always 0. On Windows,
