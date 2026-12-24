@@ -27,18 +27,11 @@ median and the spread.
 
 **Steps:**
 
-1. Choose the harness. `claude plugin eval` runs cases with and without a plugin,
-   several times, with graders and a cost limit. Check that it reports tokens and
-   turns, can run a real `kx`, and can compare three variants. If not, write a
-   small runner in Go in `bench/agent/`.
-2. Keep the baseline clean: the runs without kx must not see the user's own
-   instruction files, MCP servers or settings.
-3. Pilot with Claude Opus 5.6: three tasks, three runs of each variant. The tasks:
-   how full a bar is over time in a screen recording; a question about a JSON and a
-   CSV file; and a small code fix, where the agent's own tools should do as well.
-4. Write the full set of 8 to 10 tasks, two or three of them tasks where kx should
+1. Run the pilot of [bench/agent](https://github.com/christiankakesa/kitnix/blob/main/bench/agent/README.md) with Claude Opus 5.6:
+   three tasks, three runs of each variant.
+2. Write the full set of 8 to 10 tasks, two or three of them tasks where kx should
    not help. Do not tune kx on them.
-5. Fix the waste that the pilot shows in kx and its instructions, then run the
+3. Fix the waste that the pilot shows in kx and its instructions, then run the
    full set.
 
 It runs by hand, never in the normal CI: it costs money and needs a key.
@@ -53,10 +46,11 @@ is fixed or has an issue.
 
 **Steps:**
 
-1. Write a short variant: all the rules, and `kx help <command>` in place of most
-   of the command table. The rules stay, since several come from real mistakes.
-2. Measure it in the benchmark, together with a variant that names kx only for
-   data, media and running programs. Agents often have good tools for files.
+1. Measure the [short variant](https://github.com/christiankakesa/kitnix/blob/main/bench/agent/short.md) in the benchmark: all the
+   rules, and `kx help <command>` in place of the command table. The rules stay,
+   since several come from real mistakes.
+2. Measure a variant that names kx only for data, media and running programs.
+   Agents often have good tools for files.
 3. Make the better one the default, and keep the three agent files in step
    (`TestAgentFilesMatch`).
 
