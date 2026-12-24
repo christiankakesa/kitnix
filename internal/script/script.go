@@ -144,6 +144,9 @@ func run(ctx context.Context, in *core.Input, reg *core.Registry) (*core.Result,
 		res.Footer = append(res.Footer, "… output cut at 8 MiB")
 		res.Partial = "the output of the script was cut at 8 MiB"
 	}
+	if rep.Replaced {
+		res.Notes = append(res.Notes, "note: kx was updated while this MCP server ran; until the user restarts it, a script that crashes ends the server")
+	}
 	n := len(res.Footer)
 	res, err = failure(res, src, rep.End)
 	if err == nil && res.Exit > core.ExitNoMatch && len(res.Footer) > n {
@@ -152,14 +155,17 @@ func run(ctx context.Context, in *core.Input, reg *core.Registry) (*core.Result,
 	return res, err
 }
 
-// eval runs a script, in a child process if that is possible.
+// eval runs a script, in a child process if that is possible: not on macOS once
+// an update replaced this program.
 func eval(ctx context.Context, in *core.Input, reg *core.Registry, src string, w io.Writer) (reply, error) {
 	timeout := in.Duration("timeout")
+	replaced := false
 	if isolated {
 		rep, err := evalChild(ctx, in.Dir, src, timeout, w)
-		if !errors.Is(err, errNoChild) {
+		if !errors.Is(err, errNoChild) && !rep.Replaced {
 			return rep, err
 		}
+		replaced = rep.Replaced
 	}
 	if timeout > 0 {
 		var cancel context.CancelFunc
@@ -174,12 +180,15 @@ func eval(ctx context.Context, in *core.Input, reg *core.Registry, src string, w
 		return reply{}, err
 	}
 	defer std.close()
-	return evaluate(ctx, reg, in.Dir, src, std), nil
+	rep := evaluate(ctx, reg, in.Dir, src, std)
+	rep.Replaced = replaced
+	return rep, nil
 }
 
 // reply is what comes of a script besides its output.
 type reply struct {
 	Refused   *core.Error // it was not run
+	Replaced  bool        // the program is another version by now
 	Value     string      // of a package main without output
 	Printable bool        // there is a Value
 	End       ending

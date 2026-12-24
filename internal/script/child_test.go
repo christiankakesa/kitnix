@@ -5,13 +5,18 @@ package script_test
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/cli"
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/script"
 	"github.com/christiankakesa/kitnix/internal/testutil"
@@ -19,10 +24,111 @@ import (
 
 // The test binary is its own child process, as kx is.
 func TestMain(m *testing.M) {
+	if exe, err := os.Executable(); err == nil {
+		if v, err := os.ReadFile(exe + ".version"); err == nil {
+			core.Version = string(v)
+		}
+	}
 	if script.Child(app.Registry()) {
 		return
 	}
+	if os.Getenv("KX_TEST_MAIN") != "" {
+		script.Isolate()
+		os.Exit(cli.Main(app.Registry(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	os.Exit(m.Run())
+}
+
+// copySelf writes this test program to a file, as another version if one is
+// given, see TestMain.
+func copySelf(t *testing.T, path, version string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if version != "" {
+		if err := os.WriteFile(path+".version", []byte(version), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// An MCP server whose program is updated while it runs goes on running
+// scripts, with the version it has.
+func TestEvalAfterUpdate(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "kx.exe")
+	copySelf(t, exe, "")
+	cmd := exec.Command(exe, "mcp")
+	cmd.Env = append(os.Environ(), "KX_TEST_MAIN=1")
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	eval := func(code string) string {
+		t.Helper()
+		r, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "eval", Arguments: map[string]any{"code": code}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, _ := r.Content[0].(*mcp.TextContent)
+		return text.Text
+	}
+	if got := eval("1+1"); got != "2\n" {
+		t.Fatalf("before: %q", got)
+	}
+	// As the installers do; on Linux and macOS the old file goes away.
+	if err := os.Rename(exe, exe+".1234.old"); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Remove(exe + ".1234.old"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copySelf(t, exe, "another")
+	got := eval("1+2")
+	if runtime.GOOS == "darwin" {
+		if !strings.HasPrefix(got, "3\n") || !strings.Contains(got, "note: kx was updated") {
+			t.Errorf("after: %q", got)
+		}
+		return
+	}
+	if got != "3\n" {
+		t.Errorf("after: %q", got)
+	}
+	// Scripts still have a process of their own.
+	if got := eval(`go func() { panic("boom") }(); time.Sleep(20 * time.Second)`); !strings.Contains(got, "script crashed: boom") {
+		t.Errorf("a crash: %q", got)
+	}
+	if got := eval("1+3"); got != "4\n" {
+		t.Errorf("after a crash: %q", got)
+	}
+}
+
+// Without a program of the same version, the script runs in this process, once,
+// and the output says so.
+func TestEvalOtherVersion(t *testing.T) {
+	other := filepath.Join(t.TempDir(), "kx.exe")
+	copySelf(t, other, "another")
+	script.SetIsolated(true)
+	defer script.SetIsolated(false)
+	script.SetProgram(other)
+	defer script.SetProgram("")
+	o := testutil.Exec(t, app.Registry(), t.TempDir(), "eval", `fmt.Println(os.Getpid())`)
+	pid, rest, _ := strings.Cut(o.Stdout, "\n")
+	if o.Code != core.ExitOK || pid != strconv.Itoa(os.Getpid()) || strings.Count(rest, "note: kx was updated") != 1 {
+		t.Errorf("exit %d: %s%s", o.Code, o.Stdout, o.Stderr)
+	}
 }
 
 // A script that crashes ends its own process, not this one, and what it

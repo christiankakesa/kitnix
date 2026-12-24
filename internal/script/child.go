@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"regexp"
-	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -58,6 +57,9 @@ type request struct {
 
 var isolated bool
 
+// program finds the program to start; a test starts another one.
+var program = thisProgram
+
 // Isolate makes eval run scripts in a child process. Only a program that calls
 // Child first can do this, as the child is the same program.
 func Isolate() { isolated = true }
@@ -87,7 +89,10 @@ func Child(reg *core.Registry) bool {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		cancel()
 	}()
-	rep := reply{Refused: &core.Error{Code: core.ExitFailed, Msg: "kx was replaced by another version while it ran", Next: "restart the kx MCP server"}}
+	// The parent runs the script itself then. One up to v0.6.6 does not know
+	// Replaced, and shows the error.
+	rep := reply{Replaced: true, Refused: &core.Error{Code: core.ExitFailed, Msg: "kx was updated while this MCP server ran, and its eval cannot go on; its other tools can",
+		Next: "ask the user to restart the kx MCP server (Claude Code: /mcp reconnect kx)"}}
 	if req.Version == core.Version {
 		in, err := os.Open(os.DevNull)
 		if err != nil {
@@ -122,15 +127,9 @@ var errNoChild = errors.New("cannot start kx for the script")
 
 // evalChild runs a script in a child process and writes its output to w.
 func evalChild(ctx context.Context, dir, src string, timeout time.Duration, w io.Writer) (reply, error) {
-	exe, err := os.Executable()
+	exe, err := program()
 	if err != nil {
 		return reply{}, errNoChild
-	}
-	if runtime.GOOS == "linux" {
-		// This very program, also after an update replaced its file.
-		if _, err := os.Stat("/proc/self/exe"); err == nil {
-			exe = "/proc/self/exe"
-		}
 	}
 	// The child ends by itself; this is for one that cannot.
 	limited := ctx
