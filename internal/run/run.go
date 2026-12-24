@@ -146,7 +146,7 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 	made := true // by this run: removed if the program does not start
 	var folders []string
 	if logPath == "" {
-		logFile, err = fsx.TempLog("run-" + time.Now().Format("20060102-150405") + "-*.log")
+		logFile, err = fsx.TempLog("run")
 	} else {
 		_, statErr := os.Lstat(logPath)
 		made = errors.Is(statErr, fs.ErrNotExist)
