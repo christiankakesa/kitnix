@@ -269,7 +269,7 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64) (*
 			}
 			vals = append(vals, v)
 		}
-		out, err := query.Run(ctx, vals, query.Options{Query: q, Raw: in.Bool("raw"), Width: query.LayoutWidth(in, core.MaxLineRunes), Timeout: in.Duration("timeout")})
+		out, err := query.Run(ctx, vals, query.Options{Query: q, Raw: in.Bool("raw"), Width: query.LayoutWidth(in, core.MaxLineRunes), Timeout: in.Duration("timeout"), All: in.Whole})
 		if err != nil {
 			return nil, err
 		}

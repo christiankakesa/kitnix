@@ -22,6 +22,7 @@ type Env struct {
 	Stdin io.Reader
 	Dir   string
 	Mode  Mode
+	Whole bool // the caller wants all the data, see Input.WholeData
 }
 
 // Exec parses argv ([command, args...]) and runs the command.
@@ -58,7 +59,7 @@ func RunInput(ctx context.Context, in *Input, env Env) Outcome {
 	if in.Bool("help") {
 		return Outcome{Stdout: CommandHelp(in.Cmd)}
 	}
-	in.Stdin, in.Dir = env.Stdin, env.Dir
+	in.Stdin, in.Dir, in.Whole = env.Stdin, env.Dir, env.Whole
 	if in.Mode == ModeCLI {
 		in.Mode = env.Mode
 	}

@@ -37,7 +37,7 @@ func headings(r io.Reader) ([]heading, error) {
 	fence, prev, n := "", "", 0
 	front := false
 	for {
-		l, err := readLine(br)
+		l, err := readLine(br, maxLine)
 		if errors.Is(err, io.EOF) {
 			break
 		}

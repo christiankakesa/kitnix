@@ -140,6 +140,7 @@ type Input struct {
 	Limit  int // always > 0 after parsing
 	Offset int
 	JSON   bool
+	Whole  bool // the call is kx.Data in kx eval
 
 	vals  map[string]any // parsed flag values (explicitly set only)
 	order []string       // flag names in the order the user set them
@@ -207,12 +208,18 @@ func (in *Input) Window(total int) (start, end int) {
 	return start, end
 }
 
-// WholeData reports whether --json data is wanted whole: a script (kx.Data in
-// kx eval) gets it so unless it asks for a page. The default limit is there for
-// what an agent reads; a script that counts or sums would be wrong without a
-// sign of it.
+// WholeData reports whether all the data is wanted: kx.Data in kx eval gets it
+// unless it asks for a page. The default limit is there for what an agent
+// reads; a script that counts or sums would be wrong without a sign of it.
+// What is left out all the same goes in Result.Partial.
 func (in *Input) WholeData() bool {
-	return in.Mode == ModeScript && in.JSON && !in.IsSet("limit") && !in.IsSet("offset")
+	return in.Whole && !in.IsSet("limit") && !in.IsSet("offset")
+}
+
+// WholeLists is WholeData for --json data with lists inside of lists, which
+// kx.Do with --json gets whole too.
+func (in *Input) WholeLists() bool {
+	return in.Mode == ModeScript && !in.IsSet("limit") && !in.IsSet("offset")
 }
 
 // MaxItems is --limit for commands that do not page through Window.

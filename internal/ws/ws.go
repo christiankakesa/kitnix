@@ -324,7 +324,10 @@ func present(ctx context.Context, in *core.Input, o options, s *session) (*core.
 				msgs = s.msgs[s.matched : s.matched+1]
 			}
 		}
-		out, footer := runJQ(ctx, q, in.Bool("raw") && !in.Bool("base64"), jqTime(o.timeout), msgs)
+		out, footer := runJQ(ctx, query.Options{Query: q, Raw: in.Bool("raw") && !in.Bool("base64"), Timeout: jqTime(o.timeout), All: in.Whole}, msgs)
+		if out.Err != nil {
+			res.Partial = fmt.Sprintf("query error after %s: %v", plural(out.Count, "result"), out.Err)
+		}
 		res.Footer = append(footer, res.Footer...)
 		if out.Err != nil {
 			res.Exit = max(res.Exit, core.ExitFailed)
@@ -486,16 +489,16 @@ func jqTime(session time.Duration) time.Duration {
 	return min(max(session, 5*time.Second), 30*time.Second)
 }
 
-// runJQ runs q on the messages that are JSON. A query that fails is no error
-// of the call: the messages are there, and must be shown.
-func runJQ(ctx context.Context, q string, raw bool, limit time.Duration, msgs []message) (*query.Output, []string) {
+// runJQ runs a query on the messages that are JSON. A query that fails is no
+// error of the call: the messages are there, and must be shown.
+func runJQ(ctx context.Context, o query.Options, msgs []message) (*query.Output, []string) {
 	var vals []any
 	for _, m := range msgs {
 		if v, ok := decode(m); ok {
 			vals = append(vals, v)
 		}
 	}
-	out, err := query.Run(ctx, vals, query.Options{Query: q, Raw: raw, Timeout: limit})
+	out, err := query.Run(ctx, vals, o)
 	if err != nil {
 		out = &query.Output{Err: err}
 	}

@@ -423,7 +423,7 @@ func render(in *core.Input, files []*File, problems []string, filtered bool) *co
 		}
 	}
 	start, end := in.Window(len(items))
-	if in.JSON && !in.WholeData() {
+	if in.JSON && !in.WholeLists() {
 		// Symbols are lists inside a list of files: only a page that fits has
 		// an end that can be told.
 		size := 4096
@@ -466,7 +466,7 @@ func render(in *core.Input, files []*File, problems []string, filtered bool) *co
 	if total == 0 {
 		res.Exit = core.ExitNoMatch
 	}
-	if !in.WholeData() {
+	if !in.WholeLists() {
 		// The same page as in the text. A file that goes on is there again.
 		var page []*File
 		var last *File

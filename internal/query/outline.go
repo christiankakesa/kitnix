@@ -211,7 +211,7 @@ func paged(in *core.Input, head string, body []string, data map[string]any) *cor
 	start, end := in.Window(len(body))
 	res := &core.Result{Lines: append([]string{head}, body[start:end]...), Data: data}
 	res.Page = core.OffsetPage("lines", start, end, len(body), 1)
-	if _, ok := data["outline"]; ok && !in.WholeData() {
+	if _, ok := data["outline"]; ok && !in.WholeLists() {
 		data["outline"] = body[start:end]
 		res.Page.Items = "outline"
 	}
