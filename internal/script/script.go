@@ -94,6 +94,7 @@ func source(in *core.Input) (string, error) {
 		if in.Stdin == nil {
 			return "", core.UsageErr("pass the code as an argument", "no stdin available")
 		}
+		in.Piped = true
 		b, err := io.ReadAll(io.LimitReader(in.Stdin, 4<<20))
 		return string(b), err
 	case code == "":

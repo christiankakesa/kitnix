@@ -24,6 +24,7 @@ kx search 'func \w+Handler' internal -g '*.go'
 kx search 'TODO' -l -g '!vendor/**'      # file names only, without vendor
 kx search -F 'a.b(c)' -C 2               # literal text, 2 lines around
 kx search 'error' -i -c                  # count per file
+git log | kx search 'fix' -              # the text piped to it
 ```
 
 ```console
@@ -34,6 +35,10 @@ internal/edit/edit.go
 ```
 
 Patterns use Go's RE2 syntax: no lookaround, no backreferences.
+
+A line over 240 characters is cut around the match. `--width N` shows more, and a
+hint names the N that shows the matching lines whole, up to 16 KB. Without a path,
+kx searches the folder also when text is piped to it, and a note says so.
 
 The last line also counts what was not searched: binary files, files over 50 MB,
 and files and directories that cannot be read. With `--json` they are under

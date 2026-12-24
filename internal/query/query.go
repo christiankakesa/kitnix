@@ -112,7 +112,7 @@ func readInput(in *core.Input, name string) ([]byte, error) {
 		if in.Stdin == nil {
 			return nil, core.UsageErr("pass a file path instead", "no stdin available")
 		}
-		r = in.Stdin
+		r, in.Piped = in.Stdin, true
 	} else {
 		f, err := fsx.Open(in.Path(name))
 		if err != nil {

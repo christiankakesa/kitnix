@@ -2,5 +2,5 @@ $ kx json - . --limit 3
 {
   "a":[
     {"t":"one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one one "},
-… truncated: lines 1-3 of 9 shown. next: kx json - . --limit 3 --offset 3
+… truncated: lines 1-3 of 9 shown. next: pipe the same text again to kx json - . --limit 3 --offset 3
 [exit 0]

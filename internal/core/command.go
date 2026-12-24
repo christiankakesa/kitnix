@@ -38,6 +38,7 @@ type Flag struct {
 	Usage   string // one short line
 	Hidden  bool   // accepted but not listed in help (aliases agents type from habit)
 	NoOp    bool   // accepted and ignored; also left out of MCP schemas
+	CLIOnly bool   // of no use over MCP: accepted there, but not published
 	// Values, when set, are the only values the flag takes. MCP publishes
 	// them as a JSON Schema enum; Usage must still name them for the CLI.
 	Values []string
@@ -141,6 +142,7 @@ type Input struct {
 	Offset int
 	JSON   bool
 	Whole  bool // the call is kx.Data in kx eval
+	Piped  bool // set by a command that read Stdin: another call needs it again
 
 	vals  map[string]any // parsed flag values (explicitly set only)
 	order []string       // flag names in the order the user set them

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
@@ -38,7 +40,7 @@ func Command() *core.Command {
 			{Name: "ignore-case", Short: "i", Kind: core.Bool, Usage: "case-insensitive"},
 			{Name: "fixed", Short: "F", Kind: core.Bool, Usage: "literal text, not a regex"},
 			{Name: "word", Short: "w", Kind: core.Bool, Usage: "whole words only"},
-			{Name: "context", Short: "C", Kind: core.Int, Usage: "lines around matches (-A N after, -B N before)"},
+			{Name: "context", Short: "C", Kind: core.Int, Usage: "lines around (-A after, -B before)"},
 			{Name: "after", Short: "A", Kind: core.Int, Usage: "lines after matches", Hidden: true},
 			{Name: "before", Short: "B", Kind: core.Int, Usage: "lines before matches", Hidden: true},
 			// grep habit: kx always prints line numbers.
@@ -48,6 +50,8 @@ func Command() *core.Command {
 			{Name: "max-per-file", Kind: core.Int, Default: "50", Usage: "matches per file"},
 			{Name: "hidden", Kind: core.Bool, Usage: "include dot files"},
 			{Name: "no-ignore", Kind: core.Bool, Usage: "include ignored files"},
+			// Not in the help: the hint under a cut line names it.
+			{Name: "width", Kind: core.Int, Default: "240", Usage: "characters per line", Hidden: true},
 		},
 		Examples: []string{`kx search 'func \w+Handler' internal -g '*.go'`, "kx search TODO -l -g '!vendor/**'"},
 		Run:      run,
@@ -69,6 +73,8 @@ type Options struct {
 	Before     int // context lines before each match
 	After      int // context lines after each match
 	MaxPerFile int
+	Width      int       // characters kept of a line
+	Stdin      io.Reader // what the path - stands for; nil: a file of that name
 	Walk       fsx.WalkOptions
 }
 
@@ -78,6 +84,8 @@ type Match struct {
 	Line int    `json:"line"`
 	Col  int    `json:"col"` // 1-based byte column of the match start
 	Text string `json:"text"`
+	// The length of the line if Text is only a part of it.
+	chars, bytes int
 }
 
 // FileResult holds the matches in one file.
@@ -104,7 +112,8 @@ type Summary struct {
 type job struct {
 	display, osPath string
 	idx             int
-	named           bool // given by the user, not found by walking
+	named           bool      // given by the user, not found by walking
+	stdin           io.Reader // to read instead of a file
 }
 
 // Search runs the search. It returns files with at least one match, in walk order.
@@ -122,7 +131,15 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		failed = core.PathErr(p, err)
 		missing = append(missing, core.AsError(failed).Msg)
 	}
+	piped := false
 	for _, p := range o.Paths {
+		if p == "-" && o.Stdin != nil {
+			if !piped { // it can be read once
+				jobs = append(jobs, job{display: p, idx: len(jobs), named: true, stdin: o.Stdin})
+			}
+			piped = true
+			continue
+		}
 		osPath := p
 		if !filepath.IsAbs(p) && o.Dir != "" {
 			osPath = filepath.Join(o.Dir, p)
@@ -216,7 +233,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 	sum.Missing = missing
 	if sum.Total == 0 {
 		for _, j := range jobs {
-			if o.Pattern.MatchString(j.display) {
+			if j.stdin == nil && o.Pattern.MatchString(j.display) {
 				sum.Names = append(sum.Names, j.display)
 			}
 		}
@@ -274,25 +291,44 @@ type scanResult struct {
 	err    error
 }
 
-func scanFile(j job, o Options, pre *regexp.Regexp) scanResult {
+// content reads what to search. Without any, status says why.
+func (j job) content() (data []byte, status scanStatus, err error) {
+	if j.stdin != nil {
+		data, err = io.ReadAll(io.LimitReader(j.stdin, MaxFileSize+1))
+		switch {
+		case err != nil:
+			return nil, scanError, err
+		case len(data) > MaxFileSize:
+			return nil, scanLarge, nil
+		}
+		return data, scanOK, nil
+	}
 	st, err := os.Stat(j.osPath)
 	switch {
 	case !j.named && errors.Is(err, fs.ErrNotExist):
-		return scanResult{status: scanNothing}
+		return nil, scanNothing, nil
 	case err != nil:
-		return scanResult{status: scanError, err: err}
+		return nil, scanError, err
 	case st.IsDir():
-		return scanResult{status: scanNothing}
+		return nil, scanNothing, nil
 	case !j.named && fsx.IsSpecial(st):
-		return scanResult{status: scanNothing}
+		return nil, scanNothing, nil
 	}
-	data, err := fsx.ReadFile(j.osPath, MaxFileSize)
+	data, err = fsx.ReadFile(j.osPath, MaxFileSize)
 	var size *fsx.SizeError
 	if errors.As(err, &size) {
-		return scanResult{status: scanLarge}
+		return nil, scanLarge, nil
 	}
 	if err != nil {
-		return scanResult{status: scanError, err: err}
+		return nil, scanError, err
+	}
+	return data, scanOK, nil
+}
+
+func scanFile(j job, o Options, pre *regexp.Regexp) scanResult {
+	data, status, err := j.content()
+	if status != scanOK {
+		return scanResult{status: status, err: err}
 	}
 	if fsx.IsBinary(data) {
 		return scanResult{status: scanBinary}
@@ -315,15 +351,18 @@ func scanFile(j job, o Options, pre *regexp.Regexp) scanResult {
 		if len(r.Matches) >= o.MaxPerFile {
 			continue
 		}
-		r.Matches = append(r.Matches, Match{Path: j.display, Line: i + 1, Col: loc[0] + 1,
-			Text: core.ClipAround(string(l), loc[0], loc[1], 240)})
+		m := Match{Path: j.display, Line: i + 1, Col: loc[0] + 1, Text: core.ClipAround(string(l), loc[0], loc[1], o.Width)}
+		if core.Clipped(string(l), o.Width) {
+			m.chars, m.bytes = utf8.RuneCount(l), len(l)
+		}
+		r.Matches = append(r.Matches, m)
 		if o.Before > 0 || o.After > 0 {
 			if r.Context == nil {
 				r.Context = map[int]string{}
 			}
 			for k := max(0, i-o.Before); k <= min(len(lines)-1, i+o.After); k++ {
 				if k != i {
-					r.Context[k+1] = core.ClipLine(string(bytes.TrimSuffix(lines[k], []byte("\r"))), 240)
+					r.Context[k+1] = core.ClipLine(string(bytes.TrimSuffix(lines[k], []byte("\r"))), o.Width)
 				}
 			}
 		}
@@ -398,18 +437,34 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if before < 0 || after < 0 {
 		return nil, core.UsageErr("use -C, -A or -B with 0 or more", "context lines must not be negative")
 	}
+	width, err := in.Width()
+	if err != nil {
+		return nil, err
+	}
 	stored := MaxStored
 	if in.WholeData() {
 		stored = math.MaxInt
+		if !in.IsSet("width") {
+			width = MaxFileSize
+		}
 	}
+	in.Piped = in.Stdin != nil && slices.Contains(paths, "-")
 	sum, err := Search(ctx, Options{
 		Pattern: re, Paths: paths, Dir: in.Dir, Globs: in.Strings("glob"),
-		Before: before, After: after, MaxPerFile: stored,
+		Before: before, After: after, MaxPerFile: stored, Width: width, Stdin: in.Stdin,
 		Walk: fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore")},
 	})
 	if err != nil {
 		return nil, err
 	}
+	res := result(in, sum)
+	if f, ok := in.Stdin.(*os.File); ok && len(in.Args) == 1 && givesText(f) {
+		res.Notes = append(res.Notes, "note: this searched the folder, not the standard input; to search that, add - as the path")
+	}
+	return res, nil
+}
+
+func result(in *core.Input, sum *Summary) *core.Result {
 	if sum.Total == 0 {
 		res := &core.Result{Exit: core.ExitNoMatch, Lines: []string{"no matches (" + scanned(sum) + ")"}}
 		data := withSkipped(map[string]any{"matches": []Match{}, "total": 0, "files": 0, "scanned": sum.Scanned}, sum)
@@ -422,12 +477,12 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 			data["hint"] = hint
 		}
 		res.Data = data
-		return res, nil
+		return res
 	}
 	if in.Bool("files") || in.Bool("count") {
-		return fileList(in, sum), nil
+		return fileList(in, sum)
 	}
-	return matchList(in, sum), nil
+	return matchList(in, sum)
 }
 
 // pathLike matches a pattern made only of what paths and simple path patterns
@@ -604,6 +659,15 @@ func matchList(in *core.Input, sum *Summary) *core.Result {
 	}
 	res.Footer = []string{fmt.Sprintf("%s in %s (%s)", plural(sum.Total, "match"), plural(len(sum.Files), "file"), scanned(sum))}
 	window := all[start:shown]
+	chars, size := 0, 0
+	for _, m := range window {
+		chars, size = max(chars, m.chars), max(size, m.bytes)
+	}
+	if chars > 0 && size <= core.MaxBytes/2 {
+		res.Footer = append(res.Footer, fmt.Sprintf("hint: long lines are cut around the match; --width %d shows them whole", chars))
+	}
+	// The lines are cut already: leave room for the line number and the marks.
+	res.Width = max(core.MaxLineRunes, 2*min(in.Int("width"), MaxFileSize))
 	res.Data = withSkipped(map[string]any{"matches": nonNil(window), "total": sum.Total, "files": len(sum.Files), "scanned": sum.Scanned}, sum)
 	res.Page = &core.Page{Unit: "matches", Start: start, End: shown, Total: len(all), Items: "matches", LineEnds: ends,
 		Next: map[string]string{"offset": strconv.Itoa(shown)}}

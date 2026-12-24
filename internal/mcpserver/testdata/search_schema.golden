@@ -10,7 +10,7 @@
       "type": "integer"
     },
     "context": {
-      "description": "lines around matches (-A N after, -B N before)",
+      "description": "lines around (-A after, -B before)",
       "type": "integer"
     },
     "count": {
@@ -84,6 +84,10 @@
     "pattern": {
       "description": "RE2 regex",
       "type": "string"
+    },
+    "width": {
+      "description": "characters per line (default 240)",
+      "type": "integer"
     },
     "word": {
       "description": "whole words only",

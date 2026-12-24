@@ -1,0 +1,6 @@
+$ kx search b - --limit 2
+-
+1: b1
+3 matches in 1 file (1 file scanned)
+… truncated: matches 1-1 of 3 shown. next: pipe the same text again to kx search b - --limit 2 --offset 1
+[exit 0]
