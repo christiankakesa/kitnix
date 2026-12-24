@@ -1,5 +1,5 @@
 $ kx video sheet flip.mkv --count 2 --rect 31,5,3,1 --max 160 -o sheet.png
 ok sheet.png: 158x146, 2 frames (2 evenly spaced) in 1x2, labelled with their time, SIZE
 from flip.mkv: Matroska / WebM, 2.00 s, SIZE, N kb/s
-region 31,5,3,1 enlarged 50x
+region 31,5,3,1, enlarged 50x to 150x50
 [exit 0]

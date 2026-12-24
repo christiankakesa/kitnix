@@ -58,7 +58,8 @@ kx eval -f script.go
 
 - A snippet is the body of `main`; a final expression is printed.
 - `kx.Do` runs a kx command and returns its text. `kx.Data` returns its `--json`
-  data, not shortened.
+  data, up to `--limit` items or lines (200 by default): add `"--limit", "5000"`
+  for more.
 - `kx.Get`, `kx.Str`, `kx.Num` and `kx.List` walk that data by key and index:
   `kx.Str(d, "files", 0, "path")`, or `kx.Str(d, "files.0.path")` when no key has
   that exact name.

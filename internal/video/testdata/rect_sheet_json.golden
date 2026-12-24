@@ -1,3 +1,3 @@
 $ kx video sheet flip.mkv --count 2 --rect 31,5,3,1 --max 160 -o json.png --json
-{"ok":true,"data":{"bytes":N,"cols":1,"height":146,"path":"json.png","rect":"31,5,3,1","rows":2,"source":{"bit_rate":N,"bytes":N,"duration_s":D,"format":"Matroska / WebM","path":"flip.mkv","streams":[{"codec":"ffv1","fps":25,"height":48,"index":0,"pix_fmt":"bgr0","type":"video","width":64}]},"times_s":[0.5,1.5],"width":158}}
+{"ok":true,"data":{"bytes":N,"cols":1,"height":146,"path":"json.png","rect":{"enlarged":50,"height":1,"shown_height":50,"shown_width":150,"width":3,"x":31,"y":5},"rows":2,"source":{"bit_rate":N,"bytes":N,"duration_s":D,"format":"Matroska / WebM","path":"flip.mkv","streams":[{"codec":"ffv1","fps":25,"height":48,"index":0,"pix_fmt":"bgr0","type":"video","width":64}]},"times_s":[0.5,1.5],"width":158}}
 [exit 0]

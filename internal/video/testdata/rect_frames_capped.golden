@@ -1,0 +1,5 @@
+$ kx video frames flip.mkv --at 0 --rect 0,0,4,4 --max 8192 -o big
+big/f0001-00000.000s.jpg  0:00.000
+1 frames (at given times), 2048x2048 JPEG, SIZE in all, from flip.mkv (0:02.000)
+region 0,0,4,4, enlarged 512x to 2048x2048
+[exit 0]

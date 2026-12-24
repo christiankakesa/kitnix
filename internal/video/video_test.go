@@ -3,6 +3,9 @@
 package video_test
 
 import (
+	"bytes"
+	"fmt"
+	"image"
 	"image/color"
 	"image/png"
 	"os"
@@ -230,19 +233,14 @@ func TestCloseUp(t *testing.T) {
 		{Name: "rect_sheet_tall", Args: []string{"video", "sheet", "flip.mkv", "--count", "12", "--rect", "31,0,1,48", "-o", "tall.png"}},
 		{Name: "rect_frames", Args: []string{"video", "frames", "flip.mkv", "--at", "0,1", "--rect", "0,0,32,48", "--max", "100", "-o", "f"}},
 		{Name: "rect_frames_reduced", Args: []string{"video", "frames", "flip.mkv", "--at", "0", "--rect", "0,0,32,48", "--max", "24", "-o", "small"}},
+		{Name: "rect_frames_thin", Args: []string{"video", "frames", "flip.mkv", "--at", "0", "--rect", "31,0,1,48", "--max", "32", "-o", "thin"}},
+		{Name: "rect_frames_capped", Args: []string{"video", "frames", "flip.mkv", "--at", "0", "--rect", "0,0,4,4", "--max", "8192", "-o", "big"}},
+		{Name: "rect_cut", Args: []string{"video", "cut", "flip.mkv", "--rect", "0,0,4,4", "-o", "x.mkv"}},
 		{Name: "rect_two", Args: []string{"video", "frames", "flip.mkv", "--rect", "0,0,8,8", "--rect", "8,8,8,8", "-o", "x"}},
 		{Name: "rect_colour", Args: []string{"video", "sheet", "flip.mkv", "--rect", "0,0,8,8=#FF0000", "-o", "x.png"}},
 		{Name: "rect_outside", Args: []string{"video", "sheet", "flip.mkv", "--rect", "60,0,8,8", "-o", "x.png"}},
 	}, mask)
-	f, err := os.Open(filepath.Join(dir, "sheet.png"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	m, err := png.Decode(f)
-	if err != nil {
-		t.Fatal(err)
-	}
+	m := readPNG(t, filepath.Join(dir, "sheet.png"))
 	// One column of two tiles, each 50 times larger, with its label below.
 	for _, c := range []struct {
 		x, y int
@@ -255,6 +253,108 @@ func TestCloseUp(t *testing.T) {
 		if got := color.RGBAModel.Convert(m.At(c.x, c.y)); got != c.want {
 			t.Errorf("pixel %d,%d is %v, want %v", c.x, c.y, got, c.want)
 		}
+	}
+}
+
+// readPNG opens a picture and gives its colours.
+func readPNG(t *testing.T, path string) image.Image {
+	t.Helper()
+	m, err := png.Decode(bytes.NewReader(mustRead(t, path)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// A line one pixel high is still there when a thin region is reduced.
+func TestCloseUpKeepsThinLines(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	for row := 540; row < 546; row++ {
+		in := fmt.Sprintf("color=black:s=64x1080:r=5:d=1,format=rgb24,drawbox=x=0:y=%d:w=64:h=1:color=white:t=fill", row)
+		cmd := exec.Command(ff, "-loglevel", "error", "-y", "-f", "lavfi", "-i", in, "-c:v", "ffv1", "-pix_fmt", "bgr0", "line.mkv")
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		o := testutil.Exec(t, app.Registry(), dir, "video", "sheet", "line.mkv", "--count", "1", "--rect", "10,0,1,1080", "--max", "640", "-o", "line.png", "--force")
+		if o.Code != 0 || !strings.Contains(o.Stdout, "reduced from 1x1080 to 1x640") {
+			t.Fatalf("exit %d\n%s%s", o.Code, o.Stdout, o.Stderr)
+		}
+		m := readPNG(t, filepath.Join(dir, "line.png"))
+		brightest := uint32(0)
+		for y := 4; y < 4+640; y++ {
+			r, _, _, _ := m.At(4, y).RGBA()
+			brightest = max(brightest, r>>8)
+		}
+		if brightest < 60 {
+			t.Errorf("row %d: the brightest pixel is %d; the line is gone", row, brightest)
+		}
+	}
+}
+
+// The labels of a long video are wider. They stay in their cells: before, they
+// were drawn over the next one, by several workers at once.
+func TestLongLabels(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	cmd := exec.Command(ff, "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=64x48:r=1/20:d=4000", "-c:v", "mpeg4", "long.mkv")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for name, args := range map[string][]string{
+		"close-up":     {"--rect", "31,0,1,48"},
+		"narrow tiles": {"--max", "300"},
+	} {
+		var first []byte
+		for i := range 3 {
+			args := append([]string{"video", "sheet", "long.mkv", "--from", "1:00:00", "--count", "24", "-o", "s.png", "--force"}, args...)
+			if o := testutil.Exec(t, app.Registry(), dir, args...); o.Code != 0 {
+				t.Fatalf("%s: exit %d\n%s", name, o.Code, o.Stderr)
+			}
+			b := mustRead(t, filepath.Join(dir, "s.png"))
+			if i == 0 {
+				first = b
+			} else if !bytes.Equal(b, first) {
+				t.Errorf("%s: two runs give different pictures", name)
+			}
+		}
+	}
+	// Between two cells there is only background.
+	if o := testutil.Exec(t, app.Registry(), dir, "video", "sheet", "long.mkv", "--from", "1:00:00", "--count", "2", "--rect", "31,0,1,48", "--max", "200", "-o", "two.png"); o.Code != 0 {
+		t.Fatal(o.Stderr)
+	}
+	m := readPNG(t, filepath.Join(dir, "two.png"))
+	cell := (m.Bounds().Dx() - 4) / 2
+	if cell < 4+11*7+8 { // "1:00:00.000", 7 pixels each
+		t.Fatalf("a cell is %d pixels wide, too narrow for its label", cell)
+	}
+	for y := range m.Bounds().Dy() {
+		for x := cell; x < cell+4; x++ {
+			if got := color.RGBAModel.Convert(m.At(x, y)); got != (color.RGBA{32, 32, 32, 255}) {
+				t.Fatalf("pixel %d,%d between the cells is %v", x, y, got)
+			}
+		}
+	}
+}
+
+// With several video streams, all actions look at the one that probe names
+// first; ffmpeg alone would take the largest.
+func TestFirstVideoStream(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	cmd := exec.Command(ff, "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=32x24:r=5:d=1", "-f", "lavfi", "-i", "color=c=blue:s=64x48:r=5:d=1",
+		"-map", "0", "-map", "1", "-c:v", "mpeg2video", "-r", "25", "two.ts")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "video", "sheet", "two.ts", "--count", "1", "--rect", "8,8,8,8", "-o", "s.png"); o.Code != 0 {
+		t.Fatal(o.Stderr)
+	}
+	if r, _, b, _ := readPNG(t, filepath.Join(dir, "s.png")).At(10, 10).RGBA(); r>>8 < 240 || b>>8 > 15 {
+		t.Errorf("the picture has red %d and blue %d, want red, the first stream", r>>8, b>>8)
 	}
 }
 

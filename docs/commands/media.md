@@ -61,7 +61,8 @@ An agent cannot watch a video, but it can look at a `sheet`.
 - **frames** and **sheet** take the first frame at or after each time, 200 frames
   at most per call. With `--rect x,y,w,h` they show only that part, cut from the
   full picture and enlarged a whole number of times to fit `--max`, so that
-  every pixel stays sharp. The answer gives the factor.
+  every pixel stays sharp. A part larger than `--max` is reduced. The answer says
+  which, and the sizes.
 
 ### sample: a region over time
 

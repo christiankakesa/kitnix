@@ -1,0 +1,5 @@
+$ kx video cut flip.mkv --rect 0,0,4,4 -o x.mkv
+[stderr]
+error: cut cannot cut out a region
+next: --rect is for frames, sheet and sample
+[exit 2]

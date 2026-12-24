@@ -113,6 +113,7 @@ func timestamps(in *core.Input, duration float64, defCount int) ([]float64, stri
 // grabber extracts single frames with one ffmpeg process each.
 type grabber struct {
 	ffmpeg, path string
+	stream       int    // the index of the video stream, the one that probe names first
 	scale        string // ffmpeg scale filter
 	timeout      time.Duration
 	last         float64 // about when the last frame starts; 0 = unknown
@@ -146,7 +147,7 @@ func (g grabber) png(ctx context.Context, t float64, whole bool) ([]byte, error)
 	} else {
 		args = append(append(args, seek...), inputArgs(g.path)...)
 	}
-	return runTool(ctx, g.ffmpeg, g.timeout, append(args, "-frames:v", "1", "-an", "-sn", "-dn",
+	return runTool(ctx, g.ffmpeg, g.timeout, append(args, "-map", "0:"+strconv.Itoa(g.stream), "-frames:v", "1",
 		"-vf", g.scale, "-f", "image2pipe", "-c:v", "png", "pipe:1")...)
 }
 
@@ -287,37 +288,60 @@ func oneRect(in *core.Input, info *Info, src string) (*closeUp, error) {
 	return &closeUp{spec: strings.TrimSpace(specs[0]), r: rg.r}, nil
 }
 
+// maxEnlarged is the largest side of an enlarged region. More shows nothing
+// new, and several pictures are in memory at once.
+const maxEnlarged = 2048
+
 // fit is the size of the region in a box: a whole number of times larger, so
 // that every pixel stays a square of one colour, or smaller if it must be.
 func (c *closeUp) fit(boxW, boxH int) (w, h int) {
 	w, h = c.r.Dx(), c.r.Dy()
-	if n := min(boxW/w, boxH/h); n >= 1 {
+	switch n := min(boxW/w, boxH/h); {
+	case n >= 1:
+		n = max(1, min(n, maxEnlarged/max(w, h)))
 		return n * w, n * h
+	case boxW*h <= boxH*w:
+		return boxW, max(1, h*boxW/w)
+	default:
+		return max(1, w*boxH/h), boxH
 	}
-	f := min(float64(boxW)/float64(w), float64(boxH)/float64(h))
-	return max(1, int(float64(w)*f)), max(1, int(float64(h)*f))
 }
+
+// reduced reports whether w×h shows less than every pixel. A side of 1 pixel
+// cannot shrink, so both count.
+func (c *closeUp) reduced(w, h int) bool { return w < c.r.Dx() || h < c.r.Dy() }
 
 // filter crops and scales to w×h. RGB first, so odd sizes and positions are
-// exact.
+// exact. When it reduces, every pixel counts in the average: a thin line gets
+// fainter but does not vanish.
 func (c *closeUp) filter(w, h int) string {
-	f := fmt.Sprintf("format=rgb24,crop=%d:%d:%d:%d:exact=1", c.r.Dx(), c.r.Dy(), c.r.Min.X, c.r.Min.Y)
-	if w < c.r.Dx() {
-		return f + fmt.Sprintf(",scale=%d:%d", w, h)
+	flags := "neighbor"
+	if c.reduced(w, h) {
+		flags = "area"
 	}
-	return f + fmt.Sprintf(",scale=%d:%d:flags=neighbor", w, h)
+	return fmt.Sprintf("format=rgb24,crop=%d:%d:%d:%d:exact=1,scale=%d:%d:flags=%s",
+		c.r.Dx(), c.r.Dy(), c.r.Min.X, c.r.Min.Y, w, h, flags)
 }
 
-// describe says how the region w pixels wide relates to the video.
-func (c *closeUp) describe(w int) string {
-	s := fmt.Sprintf("region %s", c.spec)
+// describe says how w×h relates to the region in the video.
+func (c *closeUp) describe(w, h int) string {
+	s := fmt.Sprintf("region %s, ", c.spec)
 	switch {
+	case c.reduced(w, h):
+		return s + fmt.Sprintf("reduced from %dx%d to %dx%d: small details may be lost", c.r.Dx(), c.r.Dy(), w, h)
 	case w > c.r.Dx():
-		s += fmt.Sprintf(" enlarged %dx", w/c.r.Dx())
-	case w < c.r.Dx():
-		s += fmt.Sprintf(" reduced to %d%%", w*100/c.r.Dx())
+		return s + fmt.Sprintf("enlarged %dx to %dx%d", w/c.r.Dx(), w, h)
 	}
-	return s
+	return s + "at its own size"
+}
+
+// data adds the same to the JSON data.
+func (c *closeUp) data(d map[string]any, w, h int) {
+	r := map[string]any{"x": c.r.Min.X, "y": c.r.Min.Y, "width": c.r.Dx(), "height": c.r.Dy(), "shown_width": w, "shown_height": h}
+	if !c.reduced(w, h) {
+		r["enlarged"] = w / c.r.Dx()
+	}
+	d["rect"] = r
 }
 
 func needVideo(info *Info, display string) error {
@@ -372,7 +396,7 @@ func frames(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, core.PathErr(out, err)
 	}
-	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: scale, timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
+	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), stream: info.Video().Index, scale: scale, timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
 	sizes := make([]int, len(ts))
 	var dims image.Point
 	var mu sync.Mutex
@@ -408,8 +432,8 @@ func frames(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 		len(ts), how, sz.X, sz.Y, fsx.HumanSize(total), src, clock(info.Duration))}
 	data := map[string]any{"frames": list, "width": sz.X, "height": sz.Y, "duration_s": info.Duration}
 	if rect != nil {
-		res.Footer = append(res.Footer, rect.describe(sz.X))
-		data["rect"] = rect.spec
+		res.Footer = append(res.Footer, rect.describe(sz.X, sz.Y))
+		rect.data(data, sz.X, sz.Y)
 	}
 	res.Data = data
 	return res, nil
@@ -448,11 +472,15 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 	if err != nil {
 		return nil, err
 	}
+	labelW := 0
+	for _, t := range ts {
+		labelW = max(labelW, labelWidth(clock(t)))
+	}
 	cols := int(math.Ceil(math.Sqrt(float64(len(ts)))))
 	if rect != nil {
 		// Wide regions in few columns, tall ones in many: about 16:9 in all.
 		shape := float64(rect.r.Dy()) / float64(rect.r.Dx()) * 16 / 9
-		cols = min(len(ts), max(1, int(math.Round(math.Sqrt(float64(len(ts))*shape)))), max(1, width/(labelW+4)))
+		cols = min(len(ts), max(1, int(math.Round(math.Sqrt(float64(len(ts))*shape)))), max(1, (width-4)/(labelW+4)))
 	}
 	rows := (len(ts) + cols - 1) / cols
 	const gap = 4
@@ -482,8 +510,9 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 	}
 	sheetImg := image.NewRGBA(canvas)
 	draw.Draw(sheetImg, canvas, image.NewUniform(color.RGBA{32, 32, 32, 255}), image.Point{}, draw.Src)
-	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), scale: scale, timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
-	// Tiles do not overlap, so workers draw into the canvas concurrently.
+	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), stream: info.Video().Index, scale: scale, timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
+	// Cells do not overlap, and a label stays in its cell, so workers draw into
+	// the canvas concurrently.
 	err = g.grabEach(ctx, ts, func(i int, p image.Image) error {
 		x, y := gap+(i%cols)*(cellW+gap), gap+(i/cols)*(cellH+gap)
 		r := image.Rect(x, y, x+p.Bounds().Dx(), y+p.Bounds().Dy()).Intersect(image.Rect(x, y, x+tileW, y+tileH))
@@ -508,21 +537,27 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 	data := map[string]any{"path": filepath.ToSlash(out), "width": bb.Dx(), "height": bb.Dy(), "cols": cols, "rows": rows,
 		"times_s": ts, "bytes": len(b), "source": info}
 	if rect != nil {
-		res.Lines = append(res.Lines, rect.describe(tileW))
-		data["rect"] = rect.spec
+		res.Lines = append(res.Lines, rect.describe(tileW, tileH))
+		rect.data(data, tileW, tileH)
 	}
 	res.Data = data
 	return res, nil
 }
 
-// The size of a label with a time under ten minutes.
-const labelW, labelH = 64, 17
+// labelH is the height of a label.
+const labelH = 17
 
-// label writes text on a dark box in the bottom-left corner of r.
-func label(dst draw.Image, r image.Rectangle, text string) {
+func labelWidth(text string) int { return font.MeasureString(basicfont.Face7x13, text).Ceil() + 8 }
+
+// label writes text on a dark box in the bottom-left corner of r, and nothing
+// outside r.
+func label(canvas *image.RGBA, r image.Rectangle, text string) {
+	dst, ok := canvas.SubImage(r).(*image.RGBA)
+	if !ok {
+		return // cannot be: the part of an RGBA image is one
+	}
 	face := basicfont.Face7x13
-	w := font.MeasureString(face, text).Ceil()
-	box := image.Rect(r.Min.X, r.Max.Y-labelH, r.Min.X+w+8, r.Max.Y).Intersect(r)
+	box := image.Rect(r.Min.X, r.Max.Y-labelH, r.Min.X+labelWidth(text), r.Max.Y).Intersect(r)
 	draw.Draw(dst, box, image.NewUniform(color.RGBA{0, 0, 0, 200}), image.Point{}, draw.Over)
 	d := font.Drawer{Dst: dst, Src: image.White, Face: face, Dot: fixed.P(r.Min.X+4, r.Max.Y-4)}
 	d.DrawString(text)
