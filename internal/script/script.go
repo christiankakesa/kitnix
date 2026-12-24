@@ -45,6 +45,7 @@ func Command(reg *core.Registry) *core.Command {
 		Notes: []string{
 			"packages: " + strings.Join(shortPackages(), " "),
 			notThere,
+			"after v, ok := x.(T) or m[k] use v only if ok: else v keeps its old value, not zero",
 			`kx.Get, kx.Str, kx.Num, kx.List read a value by keys: kx.Str(d, "files", 0, "path") or kx.Str(d, "files.0.path")`,
 		},
 		Examples: []string{

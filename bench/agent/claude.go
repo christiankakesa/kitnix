@@ -24,8 +24,7 @@ type variant struct {
 
 var variants = []variant{
 	{name: "none"},
-	{name: "full", instructions: "docs/agents/CLAUDE.md"},
-	{name: "short", instructions: "bench/agent/short.md"},
+	{name: "kx", instructions: "docs/agents/CLAUDE.md"},
 }
 
 // record is one run, a line of runs.jsonl.

@@ -1,16 +1,17 @@
 # Agent benchmark
 
-Does kx make a coding agent better or cheaper, and how much of its instructions
-does the agent need? The same agent does the same tasks three times over:
+Does kx make a coding agent better or cheaper? The same agent does the same
+tasks with each of these:
 
 | Variant | The agent has |
 |---|---|
 | `none` | its own tools |
-| `full` | also kx, on the PATH and over MCP, and [the full instructions](../../docs/agents/CLAUDE.md) |
-| `short` | the same kx, and [shorter instructions](short.md): the same rules, but no table of commands |
+| `kx` | also kx, on the PATH and over MCP, and [its instructions](../../docs/agents/CLAUDE.md) |
 
-This is a pilot, to see whether the method works: 3 tasks × 3 variants × 3 runs.
-It is too small for conclusions about kx.
+To compare other instructions, add a line to `variants` in `claude.go`.
+
+This is a pilot, to see whether the method works: 3 tasks, 3 runs each. It is
+too small for conclusions about kx.
 
 | Task | What it asks | A run is right when |
 |---|---|---|
