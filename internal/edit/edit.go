@@ -44,7 +44,7 @@ func Command() *core.Command {
 			{Name: "show", Kind: core.Bool, Usage: "print changed lines"},
 		},
 		Notes: []string{
-			"several files, all or nothing: --edits (or --stdin) with plain whole lines under markers: @@@ file PATH, @@@ old (or old all), @@@ new; @@@ create PATH",
+			"many files, all or nothing: --edits/--stdin, whole lines with markers: @@@ file PATH, @@@ old (or old all), @@@ new; @@@ create PATH (@@@@ if text has @@@)",
 		},
 		Examples: []string{"kx edit main.go --old 'x := 1' --new 'x := 2'"},
 		NoPaging: true,

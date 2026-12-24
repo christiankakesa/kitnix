@@ -37,13 +37,13 @@ func Command() *core.Command {
 			{Name: "at", Kind: core.String, Usage: "frames, sheet: times, e.g. 0:05,1:30"},
 			{Name: "every", Kind: core.String, Usage: "frames, sheet, sample: one per interval, e.g. 2s (sample: default 1s)"},
 			{Name: "count", Kind: core.Int, Usage: "frames, sheet, sample: N evenly spaced (default 10, sheet 12)"},
-			{Name: "max", Kind: core.Int, Usage: "fit within NxN, never enlarge (frames 640; sheet: its width, 1280)"},
-			{Name: "rect", Kind: core.Strings, Usage: "region x,y,w,h in video pixels. frames, sheet: a close-up of it; sample: repeatable, x,y,w,h=#RRGGBB gives the % of that colour"},
+			{Name: "max", Kind: core.Int, Usage: "fit within NxN, never enlarge without --rect (frames 640; sheet: its width, 1280)"},
+			{Name: "rect", Kind: core.Strings, Usage: "region x,y,w,h in video pixels. frames, sheet: enlarge it to --max; sample: repeatable, x,y,w,h=#RRGGBB gives the % of that colour"},
 			{Name: "force", Kind: core.Bool, Usage: "replace existing output files"},
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "10m", Usage: "stop ffmpeg after this long; 0 = never"},
 		},
 		Examples: []string{"kx video sheet demo.mp4 -o sheet.jpg  (a part: --from 1:30 --to 1:35 --every 250ms; a close-up: --rect 0,0,240,60)",
-			"kx video convert screen.mov --max 720 -o small.mp4 (.gif, .mp3 too); audio-extract talk.mp4 copies the track"},
+			"kx video convert screen.mov --max 720 -o small.mp4  (.gif, .mp3 too; audio-extract talk.mp4 copies the track)"},
 		Run: run,
 	}
 }
@@ -63,6 +63,9 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	src := paths[0]
 	if err := checkInput(in, src); err != nil {
 		return nil, err
+	}
+	if in.IsSet("rect") && (action == "cut" || action == "convert" || action == "audio-extract") {
+		return nil, core.UsageErr("--rect is for frames, sheet and sample", "%s cannot cut out a region", action)
 	}
 	switch action {
 	case "frames":
