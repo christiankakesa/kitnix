@@ -148,25 +148,19 @@ func checkAll(ctx context.Context, o options, ts []task, vs []variant) error {
 	defer func() { _ = os.RemoveAll(tmp) }()
 	log := filepath.Join(tmp, "log.jsonl")
 	for _, t := range ts {
-		file, text := t.right()
-		in, err := json.Marshal(map[string]string{"file_path": file, "content": text})
-		if err != nil {
-			return err
-		}
-		// A file that exists must be read before it is written.
-		api.script = []call{{"Read", fmt.Sprintf(`{"file_path":%q}`, file)}, {"Write", string(in)}}
+		api.script = t.right()
 		r, err := one(ctx, o, t, vs[0], log)
 		if err != nil {
 			return fmt.Errorf("task %s: %w", t.name, err)
 		}
-		if !r.OK || r.Turns != 3 || r.Tools["Write"] != 1 {
-			return fmt.Errorf("task %s, done right, gives %+v", t.name, r)
+		n := len(api.script) + 1 // requests, each at the numbers of ServeHTTP
+		if !r.OK || r.Turns != n {
+			return fmt.Errorf("task %s, done right, gives %+v, want %d turns", t.name, r, n)
 		}
-		// Three requests, at the numbers of ServeHTTP.
-		if r.Input != 30 || r.CacheWrite != 6000 || r.CacheRead != 90000 || r.Output != 1200 || r.USD <= 0 {
+		if r.Input != 10*n || r.CacheWrite != 2000*n || r.CacheRead != 30000*n || r.Output != 400*n || r.USD <= 0 {
 			return fmt.Errorf("task %s: the tokens are not those of the API: %+v", t.name, r)
 		}
-		fmt.Printf("%-6s done right, and found right; tokens as sent, $%.5f\n", t.name, r.USD)
+		fmt.Printf("%-8s done right, and found right; tokens as sent in %d requests\n", t.name, n)
 	}
 	api.refuse = true
 	if _, err := one(ctx, o, ts[0], vs[0], log); err == nil {

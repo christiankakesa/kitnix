@@ -29,9 +29,7 @@ median and the spread.
 1. Fix the waste that the pilot of [bench/agent](https://github.com/christiankakesa/kitnix/blob/main/bench/agent/README.md)
    showed: on three small tasks, the agent was right every time with and without
    kx, and needed more tokens and turns with it.
-2. Write the full set of 8 to 10 tasks, longer ones among them, and two or three
-   where kx should not help. Do not tune kx on them.
-3. Run the full set.
+2. Run the full set of eight tasks. Do not tune kx on them.
 
 It runs by hand, never in the normal CI: it costs money and needs a key.
 
