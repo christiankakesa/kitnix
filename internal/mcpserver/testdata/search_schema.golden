@@ -37,7 +37,7 @@
           "type": "string"
         }
       ],
-      "description": "only paths matching; !glob excludes; repeatable"
+      "description": "only paths matching; !glob excludes"
     },
     "hidden": {
       "description": "include dot files",

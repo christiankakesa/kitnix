@@ -36,7 +36,7 @@ func Command() *core.Command {
 			{Name: "path", Usage: "files or directories (default .)", Variadic: true},
 		},
 		Flags: []core.Flag{
-			{Name: "glob", Short: "g", Kind: core.Strings, Usage: "only paths matching; !glob excludes; repeatable"},
+			{Name: "glob", Short: "g", Kind: core.Strings, Usage: "only paths matching; !glob excludes"},
 			{Name: "ignore-case", Short: "i", Kind: core.Bool, Usage: "case-insensitive"},
 			{Name: "fixed", Short: "F", Kind: core.Bool, Usage: "literal text, not a regex"},
 			{Name: "word", Short: "w", Kind: core.Bool, Usage: "whole words only"},
@@ -165,7 +165,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 			if e.Dir || !e.D.Type().IsRegular() && e.D.Type()&os.ModeSymlink == 0 {
 				return nil
 			}
-			if !globs.Match(e.Rel) {
+			if !globs.Match(e.Rel, display(e.Rel)) {
 				return nil
 			}
 			jobs = append(jobs, job{display: display(e.Rel), osPath: e.Path, idx: len(jobs)})
@@ -473,7 +473,7 @@ func result(in *core.Input, sum *Summary) *core.Result {
 			hint = sum.GlobHint
 		}
 		if hint != "" {
-			res.Lines = append(res.Lines, hint)
+			res.Lines = append(res.Lines, strings.Split(hint, "\n")...)
 			data["hint"] = hint
 		}
 		res.Data = data

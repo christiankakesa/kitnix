@@ -1,0 +1,7 @@
+$ kx tree util/deep util nope -g '*'
+3 files, 455 B
+util/deep/deeper/x.txt 10 B
+util/strings.go 304 B
+util/strings_test.go 141 B
+skipped: nope: no such file or directory
+[exit 0]

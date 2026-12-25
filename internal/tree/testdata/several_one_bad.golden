@@ -1,0 +1,7 @@
+$ kx tree util/deep nope main.go
+util/deep 1 file, 10 B
+  deeper/ 1 file, 10 B
+    x.txt 10 B
+skipped: nope: no such file or directory
+skipped: main.go is a file, not a directory
+[exit 0]

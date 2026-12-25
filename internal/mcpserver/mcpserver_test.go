@@ -212,6 +212,8 @@ func TestSameOutputAsCLI(t *testing.T) {
 		{"search", map[string]any{"pattern": "TODO", "glob": []any{"*.go"}}, []string{"search", "TODO", "-g", "*.go"}},
 		{"search", map[string]any{"pattern": "zzzz"}, []string{"search", "zzzz"}},
 		{"tree", map[string]any{"depth": 1}, []string{"tree", "--depth", "1"}},
+		{"tree", map[string]any{"path": "util"}, []string{"tree", "util"}},
+		{"tree", map[string]any{"path": []any{"util/deep", "util"}}, []string{"tree", "util/deep", "util"}},
 		{"edit", map[string]any{"file": "main.go", "old": "package main", "new": "package app", "dry_run": true}, []string{"edit", "main.go", "--old", "package main", "--new", "package app", "--dry-run"}},
 		{"symbols", map[string]any{"path": []any{"main.go"}}, []string{"symbols", "main.go"}},
 		{"json", map[string]any{"file": "package.json", "query": ".name"}, []string{"json", "package.json", ".name"}},
