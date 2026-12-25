@@ -291,6 +291,9 @@ func failure(res *core.Result, src string, end ending) (*core.Result, error) {
 		if msg, hint := explain(src); msg != "" {
 			return nil, notCompiled(msg, hint)
 		}
+		if !position.MatchString(end.Text) {
+			return nil, notCompiled(end.Text, "the interpreter fails on this code and does not say where; leave out parts of it to find the place, or write it more simply")
+		}
 		return nil, notCompiled(end.Text, "the interpreter fails on this code; check the types on that line, or write it more simply")
 	case endPanic:
 		what := end.Text
@@ -314,7 +317,7 @@ func failure(res *core.Result, src string, end ending) (*core.Result, error) {
 		}
 		if len(res.Lines) == 0 {
 			what := firstLine(end.Text)
-			hint := undefinedHint(what)
+			hint := undefinedHint(what, src)
 			if msg, anyHint := explain(src); hint == "" && anyHint != "" && sameLine(msg, what) {
 				what, hint = msg, anyHint
 			}
@@ -325,6 +328,9 @@ func failure(res *core.Result, src string, end ending) (*core.Result, error) {
 	}
 	return res, nil
 }
+
+// position is the "line:column: " at the start of a message.
+var position = regexp.MustCompile(`^\d+:\d+: `)
 
 // notCompiled is the error for code that did not run. next may be "".
 func notCompiled(msg, next string) error {

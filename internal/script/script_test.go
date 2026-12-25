@@ -98,6 +98,12 @@ func testNotCompiledMeansNotRun(t *testing.T) {
 		{`f := func() { var m any = 1; _ = m["a"] }; f()`, 2, "cannot index m"},
 		{`var m any; for _, f := range m { _ = f }`, 2, "cannot range over m"},
 		{`x := nil; _ = x`, 2, "use of untyped nil"},
+		// The interpreter crashes on a type from a package that is not there.
+		{`f := func() image.Image { return nil }; _ = f`, 2, "1:50: undefined: image\nnext: no image packages: use kx.Do(\"img\""},
+		{`var m image.Image; _ = m`, 2, "undefined: image\nnext: no image packages"},
+		{`f := func(wg *sync.WaitGroup) {}; _ = f`, 2, "undefined: sync\nnext: sync is not available"},
+		{`f := func() nosuch.Thing { return nil }; _ = f`, 2, "undefined: nosuch\nnext: fix the code; scripts may use: bufio"},
+		{`f := func(b *strings.Builder) image.Image { return nil }; _ = f`, 2, "undefined: image"},
 		{`l := []any{"x"}; _ = strings.ToUpper(l[0])`, 7, "value of type any used as string"},
 		{`var a any = "tree"; _, _ = kx.Do(a)`, 7, "need type assertion"},
 		{`var s string; var a any = 1; s = a; _ = s`, 7, "need type assertion"},
@@ -110,6 +116,36 @@ func testNotCompiledMeansNotRun(t *testing.T) {
 		_, err := os.Stat("ran")
 		if text := out.Stdout + out.Stderr; out.Code != c.exit || !strings.Contains(text, c.want) || (err == nil) != (c.exit == 7) {
 			t.Errorf("%s: exit %d, ran %v; want exit %d with %q:\n%s", c.code, out.Code, err == nil, c.exit, c.want, text)
+		}
+	}
+}
+
+// A name is called undefined only if it is, and the hint fits its use.
+func TestUndefinedNames(t *testing.T) { bothWays(t, testUndefinedNames) }
+
+func testUndefinedNames(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	const dot = "package main\nimport . \"strings\"\n"
+	for _, c := range []struct {
+		code string
+		exit int
+		want string
+	}{
+		{dot + `func main() { l := []any{"x"}; _ = ToUpper(l[0]) }`, 7, "type string is needed there"},
+		{dot + `func main() { _ = ToUpper("a"); x := nil; _ = x }`, 2, "use of untyped nil"},
+		{dot + `func main() { _ = ToUpper("a"); m := map[string]any{}; _ = m["a"]["b"] }`, 2, "next: a value of type any"},
+		{dot + `func main() { _ = ToUpper("a"); f := func() image.Image { return nil }; _ = f }`, 2, "undefined: image\nnext: no image packages"},
+		{`fmt.Println(color)`, 2, "undefined: color\nnext: fix the code; scripts may use: bufio"},
+		{`fmt.Println(color.White)`, 2, "undefined: color\nnext: no image packages"},
+		{`fmt.Println(url)`, 2, "undefined: url\nnext: fix the code; scripts may use: bufio"},
+		{`fmt.Println(url.Parse("a"))`, 2, "undefined: url\nnext: no network packages"},
+		{`f := func(c strings) {}; _ = f`, 2, "does not say where"},
+	} {
+		out := testutil.Exec(t, app.Registry(), dir, "eval", c.code)
+		if text := out.Stdout + out.Stderr; out.Code != c.exit || !strings.Contains(text, c.want) {
+			t.Errorf("%s: exit %d; want exit %d with %q:\n%s", c.code, out.Code, c.exit, c.want, text)
 		}
 	}
 }
