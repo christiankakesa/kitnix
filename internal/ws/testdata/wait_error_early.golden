@@ -1,0 +1,6 @@
+$ kx ws ws://$HOST/steps --wait -s '{"id":1,"method":"slow"}' -s '{"id":2,"method":"bad"}' -s '{"id":9,"method":"shot"}' -u '.id == 1'
+sent 2, received 1 message, 24 B in D
+{"id":1,"method":"ping"}
+only 2 of 3 messages were sent
+the reply to --send 2 (id 2) is an error: {"id":2,"error":{"message":"no such method"}}
+[exit 7]

@@ -1,0 +1,3 @@
+$ kx ws ws://$HOST/steps --wait -s '{"id":1,"method":"slow"}' -s '{"method":"note"}' -s '{"id":9,"method":"shot"}' -u '.id == 9' --jq .result -q
+["slow","note"]
+[exit 0]

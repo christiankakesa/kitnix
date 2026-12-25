@@ -89,9 +89,22 @@ A screenshot, straight to an image file:
 kx ws ws://127.0.0.1:9222/devtools/page/ID -s '{"id":1,"method":"Page.captureScreenshot"}' --until '.id == 1' --jq .result.data --base64 -o shot.png
 ```
 
+Several `-s` go out at once, so a screenshot can be taken before the script ahead of
+it is done. `--wait` sends each message only after the reply to the one before:
+
+```sh
+kx ws ws://127.0.0.1:9222/devtools/page/ID --wait -s '{"id":1,"method":"Runtime.evaluate","params":{"expression":"scrollTo(0, 700)"}}' -s '{"id":2,"method":"Page.captureScreenshot"}' --until '.id == 2' --jq .result.data --base64 -o shot.png
+```
+
+- With `--wait`, the reply is the JSON message with the same `id` and without a
+  `method`. A message without an `id` is not waited for. If a reply has an `.error`,
+  what comes after it is not sent, and the exit code is 7. An exception in a script is
+  no such error: DevTools reports it in `.result.exceptionDetails`. Without `--until`
+  and `--count`, the call ends at the last reply.
 - Without `--until`, each message counts as an answer, events included. When events
   are on, name the answer with `--until`.
-- An error reply is an answer too, with exit code 0: look at its `.error`.
+- An error reply is an answer too, with exit code 0: look at its `.error`. Only
+  `--wait` stops at one that is not the last.
 - Each call is a new connection. Send what belongs together, such as
   `Page.enable` and `Page.reload`, in one call with several `-s`.
 - No `Origin` header is sent, as DevTools refuses unknown ones. For a server that

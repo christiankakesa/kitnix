@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/steps --wait
+[stderr]
+error: --wait needs a --send with an id
+next: give the messages an id, e.g. -s '{"id":1,"method":"…"}'; the reply is the message with the same id
+[exit 2]

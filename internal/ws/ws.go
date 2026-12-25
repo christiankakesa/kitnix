@@ -6,6 +6,7 @@ package ws
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -35,7 +36,8 @@ func Command() *core.Command {
 		Summary: "send messages over a WebSocket and show the answers (DevTools protocol, live APIs)",
 		Args:    []core.Arg{{Name: "url", Usage: "ws or wss URL", Required: true}},
 		Flags: []core.Flag{
-			{Name: "send", Short: "s", Kind: core.Strings, Verbatim: true, Usage: "text message to send; repeatable, sent in order"},
+			{Name: "send", Short: "s", Kind: core.Strings, Verbatim: true, Usage: "text message to send; repeatable, sent in order, all at once"},
+			{Name: "wait", Kind: core.Bool, Usage: "send each message after the reply to the one before, which has the same id; an error reply ends it, exit 7"},
 			{Name: "until", Short: "u", Kind: core.String, Usage: "stop at the first message this jq condition is true for; use it when events are on"},
 			{Name: "count", Short: "n", Kind: core.Int, Usage: "stop after N messages (default one per --send, events count; 0 = listen until --timeout)"},
 			{Name: "jq", Kind: core.String, Usage: "jq query on each message; with --until, on the matching one only. An error reply exits 0: look at its .error"},
@@ -44,7 +46,8 @@ func Command() *core.Command {
 			{Name: "out", Short: "o", Kind: core.String, Usage: "save the --jq results, whole, to this file (no result or null: nothing saved, exit 1); without --jq, all text messages"},
 			{Name: "base64", Kind: core.Bool, Usage: "with --jq and -o: decode the result, one base64 string, to bytes"},
 			{Name: "quiet", Short: "q", Kind: core.Bool, Usage: "leave out the status line, unless the exit code is not 0; no --jq result (or null) is exit 1"},
-			{Name: "max-size", Kind: core.String, Default: "10MB", Usage: "most bytes received in all"},
+			// Not in the help: the error names it.
+			{Name: "max-size", Kind: core.String, Default: "10MB", Usage: "most bytes received in all", Hidden: true},
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "30s", Usage: "time limit for everything"},
 		},
 		Examples: []string{
@@ -63,13 +66,17 @@ const (
 	stopTimeout = "timeout"
 	stopLimit   = "limit"
 	stopError   = "error"
+	stopReplies = "replies" // --wait: the last reply is there
+	stopRefused = "refused" // --wait: a reply was an error
 )
 
 type options struct {
 	send     []string
+	turns    *turns                          // --wait, or nil
 	until    func(context.Context, any) bool // nil: no condition
 	untilSrc string
-	count    int // 0: no limit
+	count    int  // 0: no limit
+	replies  bool // stop when all is sent and answered
 	timeout  time.Duration
 	quiet    bool
 }
@@ -96,9 +103,14 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if o.count < 0 {
 		return nil, core.UsageErr("use --count 0 to listen until --timeout", "--count must not be negative")
 	}
-	if !in.IsSet("count") && o.untilSrc == "" {
+	if in.Bool("wait") {
+		if o.turns, err = newTurns(o.send); err != nil {
+			return nil, err
+		}
+	} else if !in.IsSet("count") && o.untilSrc == "" {
 		o.count = max(1, len(o.send))
 	}
+	o.replies = o.turns != nil && !in.IsSet("count") && o.untilSrc == ""
 	if in.Bool("base64") && (in.String("jq") == "" || in.String("out") == "") {
 		return nil, core.UsageErr("add --jq '.result.data' -o FILE", "--base64 needs --jq and --out")
 	}
@@ -174,19 +186,31 @@ func talk(ctx context.Context, c *conn, o options) *session {
 	sending := make(chan struct{})
 	go func() {
 		defer close(sending)
-		for _, m := range o.send {
+		for i, m := range o.send {
+			if o.turns != nil {
+				o.turns.send(i)
+			}
 			if c.write(opText, []byte(m)) != nil {
 				return // the reader sees the lost connection
 			}
 			sent.Add(1)
+			if o.turns != nil && i < o.turns.last() && !o.turns.wait(i) {
+				return
+			}
 		}
 	}()
 
 	open := true // no error from the reader yet
+	var allSent chan struct{}
+	if o.replies && o.turns.ids[o.turns.last()] == nil {
+		allSent = sending // there is no reply to the last one
+	}
 	for s.stop == "" {
 		select {
 		case <-ctx.Done():
 			s.stop = stopTimeout
+		case <-allSent:
+			s.stop = stopReplies
 		case it := <-items:
 			if it.err != nil {
 				open = false
@@ -195,17 +219,24 @@ func talk(ctx context.Context, c *conn, o options) *session {
 			}
 			s.msgs = append(s.msgs, it.m)
 			s.bytes += int64(len(it.m.data))
+			ended := o.turns != nil && o.turns.got(it.m)
 			switch {
+			case ended && o.turns.refused != "":
+				s.stop = stopRefused
 			case o.until != nil && matches(ctx, o.until, it.m):
 				s.stop, s.matched = stopUntil, len(s.msgs)-1
 			case o.count > 0 && len(s.msgs) == o.count:
 				s.stop = stopCount
+			case ended && o.replies:
+				s.stop = stopReplies
 			}
 		}
 	}
 
 	// What is left to send still goes out, and is read by the server before
 	// the connection ends: close, then wait for the answer to it.
+	var cut string // why not all of it could be sent
+	var cutErr error
 	if s.stop == stopCount || s.stop == stopUntil {
 	drain:
 		for {
@@ -213,14 +244,23 @@ func talk(ctx context.Context, c *conn, o options) *session {
 			case <-sending:
 				break drain
 			case <-ctx.Done():
+				cut = stopTimeout
 				break drain
 			case it, ok := <-items:
 				if !ok || it.err != nil {
 					open = false
+					cut, cutErr = stopFor(it.err), it.err
+					break drain
+				}
+				if o.turns != nil && o.turns.got(it.m) && o.turns.refused != "" {
+					cut = stopRefused
 					break drain
 				}
 			}
 		}
+	}
+	if o.turns != nil {
+		close(o.turns.quit)
 	}
 	force := time.AfterFunc(closeWait, func() { _ = c.rwc.Close() })
 	defer force.Stop()
@@ -242,6 +282,9 @@ func talk(ctx context.Context, c *conn, o options) *session {
 	}
 	<-sending
 	s.sent = int(sent.Load())
+	if o.turns != nil && cut != "" && s.sent < len(o.send) {
+		s.stop, s.err = cut, cutErr // a step is missing: not a success
+	}
 	return s
 }
 
@@ -448,9 +491,14 @@ func verdict(o options, s *session) (int, []string) {
 	if o.until != nil {
 		waiting = "a message matching --until " + core.Quote(o.untilSrc)
 	}
-	listening := o.count == 0 && o.until == nil // the end is up to the server or the clock
+	if o.turns != nil && (o.replies || s.sent < len(o.send)) {
+		waiting = cmp.Or(o.turns.missing(), waiting)
+	}
+	listening := o.count == 0 && o.until == nil && !o.replies // the end is up to the server or the clock
 	switch s.stop {
-	case stopUntil:
+	case stopUntil, stopReplies:
+	case stopRefused:
+		return core.ExitFailed, append(notes, o.turns.refused)
 	case stopCount:
 		if o.until != nil {
 			return core.ExitNoMatch, append(notes, fmt.Sprintf("none of the %s matched --until", plural(len(s.msgs), "message")))

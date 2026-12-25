@@ -1,0 +1,6 @@
+$ kx ws ws://$HOST/steps --wait -s '{"id":"a","method":"slow"}' -s '{"id":"b","method":"shot"}' --jq .result
+sent 2, received 3 messages, 91 B in D
+null
+"slow"
+["slow"]
+[exit 0]

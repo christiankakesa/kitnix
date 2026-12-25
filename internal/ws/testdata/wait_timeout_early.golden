@@ -1,0 +1,6 @@
+$ kx ws ws://$HOST/steps --wait -s '{"id":1,"method":"slow"}' -s '{"id":4,"method":"never"}' -s '{"id":9,"method":"shot"}' -u '.id == 1' -t 2s
+sent 2, received 1 message, 24 B in D
+{"id":1,"method":"ping"}
+only 2 of 3 messages were sent
+timeout after 2s, still waiting for the reply to --send 2 (id 4). next: check what was sent, or raise --timeout
+[exit 6]

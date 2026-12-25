@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -98,6 +99,49 @@ func server(t *testing.T) string {
 			_, _ = io.WriteString(c, `{"method":"Page.idle","params":{}}`)
 		}
 	})
+	// Work takes time here: "slow" is answered after a pause, during which any
+	// other message overtakes it. "shot" tells what was done before it.
+	handle("/steps", func(c *websocket.Conn) {
+		var mu sync.Mutex
+		done := []string{}
+		for {
+			var call struct {
+				ID     any    `json:"id"`
+				Method string `json:"method"`
+			}
+			if websocket.JSON.Receive(c, &call) != nil {
+				return
+			}
+			reply := func(more string) {
+				id, _ := json.Marshal(call.ID)
+				_, _ = fmt.Fprintf(c, `{"id":%s,%s}`, id, more)
+			}
+			mu.Lock()
+			switch call.Method {
+			case "slow":
+				// A request of the server with the same id is not the reply.
+				_, _ = io.WriteString(c, `{"id":1,"method":"ping"}`)
+				time.AfterFunc(300*time.Millisecond, func() {
+					mu.Lock()
+					defer mu.Unlock()
+					done = append(done, "slow")
+					reply(`"error":null,"result":"slow"`)
+				})
+			case "note":
+				done = append(done, "note")
+			case "bad":
+				reply(`"error":{"message":"no such method"}`)
+			case "never":
+			case "bye":
+				mu.Unlock()
+				return
+			default:
+				b, _ := json.Marshal(done)
+				reply(`"result":` + string(b))
+			}
+			mu.Unlock()
+		}
+	})
 	handle("/many", func(c *websocket.Conn) {
 		for i := range 500 {
 			_, _ = fmt.Fprintf(c, `{"n":%d}`, i+1)
@@ -157,7 +201,25 @@ func server(t *testing.T) string {
 func TestGolden(t *testing.T) {
 	u := server(t)
 	call := `{"id":1,"method":"Runtime.evaluate"}`
+	slow, shot := `{"id":1,"method":"slow"}`, `{"id":9,"method":"shot"}`
 	cases := []testutil.Case{
+		{Name: "wait", Args: []string{"ws", u + "/steps", "--wait", "-s", slow, "-s", shot}},
+		{Name: "wait_until_jq", Args: []string{"ws", u + "/steps", "--wait", "-s", slow, "-s", shot, "-u", ".id == 9", "--jq", ".result", "-q"}},
+		{Name: "wait_without_id", Args: []string{"ws", u + "/steps", "--wait", "-s", slow, "-s", `{"method":"note"}`, "-s", shot, "-u", ".id == 9", "--jq", ".result", "-q"}},
+		{Name: "wait_last_without_id", Args: []string{"ws", u + "/steps", "--wait", "-s", slow, "-s", `{"method":"note"}`}},
+		{Name: "wait_text_id", Args: []string{"ws", u + "/steps", "--wait", "-s", `{"id":"a","method":"slow"}`, "-s", `{"id":"b","method":"shot"}`, "--jq", ".result"}},
+		{Name: "wait_until_early", Args: []string{"ws", u + "/steps", "--wait", "-s", slow, "-s", shot, "-u", `.method == "ping"`}},
+		{Name: "wait_count", Args: []string{"ws", u + "/steps", "--wait", "-s", slow, "-s", shot, "-n", "1"}},
+		{Name: "wait_error", Args: []string{"ws", u + "/steps", "--wait", "-s", `{"id":1,"method":"bad"}`, "-s", shot, "-u", ".id == 9", "--jq", ".result", "-q", "-o", "shot.txt"}},
+		{Name: "wait_error_early", Args: []string{"ws", u + "/steps", "--wait", "-s", slow, "-s", `{"id":2,"method":"bad"}`, "-s", shot, "-u", ".id == 1"}},
+		{Name: "wait_error_last", Args: []string{"ws", u + "/steps", "--wait", "-s", slow, "-s", `{"id":2,"method":"bad"}`}},
+		{Name: "wait_timeout", Args: []string{"ws", u + "/steps", "--wait", "-s", `{"id":4,"method":"never"}`, "-s", shot, "-u", ".id == 9", "-t", "1s"}},
+		{Name: "wait_timeout_last", Args: []string{"ws", u + "/steps", "--wait", "-s", `{"id":4,"method":"never"}`, "-t", "1s"}},
+		{Name: "wait_timeout_until", Args: []string{"ws", u + "/steps", "--wait", "-s", shot, "-u", ".id == 7", "-t", "2s"}},
+		{Name: "wait_timeout_early", Args: []string{"ws", u + "/steps", "--wait", "-s", slow, "-s", `{"id":4,"method":"never"}`, "-s", shot, "-u", ".id == 1", "-t", "2s"}},
+		{Name: "wait_closed", Args: []string{"ws", u + "/steps", "--wait", "-s", `{"id":4,"method":"bye"}`, "-s", shot}},
+		{Name: "wait_no_id", Args: []string{"ws", u + "/steps", "--wait", "-s", "hello"}},
+		{Name: "wait_no_send", Args: []string{"ws", u + "/steps", "--wait"}},
 		{Name: "answer", Args: []string{"ws", u + "/echo", "-s", "hello"}},
 		{Name: "answers", Args: []string{"ws", u + "/echo", "-s", "one", "-s", "two\nlines"}},
 		{Name: "until", Args: []string{"ws", u + "/devtools/page/1", "-s", call, "-u", ".id == 1"}},
