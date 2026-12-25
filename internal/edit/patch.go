@@ -20,15 +20,17 @@ import (
 //	@@@ create src/b.go
 //	the whole new file
 //
-// "@@@ old all" replaces every match. The first marker sets the number of @,
-// so a patch whose text has such lines itself starts with a longer marker.
+// "@@@ old all" replaces every match. "@@@ old part" replaces text that may
+// start and end inside a line. The first marker sets the number of @, so a
+// patch whose text has such lines itself starts with a longer marker.
 
 // block is one replacement of a patch. Its texts are whole lines, each ending
-// in "\n".
+// in "\n"; for a part, the last "\n" of both does not count.
 type block struct {
 	line     int // of its "old" marker in the patch
 	old, new string
 	all      bool
+	part     bool
 }
 
 // section is one "file" or "create" part of a patch.
@@ -117,22 +119,23 @@ func parsePatch(raw, file string) ([]section, error) {
 				return nil, bad(i, "the %s file before it has no %s old", marker, marker)
 			}
 			out = append(out, section{line: i + 1, path: arg, create: word == "create"})
-		case word == "old" && (arg == "" || arg == "all"):
+		case word == "old" && (arg == "" || arg == "all" || arg == "part"):
 			if state != "file" && state != "new" {
 				return nil, bad(i, "%s old must follow %s file or %s new", marker, marker, marker)
 			}
 			s := &out[len(out)-1]
-			s.blocks = append(s.blocks, block{line: i + 1, all: arg == "all"})
+			s.blocks = append(s.blocks, block{line: i + 1, all: arg == "all", part: arg == "part"})
 		case word == "new" && arg == "":
 			if state != "old" {
 				return nil, bad(i, "%s new must follow %s old", marker, marker)
 			}
-			if b := out[len(out)-1].blocks; b[len(b)-1].old == "" {
+			blocks := out[len(out)-1].blocks
+			if b := blocks[len(blocks)-1]; b.old == "" || b.part && b.old == "\n" {
 				return nil, bad(i, "the %s old before it is empty", marker)
 			}
 		default:
 			return nil, core.UsageErr(fmt.Sprintf("if it is text, start every marker of the edits with one more @: %s@ file PATH", marker),
-				"line %d of the edits: %q is not a marker (file, old, old all, new, create)", i+1, core.ClipLine(l, 60))
+				"line %d of the edits: %q is not a marker (file, old, old all, old part, new, create)", i+1, core.ClipLine(l, 60))
 		}
 		state = word
 	}
@@ -166,9 +169,12 @@ func eol(l string) string {
 	return ""
 }
 
-// applyBlock replaces whole lines of content. Line endings do not count when
-// it compares, and the file's own are kept.
+// applyBlock replaces whole lines of content, or a part of them. Line endings
+// do not count when it compares, and the file's own are kept.
 func applyBlock(path, content string, b block, work *effort) (string, Change, error) {
+	if b.part {
+		return applyOne(path, content, b.edit(), words{old: "old text", new: "new text", unique: "add the text around it so it is unique"}, work)
+	}
 	lines, old, nw := splitLines(content), splitLines(b.old), splitLines(b.new)
 	var at []int
 	for i := 0; i+len(old) <= len(lines); {
@@ -229,13 +235,18 @@ func applyBlock(path, content string, b block, work *effort) (string, Change, er
 	return out.String(), ch, nil
 }
 
+// edit is the block without the end of its last lines.
+func (b block) edit() Edit {
+	return Edit{Old: strings.TrimSuffix(b.old, "\n"), New: strings.TrimSuffix(b.new, "\n"), All: b.all}
+}
+
 func blockNotFound(path, content string, b block, work *effort) error {
-	old := strings.TrimSuffix(b.old, "\n")
+	old := b.edit().Old
 	if lf := strings.ReplaceAll(content, "\r\n", "\n"); strings.TrimSpace(old) != "" && strings.Contains(lf, old) {
 		l := occurrenceLines(lf, old, 1)[0]
 		return core.Errf(core.ExitPrecondition,
-			fmt.Sprintf("kx read %s --lines %d:%d and copy the lines whole, indentation included", core.Quote(path), l, l+strings.Count(old, "\n")),
+			fmt.Sprintf("write old part to replace only that text, or kx read %s --lines %d:%d and copy the lines whole, indentation included", core.Quote(path), l, l+strings.Count(old, "\n")),
 			"old text is only part of the lines at L%d in %s", l, path)
 	}
-	return notFound(path, content, Edit{Old: old, New: strings.TrimSuffix(b.new, "\n")}, "", true, work)
+	return notFound(path, content, b.edit(), words{old: "old text", new: "new text", whole: true}, work)
 }

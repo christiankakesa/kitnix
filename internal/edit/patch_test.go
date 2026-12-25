@@ -150,6 +150,11 @@ func TestPatchText(t *testing.T) {
 		{"longer marker", "@@@ old\nz\n", "@@@@ file f\n@@@@ old\n@@@ old\n@@@@ new\n@@@ new\n@@@@@\n", "@@@ new\n@@@@@\nz\n"},
 		{"diff hunks are text", "a\n", "@@@@ file f\n@@@@ old\na\n@@@@ new\n@@ -1,2 +1 @@\n@@@x\n", "@@ -1,2 +1 @@\n@@@x\n"},
 		{"empties the file", "a\n", "@@@ file f\n@@@ old\na\n@@@ new\n", ""},
+		{"part of a line", "| a | S1 |\n| b | S2 |\n", "@@@ file f\n@@@ old part\nb | S2 |\n@@@ new\nb | later |\n", "| a | S1 |\n| b | later |\n"},
+		{"part, over two lines, crlf", "one two\r\nthree four\r\n", "@@@ file f\n@@@ old part\ntwo\nthree\n@@@ new\n2\n2b\n3\n", "one 2\r\n2b\r\n3 four\r\n"},
+		{"part, new lines, crlf", "one two\r\n", "@@@ file f\n@@@ old part\n two\n@@@ new\n\n2\n", "one\r\n2\r\n"},
+		{"part, deleted", "one two three", "@@@ file f\n@@@ old part\n two\n@@@ new\n", "one three"},
+		{"part, then whole lines", "one two\nx\n", "@@@ file f\n@@@ old part\ntwo\n@@@ new\n2\n@@@ old\none 2\n@@@ new\nz\n", "z\nx\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -177,6 +182,11 @@ func TestPatchRefused(t *testing.T) {
 		{"missing file only", "@@@ file no\n@@@ old\na\n@@@ new\nb\n", nil, 3, "no: no such file"},
 		{"not unique", "@@@ file g\n@@@ old\ng\n@@@ new\nb\n", nil, 4, "write old all to replace all 2"},
 		{"part of a line", "@@@ file f\n@@@ old\nlong\n@@@ new\nb\n", nil, 4, "only part of the lines at L2"},
+		{"part of a line, what to do", "@@@ file f\n@@@ old\nlong\n@@@ new\nb\n", nil, 4, "write old part to replace only that text"},
+		{"part, not unique", "@@@ file g\n@@@ old part\ng\n@@@ new\nb\n", nil, 4, "add the text around it so it is unique\n"},
+		{"part, not there", "@@@ file g\n@@@ old part\nzz\n@@@ new\nb\n", nil, 4, "old text not found in g"},
+		{"part, blank", "@@@ file g\n@@@ old part\n\n@@@ new\nb\n", nil, 2, "is empty"},
+		{"part of all", "@@@ file g\n@@@ old all part\ng\n@@@ new\nb\n", nil, 2, "not a marker"},
 		{"create over a file", ok + "@@@ create g\nx\n", nil, 4, "g already exists"},
 		{"created twice", "@@@ create n\nx\n@@@ create ./n\ny\n", nil, 4, "created twice"},
 		{"a file as a folder", ok + "@@@ create n\nx\n@@@ create n/m\ny\n", nil, 0, "no file was changed"},

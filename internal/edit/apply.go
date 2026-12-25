@@ -35,7 +35,7 @@ func (t *target) changed() bool { return t.create || t.after != string(t.before)
 func runPatch(ctx context.Context, in *core.Input, raw string) (*core.Result, error) {
 	for _, f := range []string{"old", "new", "old-file", "new-file", "all", "create"} {
 		if in.IsSet(f) {
-			return nil, core.UsageErr("write it in the text: @@@ old, @@@ old all, @@@ new or @@@ create", "--%s and @@@ text cannot be combined", f)
+			return nil, core.UsageErr("write it in the text: @@@ old, @@@ old all, @@@ old part, @@@ new or @@@ create", "--%s and @@@ text cannot be combined", f)
 		}
 	}
 	sections, err := parsePatch(raw, in.Arg(0))
