@@ -107,8 +107,8 @@ kx ws ws://127.0.0.1:9222/devtools/page/ID -s '{"id":1,"method":"Page.captureScr
 ## Long results
 
 A result too long for one line is printed over several, and a query output up
-to 4 KB is shown whole. In a larger one, long strings are clipped; `--width N`
-shows more.
+to 4 KB is shown whole, as is a page of `http`. In a larger one, long strings and
+lines are clipped, and a hint gives the `--width N` that shows them whole.
 
 ## Limits
 

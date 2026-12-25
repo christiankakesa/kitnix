@@ -1,0 +1,5 @@
+$ kx http get $URL/minified
+200 OK, text/javascript, 24.4 KB in DUR
+f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);…(+24700 chars)
+hint: long lines are clipped; save the body with -o FILE and look for a part of it with kx search
+[exit 0]

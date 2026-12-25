@@ -1,0 +1,5 @@
+$ kx http get $URL/long-url --limit 2 -q
+line 1
+line 2
+… truncated: lines 1-2 of 300 shown. next: kx http get $URL/long-url --limit 2 --quiet --offset 2
+[exit 0]

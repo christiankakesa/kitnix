@@ -48,10 +48,11 @@ func Command() *core.Command {
 			{Name: "headers", Kind: core.Bool, Usage: "show all response headers"},
 			{Name: "out", Short: "o", Kind: core.String, Usage: "save the body to this file (needed for binary bodies)"},
 			{Name: "quiet", Short: "q", Kind: core.Bool, Usage: "leave out the status line, unless the exit code is not 0"},
+			{Name: "width", Kind: core.Int, Default: "300", Usage: "characters per line"},
 			{Name: "max-size", Kind: core.String, Default: "10MB", Usage: "largest body accepted (e.g. 500KB, 50MB)"},
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "30s", Usage: "whole request time limit"},
 		},
-		Examples: []string{"kx http get 'https://go.dev/dl/?mode=json' --jq '.[0].version' -r", "kx http get https://example.com", "kx http get https://example.com/logo.png -o logo.png"},
+		Examples: []string{"kx http get 'https://go.dev/dl/?mode=json' --jq '.[0].version' -r", "kx http get https://example.com/logo.png -o logo.png"},
 		FixArgs:  defaultGet,
 		Run:      run,
 	}
@@ -116,6 +117,9 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, err := in.Width(); err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
 	if err != nil {
 		return nil, core.UsageErr("", "bad request: %v", err)
@@ -131,7 +135,10 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		return nil, err
 	}
 	res, err := present(ctx, in, resp, maxSize)
-	if err == nil && in.Bool("quiet") && res.Exit == core.ExitOK {
+	if err != nil {
+		return nil, err
+	}
+	if in.Bool("quiet") && res.Exit == core.ExitOK {
 		n := 1
 		if resp.final != raw {
 			n = 2 // the final URL
@@ -141,7 +148,10 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 			res.Page.Header -= n
 		}
 	}
-	return res, err
+	if res.Width == 0 { // else --jq has set it
+		fitWidth(in, res)
+	}
+	return res, nil
 }
 
 // SetHeaders sets kx's User-Agent and the 'Name: value' headers of -H.
@@ -269,7 +279,7 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64) (*
 			}
 			vals = append(vals, v)
 		}
-		out, err := query.Run(ctx, vals, query.Options{Query: q, Raw: in.Bool("raw"), Width: query.LayoutWidth(in, core.MaxLineRunes), Timeout: in.Duration("timeout"), All: in.Whole})
+		out, err := query.Run(ctx, vals, query.Options{Query: q, Raw: in.Bool("raw"), Width: query.LayoutWidth(in, in.Int("width")), Timeout: in.Duration("timeout"), All: in.Whole})
 		if err != nil {
 			return nil, err
 		}
@@ -315,6 +325,19 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64) (*
 	res.Page = core.OffsetPage("lines", start, end, len(body), len(head))
 	res.Page.Items = "lines"
 	return res, nil
+}
+
+// fitWidth sets the characters shown per line of res, and says how to see the
+// lines that are clipped.
+func fitWidth(in *core.Input, res *core.Result) {
+	width, longest, clipped := core.FitWidth(in, res.Lines)
+	res.Width = width
+	switch {
+	case longest > 0:
+		res.Footer = append(res.Footer, core.WidthHint(longest)+" (it fetches the URL again)")
+	case clipped:
+		res.Footer = append(res.Footer, "hint: long lines are clipped; save the body with -o FILE and look for a part of it with kx search")
+	}
 }
 
 // headerLines lists response headers sorted by name.

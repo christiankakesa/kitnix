@@ -43,6 +43,19 @@ func server(t *testing.T) *httptest.Server {
 		one := `"` + strings.Repeat("word ", 100) + `"`
 		fmt.Fprint(w, "["+strings.Repeat(one+",", 299)+one+"]")
 	})
+	mux.HandleFunc("/paragraphs", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		for i := 1; i <= 12; i++ {
+			fmt.Fprintf(w, "<p>Paragraph %d: %s the end.</p>\n", i, strings.TrimSpace(strings.Repeat("word ", 75)))
+		}
+	})
+	mux.HandleFunc("/minified", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript")
+		fmt.Fprint(w, strings.Repeat("f(1);", 5000))
+	})
+	mux.HandleFunc("/long-url", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/text?q="+strings.Repeat("x", 5000), http.StatusFound)
+	})
 	mux.HandleFunc("/html", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, page)
@@ -103,6 +116,13 @@ func TestGolden(t *testing.T) {
 	cases := []testutil.Case{
 		{Name: "json", Args: []string{"http", "get", u + "/json"}},
 		{Name: "jq", Args: []string{"http", "get", u + "/json", "--jq", ".tags[]", "-r"}},
+		{Name: "width_default", Args: []string{"http", "get", u + "/paragraphs", "--limit", "11"}},
+		{Name: "width_small_output_whole", Args: []string{"http", "get", u + "/paragraphs", "--limit", "2"}},
+		{Name: "width_wide_next_keeps_it", Args: []string{"http", "get", u + "/paragraphs", "--limit", "11", "--width", "405"}},
+		{Name: "width_minified", Args: []string{"http", "get", u + "/minified"}},
+		{Name: "width_quiet_hidden_url", Args: []string{"http", "get", u + "/long-url", "--limit", "2", "-q"}},
+		{Name: "width_jq", Args: []string{"http", "get", u + "/json", "--jq", `[range(12)|"word"*90]`, "--width", "100", "--limit", "3"}},
+		{Name: "width_zero", Args: []string{"http", "get", u + "/json", "--width", "0"}},
 		{Name: "quiet", Args: []string{"http", "get", u + "/json", "--jq", ".tags[0]", "-r", "-q"}},
 		{Name: "quiet_paged", Args: []string{"http", "get", u + "/text", "--limit", "3", "-q"}},
 		{Name: "quiet_redirect", Args: []string{"http", "get", u + "/redirect", "-q"}},
