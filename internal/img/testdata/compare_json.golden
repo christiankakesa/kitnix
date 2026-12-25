@@ -1,0 +1,3 @@
+$ kx img compare a.png b.png --json
+{"ok":true,"exit":1,"data":{"bounds":[10,5,41,26],"differ":201,"ignored":0,"largest":{"a":0,"b":191,"g":207,"r":223},"largest_at":[50,30],"mean":{"a":0,"b":0.162917,"g":0.08625,"r":0.259583},"notes":[],"pixels":2400,"same":false,"share":0.08375,"shift":{"a":0,"b":-0.00375,"g":0.08625,"r":0.259583},"tolerance":0}}
+[exit 1]

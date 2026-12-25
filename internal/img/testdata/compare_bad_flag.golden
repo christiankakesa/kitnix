@@ -1,0 +1,5 @@
+$ kx img compare a.png b.png --max 3
+[stderr]
+error: compare does not take --max
+next: compare takes --at, --rect, --outside, --ignore, --tolerance, --out, --quality, --lossless, --force
+[exit 2]

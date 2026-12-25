@@ -1,0 +1,4 @@
+$ kx img compare anim.gif anim.gif
+same: none of 1200 pixels differs
+anim.gif: first frame only (of 3)
+[exit 0]

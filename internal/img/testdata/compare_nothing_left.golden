@@ -1,0 +1,5 @@
+$ kx img compare a.png b.png --outside 0,0,60,40
+[stderr]
+error: no pixel is left to compare
+next: check --rect, --outside and --ignore
+[exit 4]

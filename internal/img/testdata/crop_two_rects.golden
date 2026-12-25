@@ -1,0 +1,5 @@
+$ kx img crop a.png --rect 0,0,5,5 --rect 1,1,5,5 -o x.png
+[stderr]
+error: crop takes one --rect, got 2
+next: one call for each
+[exit 2]

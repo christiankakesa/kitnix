@@ -1,5 +1,5 @@
 $ kx img blur gray.png
 [stderr]
 error: unknown action "blur"
-next: actions: info, resize, crop, convert, stack
+next: actions: info, resize, crop, convert, stack, compare, sample
 [exit 2]

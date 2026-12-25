@@ -1,0 +1,5 @@
+$ kx img sample a.png --at 12
+[stderr]
+error: bad --at "12"
+next: x,y in displayed pixels, e.g. 645,490
+[exit 2]

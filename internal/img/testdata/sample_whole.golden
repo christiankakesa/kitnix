@@ -1,0 +1,5 @@
+$ kx img sample photo.jpg
+photo.jpg: JPEG 40x60
+0,0,40,60  mean #7D7C80, saturation 59.9%, brightness 70.1%, luminance 29.1%
+photo.jpg: auto-rotated (EXIF orientation 6)
+[exit 0]

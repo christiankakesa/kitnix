@@ -1,0 +1,5 @@
+$ kx img compare a.png b.png -q 50
+[stderr]
+error: --quality is for the picture of -o
+next: add -o diff.png for a picture of the differences
+[exit 2]

@@ -1,0 +1,3 @@
+$ kx img compare a.png a.png
+same: none of 2400 pixels differs
+[exit 0]

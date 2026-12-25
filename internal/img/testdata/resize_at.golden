@@ -1,0 +1,5 @@
+$ kx img resize a.png --max 5 --at 1,1 -o x.png
+[stderr]
+error: resize does not take --at
+next: kx help img says which action takes it
+[exit 2]

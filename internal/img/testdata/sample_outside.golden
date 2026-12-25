@@ -1,0 +1,5 @@
+$ kx img sample a.png --at 60,0
+[stderr]
+error: --at 60,0 is outside the image
+next: the image is 60x40 (as displayed); the last point is 59,39
+[exit 2]

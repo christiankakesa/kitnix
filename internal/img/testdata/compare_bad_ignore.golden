@@ -1,0 +1,5 @@
+$ kx img compare a.png b.png --ignore white
+[stderr]
+error: bad --ignore "white"
+next: a colour as #RRGGBB, e.g. --ignore '#FFFFFF'
+[exit 2]

@@ -1,0 +1,8 @@
+$ kx img sample a.png --at 0,0 --at 12,6 --rect 10,5,20,10 --rect 0,5,20,10 --rect '0,0,60,40=#1699B6'
+a.png: PNG 60x40
+0,0         #203040
+12,6        #1699B6
+10,5,20,10  mean #1699B6, saturation 87.9%, brightness 71.4%, luminance 26.3%
+0,5,20,10   mean #1B657B, saturation 69.0%, brightness 48.2%, luminance 14.6%
+0,0,60,40   8.3% like #1699B6 (hue ±15°)
+[exit 0]
