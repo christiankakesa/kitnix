@@ -113,8 +113,11 @@ func afterOthers(err, unedited error, ch Change, what, path string) error {
 	}
 	if !many {
 		where := ""
-		if len(ch.Lines) > 0 {
-			where = " at " + fmtLines(ch.Lines[:min(len(ch.Lines), 10)], len(ch.Lines))
+		if len(ch.Lines) > 0 { // the other lines are those after the change
+			where = fmt.Sprintf(" at L%d", ch.Lines[0])
+			if n := len(ch.Lines) - 1; n > 0 {
+				where += " and " + plural(n, "more place")
+			}
 		}
 		return core.Errf(core.ExitPrecondition, "put both changes in one edit",
 			"%s is in %s%s, but an edit before it in this call changes it", what, path, where)

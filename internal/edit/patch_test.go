@@ -83,7 +83,7 @@ func TestPatchCloseLine(t *testing.T) {
 	write(t, dir, map[string]string{"Makefile": text})
 	first := "@@@ file Makefile\n@@@ old\nall: build\n@@@ new\n.PHONY: all\n\nall: build\n"
 	o := patch(dir, first+"@@@ old\n# The engines are a module of its own.\n# One at a time.\nbench:\n@@@ new\nx\n")
-	want := `error: 1 of 2 edits failed, nothing was written (lines are those of the edits) (in ` + dir + `)
+	want := `error: 1 of 2 edits failed, nothing was written (lines are those of the edits) (in ` + filepath.ToSlash(dir) + `)
   line 8: old text not found in Makefile; L3:5 is close, 1 of 3 lines differs
     L3        # The engines are a module of their own.
     old text  # The engines are a module of its own.

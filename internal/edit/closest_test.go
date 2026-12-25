@@ -24,6 +24,8 @@ func TestFindClosest(t *testing.T) {
 		{name: "findClosest_common_lines_do_not_decide", content: three, old: "\tcfg := load()\n\treturn nil\n}\n", whole: true, line: 14, differ: 2, at: 15, left: 15},
 		{name: "findClosest_wrong_name_and_common_lines_finds_the_function", content: three, old: "func Load() error {\n\tcfg := load()\n\treturn nil\n}\n", whole: true, line: 13, differ: 3, at: 13},
 		{name: "findClosest_two_lines_left_out_names_both", old: "// One does one thing.\nfunc One() error {\n\treturn work(1)", whole: true, line: 3, differ: 1, at: 5, left: 6},
+		{name: "findClosest_swapped_lines_are_not_left_out", old: "func One() error {\n\tdefer stop()\n\tstart()\n\treturn work(1)", whole: true, line: 4, differ: 2, at: 5},
+		{name: "findClosest_swapped_first_lines_are_not_left_out", old: "\tstart()\nfunc One() error {\n\tdefer stop()\n\treturn work(1)", whole: true, line: 4, differ: 2, at: 5},
 		{name: "findClosest_line_too_many_shows_it_beside_the_line_there", old: "\tstart()\n\tlog()\n\tdefer stop()", whole: true, line: 4, differ: 2, at: 5},
 		{name: "findClosest_first_line_differs_shows_it", old: "// One does a thing.\nfunc One() error {\n\tstart()", whole: true, line: 3, differ: 1, at: 3},
 		{name: "findClosest_last_line_differs_shows_it", old: "func Two() error {\n\treturn work(3)\n}", whole: true, line: 10, differ: 1, at: 11},
@@ -110,34 +112,38 @@ func TestNotFoundShows(t *testing.T) {
 // An edit that fails after others says what is true for the file as it is:
 // nothing was written.
 func TestApplyAfterOthers(t *testing.T) {
-	const file = "one\ntwo\nthree\n"
 	for _, c := range []struct {
-		name         string
+		name, file   string // without file: one, two, three
 		edits        []Edit
 		msg, next    string
 		manyIsMarked bool
 	}{
 		{name: "Apply_text_changed_before_says_so", edits: []Edit{{Old: "two\n", New: "2\n"}, {Old: "two\n", New: "zwei\n"}},
 			msg: "old text is in f at L2, but an edit before it in this call changes it", next: "put both changes in one edit"},
+		{name: "Apply_all_changed_before_names_the_first_line", file: "a\none\nb\none\n", edits: []Edit{{Old: "one\n", New: "1\n", All: true}, {Old: "one\n", New: "x\ny\nz\n", All: true}},
+			msg: "old text is in f at L2 and 1 more place, but", next: "put both changes in one edit"},
 		{name: "Apply_text_added_before_says_so", edits: []Edit{{Old: "three\n", New: "three\ntwo\n"}, {Old: "two\n", New: "zwei\n"}},
 			msg: "old text found 2 times in f (L2, L4) as the edits before it in this call leave it", manyIsMarked: true},
 		{name: "Apply_text_missing_names_the_line_in_the_file", edits: []Edit{{Old: "one\n", New: "0\n1\n"}, {Old: "threes\n", New: "3\n"}},
 			msg: "old text not found in f; L3 is close\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			if c.file == "" {
+				c.file = "one\ntwo\nthree\n"
+			}
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "f"), []byte(file), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "f"), []byte(c.file), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			s := section{path: "f"}
 			for _, e := range c.edits {
-				s.blocks = append(s.blocks, block{old: e.Old, new: e.New})
+				s.blocks = append(s.blocks, block{old: e.Old, new: e.New, all: e.All})
 			}
 			_, err := check(&core.Input{Dir: dir}, []section{s})
 			if e := core.AsError(err); !strings.Contains(e.Msg, c.msg) || !strings.Contains(e.Msg, c.next) {
 				t.Errorf("a patch says\n%s\nwant\n%s\n%s", e.Msg, c.msg, c.next)
 			}
-			_, _, err = Apply("f", file, c.edits)
+			_, _, err = Apply("f", c.file, c.edits)
 			msg := strings.Replace(c.msg, "old text", "--old", 1)
 			if e := core.AsError(err); !strings.HasPrefix(e.Msg, "edit 2 of 2: "+msg) || !strings.Contains(e.Next, c.next) || errors.Is(err, errManyMatches) != c.manyIsMarked {
 				t.Errorf("--edits says\n%s\nwant\n%s\n%s", e.Msg, msg, c.next)

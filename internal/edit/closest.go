@@ -138,17 +138,27 @@ func findClosest(content, old string, whole bool, work *effort) (closest, bool) 
 		return c, true
 	}
 	// When the line is there as it is a little farther, away from the lines
-	// that match, the old text leaves out the lines between.
+	// that match, the old text leaves out the lines between; unless it has one
+	// of them elsewhere, as when two lines are swapped.
 	const far = 10
 	i := start + show
+	leftOut := func(from, to int) bool {
+		return !slices.ContainsFunc(have[from:to], func(l string) bool {
+			_, ok := times[l]
+			return ok && l != ""
+		})
+	}
 	if first == show && show > 0 { // the lines before it match
-		if d := slices.Index(have[i:min(len(have), i+far+1)], want[show]); d > 0 {
+		d := slices.Index(have[i:min(len(have), i+far+1)], want[show])
+		if d > 0 && leftOut(i, i+d) {
 			c.left, c.to = i+d, c.to+d
 		}
 	} else {
 		for j := i - 1; j >= max(0, i-far); j-- {
 			if have[j] == want[show] {
-				c.at, c.left, c.file, c.from = j+2, i+1, have[j+1], max(1, c.from-(i-j))
+				if leftOut(j+1, i+1) {
+					c.at, c.left, c.file, c.from = j+2, i+1, have[j+1], max(1, c.from-(i-j))
+				}
 				break
 			}
 		}
@@ -199,8 +209,8 @@ func (c closest) describe(name string) string {
 		if c.left > c.at {
 			verb = "are"
 		}
-		return fmt.Sprintf("%s, but %s %s not in the %s\n  %s  %s", where, lineRange(c.at, c.left), verb,
-			strings.TrimPrefix(name, "--"), label, visible(core.ClipLine(c.file, width)))
+		return fmt.Sprintf("%s, but %s %s not in the old text\n  %s  %s", where, lineRange(c.at, c.left), verb,
+			label, visible(core.ClipLine(c.file, width)))
 	}
 	if c.lines > 1 {
 		where += fmt.Sprintf(", %d of %d lines differ", c.differ, c.lines)
@@ -218,7 +228,7 @@ func (c closest) describe(name string) string {
 	a, plainA := charAt(c.file, from)
 	b, plainB := charAt(c.text, from)
 	if !plainA || !plainB {
-		out += fmt.Sprintf("\n  the first difference: %s in the file, %s in the %s", a, b, strings.TrimPrefix(name, "--"))
+		out += fmt.Sprintf("\n  the first difference: %s in the file, %s in the old text", a, b)
 	}
 	return out
 }
