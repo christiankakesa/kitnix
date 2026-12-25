@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +50,23 @@ func server(t *testing.T) *httptest.Server {
 		for i := 1; i <= 12; i++ {
 			fmt.Fprintf(w, "<p>Paragraph %d: %s the end.</p>\n", i, strings.TrimSpace(strings.Repeat("word ", 75)))
 		}
+	})
+	mux.HandleFunc("/objects", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		for i := range 30 {
+			fmt.Fprintf(w, `{"name":%q,"text":%q}`+"\n", strings.Repeat("n", 120), strings.Repeat("t", 40+20*i))
+		}
+	})
+	mux.HandleFunc("/wide", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprintf(w, "%s。\n%s。\nlast\n", strings.Repeat("一", 9000), strings.Repeat("二", 9000))
+	})
+	mux.HandleFunc("/long-json-url", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/json?q="+strings.Repeat("x", 900), http.StatusFound)
+	})
+	mux.HandleFunc("/long-missing", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprint(w, strings.Repeat("gone ", 5000))
 	})
 	mux.HandleFunc("/minified", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript")
@@ -123,6 +142,8 @@ func TestGolden(t *testing.T) {
 		{Name: "width_quiet_hidden_url", Args: []string{"http", "get", u + "/long-url", "--limit", "2", "-q"}},
 		{Name: "width_jq", Args: []string{"http", "get", u + "/json", "--jq", `[range(12)|"word"*90]`, "--width", "100", "--limit", "3"}},
 		{Name: "width_zero", Args: []string{"http", "get", u + "/json", "--width", "0"}},
+		{Name: "width_jq_url", Args: []string{"http", "get", u + "/long-json-url", "--jq", ".n"}},
+		{Name: "width_not_saved", Args: []string{"http", "get", u + "/long-missing"}},
 		{Name: "quiet", Args: []string{"http", "get", u + "/json", "--jq", ".tags[0]", "-r", "-q"}},
 		{Name: "quiet_paged", Args: []string{"http", "get", u + "/text", "--limit", "3", "-q"}},
 		{Name: "quiet_redirect", Args: []string{"http", "get", u + "/redirect", "-q"}},
@@ -166,6 +187,61 @@ func TestGolden(t *testing.T) {
 }
 
 // The OS error text differs per platform, so only the exit code is checked.
+// The width a hint names shows the lines of that page whole.
+func TestWidthHintIsTrue(t *testing.T) {
+	u := server(t).URL
+	width := regexp.MustCompile(`--width (\d+) shows them whole`)
+	for _, args := range [][]string{
+		{u + "/paragraphs"},
+		{u + "/paragraphs", "-q"},
+		{u + "/paragraphs", "--offset", "1"},
+		{u + "/paragraphs", "--headers", "--limit", "11"},
+		{u + "/objects", "--jq", "."},
+		{u + "/objects", "--jq", ".text", "-r", "--offset", "15"},
+	} {
+		args = append([]string{"http", "get"}, args...)
+		o := testutil.Exec(t, app.Registry(), t.TempDir(), args...)
+		m := width.FindStringSubmatch(o.Stdout)
+		if m == nil {
+			t.Errorf("%q: no hint in %.300s", args, o.Stdout)
+			continue
+		}
+		o = testutil.Exec(t, app.Registry(), t.TempDir(), append(args, "--width", m[1])...)
+		if strings.Contains(o.Stdout, " chars)") || strings.Contains(o.Stdout, "hint:") || strings.Count(o.Stdout, "\n") < 10 {
+			t.Errorf("%q --width %s: %.300s", args, m[1], o.Stdout)
+		}
+	}
+
+	// A wider layout has fewer lines, so the same offset can be past its end.
+	o := testutil.Exec(t, app.Registry(), t.TempDir(), "http", "get", u+"/objects", "--jq", ".", "--offset", "30", "--limit", "60")
+	if !strings.Contains(o.Stdout, "start again without --offset") {
+		t.Errorf("laid out, with an offset: %s", o.Stdout)
+	}
+}
+
+// Lines that do not fit one output together are on pages of their own.
+func TestWideLinesArePaged(t *testing.T) {
+	u := server(t).URL
+	for _, quiet := range []string{"--quiet", "--quiet=false"} {
+		var got strings.Builder
+		for offset := range 3 {
+			o := testutil.Exec(t, app.Registry(), t.TempDir(), "http", "get", u+"/wide", "--width", "9100", quiet, "--offset", strconv.Itoa(offset), "--limit", "3")
+			got.WriteString(o.Stdout)
+			if strings.Contains(o.Stdout, " chars)") {
+				t.Errorf("%s, offset %d: a line is clipped", quiet, offset)
+			}
+			if next := fmt.Sprintf("--offset %d", offset+1); offset == 0 && !strings.Contains(o.Stdout, next) {
+				t.Errorf("%s: no next page %q", quiet, next)
+			}
+		}
+		for _, end := range []string{"一。\n", "二。\n", "last\n"} {
+			if !strings.Contains(got.String(), end) {
+				t.Errorf("%s: no page shows %q", quiet, end)
+			}
+		}
+	}
+}
+
 func TestRefused(t *testing.T) {
 	o := testutil.Exec(t, app.Registry(), t.TempDir(), "http", "get", "http://127.0.0.1:1/x")
 	if o.Code != 7 || !strings.Contains(o.Stderr, "127.0.0.1:1") {

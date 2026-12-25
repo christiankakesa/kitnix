@@ -93,7 +93,8 @@ type response struct {
 	final     string
 	header    http.Header
 	body      []byte
-	cut       bool // body exceeded --max-size
+	cut       bool          // body exceeded --max-size
+	query     *query.Output // of --jq
 	took      time.Duration
 }
 
@@ -148,8 +149,10 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 			res.Page.Header -= n
 		}
 	}
-	if res.Width == 0 { // else --jq has set it
-		fitWidth(in, res)
+	if resp.query != nil {
+		resp.query.Fit(in, res)
+	} else {
+		fitWidth(in, resp, res)
 	}
 	return res, nil
 }
@@ -283,6 +286,7 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64) (*
 		if err != nil {
 			return nil, err
 		}
+		r.query = out
 		res, err := out.Result(in, "kx http get "+core.Quote(in.Arg(1)))
 		if err != nil {
 			return nil, err
@@ -329,14 +333,16 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64) (*
 
 // fitWidth sets the characters shown per line of res, and says how to see the
 // lines that are clipped.
-func fitWidth(in *core.Input, res *core.Result) {
+func fitWidth(in *core.Input, r *response, res *core.Result) {
 	width, longest, clipped := core.FitWidth(in, res.Lines)
 	res.Width = width
 	switch {
 	case longest > 0:
 		res.Footer = append(res.Footer, core.WidthHint(longest)+" (it fetches the URL again)")
-	case clipped:
+	case clipped && r.status < 400 && !r.cut && !in.Bool("headers") && !strings.EqualFold(in.Arg(0), "head"): // -o would save it
 		res.Footer = append(res.Footer, "hint: long lines are clipped; save the body with -o FILE and look for a part of it with kx search")
+	case clipped:
+		res.Footer = append(res.Footer, "hint: long lines are clipped")
 	}
 }
 

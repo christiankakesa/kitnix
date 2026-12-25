@@ -100,7 +100,11 @@ func Render(in *Input, r *Result) string {
 	cut := 0
 	for i, l := range r.Lines {
 		l = ClipLine(l, width)
-		if b.Len()+len(l)+1 > MaxBytes && (i <= 1 || r.Page != nil && i <= r.Page.Header) {
+		first := 1 // there may be a header
+		if r.Page != nil && (r.Page.PerLine || r.Page.Header > 1) {
+			first = r.Page.Header
+		}
+		if b.Len()+len(l)+1 > MaxBytes && i <= first {
 			// The first line, after a header, is too long alone: show its
 			// start, or a next: call would show nothing again.
 			l = clipBytes(r.Lines[i], MaxBytes-b.Len()-1)

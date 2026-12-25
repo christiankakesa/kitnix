@@ -1,0 +1,5 @@
+$ kx http get $URL/long-missing
+404 Not Found, text/plain; charset=utf-8, 24.4 KB in DUR
+gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone …(+24700 chars)
+hint: long lines are clipped
+[exit 7]
