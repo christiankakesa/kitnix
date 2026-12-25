@@ -254,13 +254,14 @@ const (
 	longPrefix   = 64 << 10 // what is kept of a line over one of these limits
 )
 
-// consume reads r to its end. The log gets every line whole, whatever its length.
+// consume reads r to its end, UTF-16 as well as UTF-8. The log gets every line
+// whole, whatever its length.
 func (c *collector) consume(r io.Reader) {
 	limit := c.maxLine
 	if limit == 0 {
 		limit = maxLineBytes
 	}
-	br := bufio.NewReaderSize(r, 64*1024)
+	br := bufio.NewReaderSize(newUTF16Reader(r), 64*1024)
 	var (
 		buf    []byte // the start of a line longer than the reader's buffer
 		prefix string // the start of a line that is partly in the log
