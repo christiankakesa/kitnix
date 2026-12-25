@@ -9,7 +9,9 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -50,7 +52,15 @@ func (kxOnly) Import(path string) (*types.Package, error) {
 
 // notTold are errors that come from checking without the other packages, or
 // that the interpreter does not mind.
-var notTold = regexp.MustCompile(`^(could not import|undefined: |declared and not used|"[^"]*" imported|missing return)`)
+var notTold = regexp.MustCompile(`^(could not import|declared and not used|"[^"]*" imported|missing return)`)
+
+// isPackage reports whether the message is that the name of a package a script
+// can use is undefined: a script need not import it, which the checker does
+// not know.
+func isPackage(msg string) bool {
+	name, ok := strings.CutPrefix(msg, "undefined: ")
+	return ok && slices.ContainsFunc(shortPackages(), func(p string) bool { return path.Base(p) == name })
+}
 
 // explain returns the first error Go gives for src as "line:column: text", in
 // the script's own lines, and what to write instead; "" if it finds none.
@@ -61,14 +71,14 @@ func explain(src string) (msg, next string) {
 	}
 	conf := types.Config{Importer: kxOnly{}, Error: func(err error) {
 		var te types.Error
-		if msg != "" || !errors.As(err, &te) || notTold.MatchString(te.Msg) {
+		if msg != "" || !errors.As(err, &te) || notTold.MatchString(te.Msg) || isPackage(te.Msg) {
 			return
 		}
 		pos := te.Fset.Position(te.Pos)
 		msg = fmt.Sprintf("%d:%d: %s", max(1, pos.Line-shift), pos.Column, te.Msg)
 	}}
 	_, _ = conf.Check("main", fset, []*ast.File{f}, nil)
-	if anyType.MatchString(msg) {
+	if next = undefinedHint(msg); next == "" && anyType.MatchString(msg) {
 		next = anyHint
 	}
 	return msg, next
@@ -127,6 +137,8 @@ func undefinedHint(msg string) string {
 		return `os/exec is not available: start programs with kx.Do("run", "--", "go", "version")`
 	case "http", "net", "url":
 		return `no network packages: fetch with kx.Do("http", "get", url), or use a WebSocket with kx.Do("ws", url, "--send", msg)`
+	case "image", "color", "draw", "png", "jpeg", "gif":
+		return `no image packages: use kx.Do("img", …), such as kx.Do("img", "compare", "a.png", "b.png"); kx help img lists the actions`
 	case "reflect", "context", "sync", "log", "flag", "slices", "maps", "template":
 		return name + " is not available; scripts may use: " + strings.Join(shortPackages(), " ")
 	}

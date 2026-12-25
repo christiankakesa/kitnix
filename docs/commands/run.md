@@ -79,7 +79,8 @@ kx eval -f script.go
   the MCP server goes on. If that process cannot start, the MCP server does not
   run the script and says why.
 - `kx help eval` lists the packages. There is no `os/exec`, `net` or `reflect`:
-  use `kx.Do("run", …)`, `kx.Do("http", …)` and `kx.Do("ws", …)`.
+  use `kx.Do("run", …)`, `kx.Do("http", …)` and `kx.Do("ws", …)`. For images there is
+  `kx.Do("img", …)`.
 
 The interpreter (yaegi v0.16.3) has its own limits:
 

@@ -98,6 +98,12 @@ func testNotCompiledMeansNotRun(t *testing.T) {
 		{`f := func() { var m any = 1; _ = m["a"] }; f()`, 2, "cannot index m"},
 		{`var m any; for _, f := range m { _ = f }`, 2, "cannot range over m"},
 		{`x := nil; _ = x`, 2, "use of untyped nil"},
+		// The interpreter crashes on a type from a package that is not there.
+		{`f := func() image.Image { return nil }; _ = f`, 2, "1:50: undefined: image\nnext: no image packages: use kx.Do(\"img\""},
+		{`var m image.Image; _ = m`, 2, "undefined: image\nnext: no image packages"},
+		{`f := func(wg *sync.WaitGroup) {}; _ = f`, 2, "undefined: sync\nnext: sync is not available"},
+		{`f := func() nosuch.Thing { return nil }; _ = f`, 2, "undefined: nosuch\nnext: fix the code; scripts may use: bufio"},
+		{`f := func(b *strings.Builder) image.Image { return nil }; _ = f`, 2, "undefined: image"},
 		{`l := []any{"x"}; _ = strings.ToUpper(l[0])`, 7, "value of type any used as string"},
 		{`var a any = "tree"; _, _ = kx.Do(a)`, 7, "need type assertion"},
 		{`var s string; var a any = 1; s = a; _ = s`, 7, "need type assertion"},
