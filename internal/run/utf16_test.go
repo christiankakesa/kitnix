@@ -5,6 +5,7 @@ package run
 import (
 	"bytes"
 	"io"
+	"math/rand"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -33,7 +34,13 @@ func TestUTF16Reader(t *testing.T) {
 		{"cut in a character", toUTF16("The end\r\n") + "x", "The end\r\nx"},
 		{"accents", toUTF16("Le système à mis à jour l’hôte\r\n"), "Le système à mis à jour l’hôte\r\n"},
 		{"Chinese", toUTF16("适用于 Linux 的 Windows 子系统\r\n没有已安装的分发版。\r\n"), "适用于 Linux 的 Windows 子系统\r\n没有已安装的分发版。\r\n"},
-		{"Chinese, bytes like newlines", toUTF16("一个的上不\r\n的上\n没有不\n"), "一个的上不\r\n的上\n没有不\n"},
+		{"Chinese, bytes like newlines", toUTF16("一个的上不\r\n的上\r\n上海 Linux\r\n"), "一个的上不\r\n的上\r\n上海 Linux\r\n"},
+		{"the same after a plain line", "ok\n" + toUTF16("上海 Linux\r\n请联机上网\r\n"), "ok\n上海 Linux\r\n请联机上网\r\n"},
+		{"Russian", toUTF16("Дистрибутив не найден.\r\nОшибка\r\n"), "Дистрибутив не найден.\r\nОшибка\r\n"},
+		{"Japanese", toUTF16("この Linux は\r\nこのは\r\n"), "この Linux は\r\nこのは\r\n"},
+		{"Korean, Arabic, Thai", toUTF16("배포판이 없습니다.\r\nلا يوجد توزيع\r\nไม่พบ\r\n"), "배포판이 없습니다.\r\nلا يوجد توزيع\r\nไม่พบ\r\n"},
+		{"table", toUTF16("a ─ b\r\n─────\r\n10%\b\b\b20%\r\n"), "a ─ b\r\n─────\r\n10%\b\b\b20%\r\n"},
+		{"apostrophe, no newline", toUTF16("Don’t stop"), "Don’t stop"},
 		{"emoji", toUTF16("done 😀\r\n😀\r\n"), "done 😀\r\n😀\r\n"},
 		{"half a pair, late", toUTF16(strings.Repeat("ab é ", 1000)) + "\x3d\xd8\r\x00\n\x00", strings.Repeat("ab é ", 1000) + "\ufffd\r\n"},
 		{"starts like ASCII", toUTF16("中 Linux\r\n"), "中 Linux\r\n"},
@@ -61,6 +68,15 @@ func TestUTF16ReaderKeepsPlain(t *testing.T) {
 		"one name":             "foo\x00",
 		"find -print0":         ".\x00./a\x00",
 		"find, more":           ".\x00./a\x00./b\x00./été\x00",
+		"git config -z":        "core.bare\nfalse\x00filter.lfs.clean\ngit-lfs clean -- %f\x00a.b\ntrue\x00user.name\nx\x00",
+		"git log -z":           "foo\x00barr\n\x00fix: x\n\nbody\n\x00second\n\n\x00third\n",
+		"git status -z":        "M  a.go\x00A  b.txt\x00?? c\x00",
+		"git diff -z":          "M\x00foo\x00A\x00b.c\x00D\x00a.c\x00M\x00main.go\x00",
+		"Latin-1 names":        "README\x00Makefile\x00caf\xe9.txt\x00src/a.c\x00",
+		"Latin-1, diff -z":     "M\x00caf\xe9.txt\x00A\x00b.txt\x00",
+		"NUL after blank line": "a\n\n\x00b\n",
+		"NUL after Latin-1":    "R\xe9pertoire\n\x00next\n",
+		"Russian log -z":       "Исправлено\n\x00Добавлено\n\x00",
 		"names after a line":   "2 files\na.go\x00b.go\x00",
 		"many names":           strings.Repeat("dir/file.go\x00", 5000),
 		"NUL in a line":        "a\x00b\nc\n",
@@ -72,6 +88,72 @@ func TestUTF16ReaderKeepsPlain(t *testing.T) {
 	} {
 		checkReader(t, name, in, in)
 	}
+}
+
+// Random outputs, put together from lines as real programs print them.
+func TestUTF16ReaderMixed(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	pick := func(list []string) string { return list[rng.Intn(len(list))] }
+	letters := map[string][]string{
+		"English": strings.Split("The distribution with supplied name isn’t there: 12 %", " "),
+		"French":  strings.Split("Le système à été mis à jour, où l’hôte n’a pas répondu.", " "),
+		"Russian": strings.Split("Дистрибутив не найден Ошибка кода Ubuntu для Windows", " "),
+		"Chinese": strings.Split("适用于 上海 的 一个 不上 没有 分发版。 Linux 请联机 上网 中文", " "),
+		"Hindi":   strings.Split("वितरण नहीं मिला Linux", " "),
+	}
+	plainLines := []string{"ok", "", "héllo wörld", "exit 0 in 59ms", "R\x82pertoire C:\\\r", "сборка завершена", "构建完成", "\x1b[31mred\x1b[0m", "a\tb", "100%\r"}
+	for i := range 20_000 {
+		for name, words := range letters {
+			var in, want strings.Builder
+			for range 1 + rng.Intn(6) {
+				if rng.Intn(2) == 0 {
+					l := pick(plainLines) + "\n"
+					in.WriteString(l)
+					want.WriteString(l)
+					continue
+				}
+				l := pick(words)
+				for range rng.Intn(8) {
+					l += " " + pick(words)
+				}
+				in.WriteString(toUTF16(l + "\r\n"))
+				want.WriteString(l + "\r\n")
+			}
+			if got := readAll(t, in.String()); got != want.String() {
+				t.Fatalf("%s, %d: got %q\nwant %q", name, i, got, want.String())
+			}
+		}
+	}
+}
+
+// Random lists of names and texts with a NUL after each are not changed.
+func TestUTF16ReaderKeepsLists(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	parts := []string{"a.go", "main.go", "M", "caf\xe9.txt", "été", "dir/x y.txt", "true", "core.bare\nfalse", "fix: x\n\nbody\n", "сборка", "构建.md", "ab\n", "\nx.go", "17", "R100", "上.txt"}
+	for i := range 100_000 {
+		var in strings.Builder
+		one := false
+		for range 1 + rng.Intn(12) {
+			p := parts[rng.Intn(len(parts))]
+			if one && len(p) == 1 {
+				continue // names of one character are the accepted limit
+			}
+			one = len(p) == 1
+			in.WriteString(p + "\x00")
+		}
+		if got := readAll(t, in.String()); got != in.String() {
+			t.Fatalf("%d: %q became %q", i, in.String(), got)
+		}
+	}
+}
+
+func readAll(t *testing.T, in string) string {
+	t.Helper()
+	b, err := io.ReadAll(newUTF16Reader(strings.NewReader(in)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func checkReader(t *testing.T, name, in, want string) {
@@ -120,10 +202,20 @@ func FuzzUTF16Reader(f *testing.F) {
 	})
 }
 
-func BenchmarkCollect(b *testing.B) {
-	in := strings.Repeat("a line of usual output from some program\n", 100_000)
-	b.SetBytes(int64(len(in)))
-	for b.Loop() {
-		collect(in, 0, 100)
+func BenchmarkUTF16Reader(b *testing.B) {
+	for name, in := range map[string]string{
+		"plain":   strings.Repeat("a line of usual output from some program\n", 100_000),
+		"names":   strings.Repeat("internal/run/run.go\x00", 200_000),
+		"NULs":    strings.Repeat("a\x00b\n", 1_000_000),
+		"log-z":   strings.Repeat("fix: x\n\nbody\n\x00", 300_000),
+		"utf16":   toUTF16(strings.Repeat("a line of usual output from wsl.exe\r\n", 50_000)),
+		"chinese": toUTF16(strings.Repeat("适用于 Linux 的上海子系统\r\n", 100_000)),
+	} {
+		b.Run(name, func(b *testing.B) {
+			b.SetBytes(int64(len(in)))
+			for b.Loop() {
+				_, _ = io.Copy(io.Discard, newUTF16Reader(strings.NewReader(in)))
+			}
+		})
 	}
 }
