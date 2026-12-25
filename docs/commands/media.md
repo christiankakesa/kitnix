@@ -43,7 +43,7 @@ $ kx img compare a.png b.png --tolerance 2 -o diff.png
 1 of 2400 pixels differs by more than 2 (under 0.1%), all inside 50,30,1,1
 largest: R 223, G 207, B 191 (of 255), at 50,30
 mean: R 0.26, G 0.0862, B 0.163; second - first: R +0.26, G +0.0862, B -0.00375
-ok diff.png: PNG 60x40, 187 B (red: differs)
+ok diff.png: PNG 60x40, 166 B (red: differs)
 ```
 
 - The exit code is 0 when the images are the same and 1 when they differ.
