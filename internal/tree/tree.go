@@ -32,7 +32,9 @@ func Command() *core.Command {
 			{Name: "no-ignore", Kind: core.Bool, Usage: "include ignored files"},
 		},
 		Examples: []string{"kx tree cmd internal -g '*.test.ts'"},
-		Run:      run,
+		Run: func(_ context.Context, in *core.Input) (*core.Result, error) {
+			return list(in, MaxWalk)
+		},
 	}
 }
 
@@ -304,7 +306,7 @@ func skippedLines(skipped []string) []string {
 }
 
 // listFiles is the tree with --glob: the matching files, one path per line.
-func listFiles(in *core.Input, dirs []folder, skipped []string) (*core.Result, error) {
+func listFiles(in *core.Input, dirs []folder, skipped []string, maxWalk int) (*core.Result, error) {
 	for _, f := range []string{"dirs", "max-entries"} {
 		if in.IsSet(f) {
 			call := map[string]string{"dirs": "", "max-entries": ""}
@@ -328,10 +330,15 @@ func listFiles(in *core.Input, dirs []folder, skipped []string) (*core.Result, e
 			skipped = append(skipped, d.given+": not reached")
 			continue
 		}
+		before := count
+		abs, err := filepath.Abs(d.osPath)
+		if err != nil {
+			abs = d.osPath
+		}
 		opt := fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"),
 			OnUnreadable: func(rel string, _ error) { unreadable = append(unreadable, fsx.Display(d.given, rel)+"/") }}
-		err := fsx.Walk(d.osPath, opt, func(e fsx.Entry) error {
-			if count++; count > MaxWalk {
+		err = fsx.Walk(d.osPath, opt, func(e fsx.Entry) error {
+			if count++; count > maxWalk {
 				truncated = true
 				return filepath.SkipAll
 			}
@@ -340,7 +347,7 @@ func listFiles(in *core.Input, dirs []folder, skipped []string) (*core.Result, e
 				return nil
 			}
 			if len(dirs) > 1 {
-				key := filepath.Clean(e.Path)
+				key := filepath.Join(abs, e.Rel)
 				if seen[key] {
 					return nil
 				}
@@ -362,6 +369,10 @@ func listFiles(in *core.Input, dirs []folder, skipped []string) (*core.Result, e
 			skipped = append(skipped, core.AsError(failed).Msg)
 			continue
 		}
+		if truncated && before == maxWalk { // nothing of it was read
+			skipped = append(skipped, d.given+": not reached")
+			continue
+		}
 		listed = append(listed, d)
 	}
 	if len(listed) == 0 {
@@ -374,7 +385,7 @@ func listFiles(in *core.Input, dirs []folder, skipped []string) (*core.Result, e
 	if len(files) == 0 {
 		res.Exit, res.Lines = core.ExitNoMatch, []string{"no files"}
 		if hint := globs.Hint(); hint != "" {
-			res.Lines = []string{hint}
+			res.Lines = strings.Split(hint, "\n")
 			data["hint"] = hint
 		}
 	}
@@ -382,7 +393,7 @@ func listFiles(in *core.Input, dirs []folder, skipped []string) (*core.Result, e
 		res.Lines = append(res.Lines, f.text)
 	}
 	if truncated {
-		res.Footer = []string{fmt.Sprintf("… stopped after %d entries; the list is partial. next: run kx tree on a subdirectory", MaxWalk)}
+		res.Footer = []string{fmt.Sprintf("… stopped after %d entries; the list is partial. next: run kx tree on a subdirectory", maxWalk)}
 	}
 	if n := len(unreadable); n > 0 {
 		names := strings.Join(unreadable[:min(n, 3)], ", ")
@@ -399,7 +410,8 @@ func listFiles(in *core.Input, dirs []folder, skipped []string) (*core.Result, e
 	return res, nil
 }
 
-func run(_ context.Context, in *core.Input) (*core.Result, error) {
+// list runs the command. maxWalk is the most entries to visit, in all folders.
+func list(in *core.Input, maxWalk int) (*core.Result, error) {
 	depth, maxEntries := in.Int("depth"), in.Int("max-entries")
 	if depth < 1 || maxEntries < 1 {
 		return nil, core.UsageErr("use --depth 1 or more and --max-entries 1 or more", "--depth and --max-entries must be positive")
@@ -409,7 +421,7 @@ func run(_ context.Context, in *core.Input) (*core.Result, error) {
 		return nil, err
 	}
 	if in.IsSet("glob") {
-		return listFiles(in, dirs, skipped)
+		return listFiles(in, dirs, skipped, maxWalk)
 	}
 	vcs := map[string]int{}
 	opt := fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"), OnVCS: func(name string) { vcs[name]++ }}
@@ -422,16 +434,27 @@ func run(_ context.Context, in *core.Input) (*core.Result, error) {
 			skipped = append(skipped, d.given+": not reached")
 			continue
 		}
-		root, cut, err := Build(d.osPath, opt, MaxWalk-sum.Files-sum.Dirs)
+		left := maxWalk - sum.Files - sum.Dirs
+		root, cut, err := Build(d.osPath, opt, left)
 		if err != nil {
 			failed = core.PathErr(d.given, err)
 			skipped = append(skipped, core.AsError(failed).Msg)
 			continue
 		}
 		truncated = cut
+		if cut && left == 0 { // nothing of it was read
+			skipped = append(skipped, d.given+": not reached")
+			continue
+		}
 		listed = append(listed, d)
 		sum.Files, sum.Dirs, sum.Size = sum.Files+root.Files, sum.Dirs+root.Dirs, sum.Size+root.Size
-		all = append(all, rootLines(root, d.given, depth, maxEntries, in.Bool("dirs"))...)
+		lines := rootLines(root, d.given, depth, maxEntries, in.Bool("dirs"))
+		if len(in.Args) > 1 { // or the next folder looks like one in this
+			for i := range lines[1:] {
+				lines[i+1].text = "  " + lines[i+1].text
+			}
+		}
+		all = append(all, lines...)
 	}
 	if len(listed) == 0 {
 		return nil, failed
@@ -442,7 +465,7 @@ func run(_ context.Context, in *core.Input) (*core.Result, error) {
 		res.Lines = append(res.Lines, e.text)
 	}
 	if truncated {
-		res.Footer = append(res.Footer, fmt.Sprintf("… stopped after %d entries; totals are partial. next: run kx tree on a subdirectory", MaxWalk))
+		res.Footer = append(res.Footer, fmt.Sprintf("… stopped after %d entries; totals are partial. next: run kx tree on a subdirectory", maxWalk))
 	}
 	res.Footer = append(res.Footer, skippedLines(skipped)...)
 	data := map[string]any{"entries": all[start:end], "files": sum.Files, "dirs": sum.Dirs, "size": sum.Size, "partial": truncated}

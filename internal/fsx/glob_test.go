@@ -4,6 +4,7 @@ package fsx_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -77,12 +78,13 @@ func TestGlobsHint(t *testing.T) {
 			if g == nil {
 				t.Fatalf("bad glob %q", bad)
 			}
-			for _, f := range files {
+			// Twice, as when a folder is given twice: a name is there once.
+			for _, f := range append(slices.Clone(files), files...) {
 				if g.Match(f, fsx.Display("x", f)) {
 					t.Fatalf("%q selects %s", tt.globs, f)
 				}
 			}
-			if _, got, _ := strings.Cut(g.Hint(), "; similar: "); got != tt.want {
+			if _, got, _ := strings.Cut(g.Hint(), "\nsimilar: "); got != tt.want {
 				t.Errorf("%q: similar %q, want %q, in: %s", tt.globs, got, tt.want, g.Hint())
 			}
 		})

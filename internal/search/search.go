@@ -473,7 +473,7 @@ func result(in *core.Input, sum *Summary) *core.Result {
 			hint = sum.GlobHint
 		}
 		if hint != "" {
-			res.Lines = append(res.Lines, hint)
+			res.Lines = append(res.Lines, strings.Split(hint, "\n")...)
 			data["hint"] = hint
 		}
 		res.Data = data

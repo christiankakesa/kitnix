@@ -5,6 +5,7 @@ package fsx
 import (
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -148,7 +149,7 @@ func (g *Globs) keepNear(shown string) {
 		}
 		best = max(best, float64(n)/float64(len(pairs)))
 	}
-	if best <= 0.5 {
+	if best <= 0.5 || slices.ContainsFunc(g.near, func(n nearFile) bool { return n.shown == shown }) {
 		return
 	}
 	g.near = append(g.near, nearFile{shown, best})
@@ -163,8 +164,8 @@ func (g *Globs) keepNear(shown string) {
 }
 
 // Hint explains an empty selection with the extensions of the files that were
-// left out, the most frequent first, and the names most like the one asked
-// for. It is "" when there were no files.
+// left out, the most frequent first, and on a second line the names most like
+// the one asked for, if any. It is "" when there were no files.
 func (g *Globs) Hint() string {
 	if len(g.leftOut) == 0 {
 		return ""
@@ -189,7 +190,7 @@ func (g *Globs) Hint() string {
 	hint := "no file passes --glob " + strings.Join(g.given, " ") + "; files there: " + list
 	for i, n := range g.near {
 		if i == 0 {
-			hint += "; similar: " + n.shown
+			hint += "\nsimilar: " + n.shown
 		} else {
 			hint += ", " + n.shown
 		}
