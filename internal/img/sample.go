@@ -75,7 +75,7 @@ func sample(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 		return nil, err
 	}
 	for i := range areas {
-		if areas[i].r, err = parseRect(areas[i].spec, p.w, p.h); err != nil {
+		if areas[i].r, err = parseRect(areas[i].spec, "sample", "rect", p.w, p.h); err != nil {
 			return nil, err
 		}
 	}
@@ -166,7 +166,7 @@ func (a *area) report() (string, map[string]any) {
 	data := map[string]any{"rect": rectList(a.r)}
 	if c := a.colour; c != nil {
 		share := float64(a.like) / size
-		data["colour"], data["share"] = c.Hex(), round(share, 4)
+		data["colour"], data["share"], data["like"], data["pixels"] = c.Hex(), round(share, 4), a.like, a.r.Dx()*a.r.Dy()
 		return fmt.Sprintf("%s like %s (%s)", percent(share), c.Hex(), c.Tolerance()), data
 	}
 	opacity := a.weight / 255 / size

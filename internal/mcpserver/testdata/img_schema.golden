@@ -26,7 +26,7 @@
           "type": "string"
         }
       ],
-      "description": "sample: the colour at x,y, repeatable; compare: where the second image is in the first"
+      "description": "sample: the colour at a point, e.g. 30,3, repeatable; compare: where the second image is in the first"
     },
     "cols": {
       "description": "stack: images per row (default 1)",

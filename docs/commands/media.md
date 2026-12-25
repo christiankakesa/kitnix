@@ -57,9 +57,10 @@ ok diff.png: PNG 60x40, 166 B (red: differs)
   and mean are those of all compared pixels.
 - `-o` writes a picture of the size of the first image: what differs is red, the
   rest a pale grey, paler still where nothing was compared.
-- Transparency counts as a fourth channel, A. Two pixels that are fully
-  transparent are the same. Channels are compared with 8 bits, and a note says so
-  for images with 16.
+- Transparency counts as a fourth channel, A, and a colour counts as much as its
+  pixel is opaque: a colour that nobody sees makes no difference.
+- Channels are compared with 8 bits, and a note says so for images with 16. Of an
+  animation, only the first frame is compared.
 
 ### sample: the colours of one image
 
@@ -77,8 +78,8 @@ a.png: PNG 60x40
   contrast rules of WCAG.
 - `=#RRGGBB` after a region gives the share of pixels like that colour, by the
   same rules as [video sample](#sample-a-region-over-time).
-- A pixel counts as much as it is opaque, and the opacity is named when it is
-  not 100%.
+- In a mean, a pixel counts as much as it is opaque, and the opacity is named when
+  it is not 100%. For the share of a colour, a pixel must be at least half opaque.
 
 ## video
 

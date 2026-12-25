@@ -35,6 +35,11 @@ func compare(ctx context.Context, in *core.Input, srcs []string) (*core.Result, 
 	if err := takes(in, "compare", "at", "rect", "outside", "ignore", "tolerance", "out", "quality", "lossless", "force"); err != nil {
 		return nil, err
 	}
+	for _, f := range []string{"quality", "lossless", "force"} {
+		if in.IsSet(f) && !in.IsSet("out") {
+			return nil, core.UsageErr("add -o diff.png for a picture of the differences", "--%s is for the picture of -o", f)
+		}
+	}
 	tolerance := in.Int("tolerance")
 	if tolerance < 0 || tolerance > 255 {
 		return nil, core.UsageErr("0 to 255: the most a channel may differ", "bad --tolerance %d", tolerance)
@@ -97,14 +102,14 @@ func compare(ctx context.Context, in *core.Input, srcs []string) (*core.Result, 
 	}
 	var outside image.Rectangle
 	if s := in.Strings("rect"); len(s) > 0 {
-		r, err := parseRect(s[0], a.w, a.h)
+		r, err := parseRect(s[0], "compare", "rect", a.w, a.h)
 		if err != nil {
 			return nil, err
 		}
 		both = both.Intersect(r)
 	}
 	if in.IsSet("outside") {
-		if outside, err = parseRect(in.String("outside"), a.w, a.h); err != nil {
+		if outside, err = parseRect(in.String("outside"), "compare", "outside", a.w, a.h); err != nil {
 			return nil, err
 		}
 	}
@@ -136,7 +141,7 @@ func compare(ctx context.Context, in *core.Input, srcs []string) (*core.Result, 
 				continue
 			}
 			pa, pb := rowA[4*x:4*x+4], rowB[4*(x-both.Min.X):4*(x-both.Min.X)+4]
-			if in.IsSet("ignore") && [3]uint8(pb[:3]) == ignore {
+			if in.IsSet("ignore") && pb[3] > 0 && [3]uint8(pb[:3]) == ignore {
 				d.ignored++
 				continue
 			}
@@ -178,15 +183,19 @@ func compare(ctx context.Context, in *core.Input, srcs []string) (*core.Result, 
 }
 
 // add counts one pair of pixels and reports whether they differ by more than
-// the tolerance. Two pixels that do not show are the same.
+// the tolerance. A colour counts as much as the pixel is opaque: what nobody
+// sees makes no difference.
 func (d *difference) add(x, y int, a, b []uint8, tolerance int) bool {
 	d.pixels++
-	if a[3] == 0 && b[3] == 0 || [4]uint8(a) == [4]uint8(b) {
+	if [4]uint8(a) == [4]uint8(b) {
 		return false
 	}
 	most, before := 0, max(d.largest[0], d.largest[1], d.largest[2], d.largest[3])
 	for k := range d.sum {
-		v := int(b[k]) - int(a[k])
+		v := int(b[3]) - int(a[3])
+		if k < 3 {
+			v = (int(b[k])*int(b[3])+127)/255 - (int(a[k])*int(a[3])+127)/255
+		}
 		d.shift[k] += int64(v)
 		v = max(v, -v)
 		d.sum[k] += int64(v)

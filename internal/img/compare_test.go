@@ -10,6 +10,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -61,7 +62,20 @@ func TestCompareSampleGolden(t *testing.T) {
 		deep.Pix[i] = 0xFF
 	}
 	writePNG(t, filepath.Join(dir, "deep.png"), deep)
+	// A black square on a transparent ground that hides white, or black.
+	square := map[image.Rectangle]color.NRGBA{image.Rect(2, 2, 8, 8): {A: 255}}
+	writePNG(t, filepath.Join(dir, "hides_white.png"), filled(10, 10, color.NRGBA{R: 255, G: 255, B: 255}, square))
+	writePNG(t, filepath.Join(dir, "hides_black.png"), filled(10, 10, color.NRGBA{}, square))
+	writePNG(t, filepath.Join(dir, "faint.png"), filled(10, 10, color.NRGBA{R: 255, G: 255, B: 255, A: 1}, square))
+	writePNG(t, filepath.Join(dir, "white.png"), filled(10, 10, white, nil))
 	testutil.RunGolden(t, app.Registry(), dir, []testutil.Case{
+		{Name: "compare_hidden_colour", Args: []string{"img", "compare", "hides_white.png", "hides_black.png"}},
+		{Name: "compare_white_hides_white", Args: []string{"img", "compare", "white.png", "hides_white.png"}},
+		{Name: "compare_white_hides_black", Args: []string{"img", "compare", "white.png", "hides_black.png"}},
+		{Name: "compare_faint", Args: []string{"img", "compare", "hides_black.png", "faint.png", "--tolerance", "5"}},
+		{Name: "compare_ignore_hidden", Args: []string{"img", "compare", "white.png", "hides_white.png", "--ignore", "#FFFFFF"}},
+		{Name: "compare_outside_the_image", Args: []string{"img", "compare", "a.png", "b.png", "--outside", "0,0,99,1"}},
+		{Name: "compare_quality_without_out", Args: []string{"img", "compare", "a.png", "b.png", "-q", "50"}},
 		{Name: "compare", Args: []string{"img", "compare", "a.png", "b.png"}},
 		{Name: "compare_json", Args: []string{"img", "compare", "a.png", "b.png", "--json"}},
 		{Name: "compare_same", Args: []string{"img", "compare", "a.png", "a.png"}},
@@ -122,9 +136,9 @@ func TestCompareIsRight(t *testing.T) {
 	picture := func(w, h int) *image.NRGBA {
 		m := image.NewNRGBA(image.Rect(0, 0, w, h))
 		for i := range m.Pix {
-			m.Pix[i] = uint8(rng.Intn(3))
+			m.Pix[i] = 99 + uint8(rng.Intn(3))
 			if i%4 == 3 {
-				m.Pix[i] = []uint8{0, 254, 255}[rng.Intn(3)]
+				m.Pix[i] = []uint8{0, 100, 101, 254, 255}[rng.Intn(5)]
 			}
 		}
 		return m
@@ -148,16 +162,14 @@ func TestCompareIsRight(t *testing.T) {
 					continue
 				}
 				ca, cb := a.NRGBAAt(x, y), b.NRGBAAt(x-at.X, y-at.Y)
-				if cb.R == 1 && cb.G == 1 && cb.B == 1 {
+				if cb.R == 100 && cb.G == 100 && cb.B == 100 && cb.A > 0 {
 					ignored++
 					continue
 				}
 				pixels++
-				if ca.A == 0 && cb.A == 0 {
-					continue
-				}
+				seen := func(c, alpha uint8) int { return int(math.Round(float64(c) * float64(alpha) / 255)) }
 				most := 0
-				for _, d := range []int{int(ca.R) - int(cb.R), int(ca.G) - int(cb.G), int(ca.B) - int(cb.B), int(ca.A) - int(cb.A)} {
+				for _, d := range []int{seen(ca.R, ca.A) - seen(cb.R, cb.A), seen(ca.G, ca.A) - seen(cb.G, cb.A), seen(ca.B, ca.A) - seen(cb.B, cb.A), int(ca.A) - int(cb.A)} {
 					most = max(most, d, -d)
 				}
 				largest = max(largest, most)
@@ -171,7 +183,7 @@ func TestCompareIsRight(t *testing.T) {
 			return fmt.Sprintf("%d,%d,%d,%d", r.Min.X, r.Min.Y, r.Dx(), r.Dy())
 		}
 		args := []string{"img", "compare", "a.png", "b.png", fmt.Sprintf("--at=%d,%d", at.X, at.Y), "--rect", rs(rect), "--outside", rs(outside),
-			"--ignore", "010101", "--tolerance", fmt.Sprint(tolerance), "--json"}
+			"--ignore", "646464", "--tolerance", fmt.Sprint(tolerance), "--json"}
 		o := core.Exec(context.Background(), app.Registry(), args, core.Env{Dir: dir})
 		if pixels == 0 {
 			if o.Code != core.ExitUsage && o.Code != core.ExitPrecondition {

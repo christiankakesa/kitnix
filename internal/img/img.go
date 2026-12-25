@@ -38,7 +38,7 @@ func Command() *core.Command {
 			{Name: "height", Kind: core.Int, Usage: "resize: height", Hidden: true},
 			{Name: "scale", Kind: core.String, Usage: "resize: factor, e.g. 0.5", Hidden: true},
 			{Name: "rect", Kind: core.Strings, Usage: "crop, compare, sample: x,y,width,height in displayed pixels; sample: repeatable, =#RRGGBB after it gives the % of that colour"},
-			{Name: "at", Kind: core.Strings, Usage: "sample: the colour at x,y, repeatable; compare: where the second image is in the first"},
+			{Name: "at", Kind: core.Strings, Usage: "sample: the colour at a point, e.g. 30,3, repeatable; compare: where the second image is in the first"},
 			{Name: "outside", Kind: core.String, Usage: "compare: leave out this x,y,width,height"},
 			{Name: "ignore", Kind: core.String, Usage: "compare: skip pixels that are #RRGGBB in the second image"},
 			{Name: "tolerance", Kind: core.Int, Usage: "compare: 0-255, the most a channel may differ"},
@@ -258,7 +258,7 @@ func transform(ctx context.Context, in *core.Input, action, src string) (*core.R
 		if len(rects) > 1 {
 			return nil, core.UsageErr("one call for each", "crop takes one --rect, got %d", len(rects))
 		}
-		r, err := parseRect(strings.Join(rects, ""), w, h)
+		r, err := parseRect(strings.Join(rects, ""), "crop", "rect", w, h)
 		if err != nil {
 			return nil, err
 		}
@@ -393,25 +393,26 @@ func targetSize(in *core.Input, w, h int) (int, int, error) {
 	return int(nw), int(nh), nil
 }
 
-func parseRect(s string, w, h int) (image.Rectangle, error) {
+// parseRect reads the region that a flag of an action gives.
+func parseRect(s, action, flag string, w, h int) (image.Rectangle, error) {
 	if s == "" {
-		return image.Rectangle{}, core.UsageErr(fmt.Sprintf("e.g. --rect 0,0,%d,%d (x,y,width,height; image is %dx%d)", w/2, h/2, w, h), "crop needs --rect")
+		return image.Rectangle{}, core.UsageErr(fmt.Sprintf("e.g. --%s 0,0,%d,%d (x,y,width,height; image is %dx%d)", flag, w/2, h/2, w, h), "%s needs --%s", action, flag)
 	}
 	parts := strings.Split(s, ",")
 	var v [4]int
 	if len(parts) != 4 {
-		return image.Rectangle{}, core.UsageErr("x,y,width,height, e.g. 10,20,300,200", "bad --rect %q", s)
+		return image.Rectangle{}, core.UsageErr("x,y,width,height, e.g. 10,20,300,200", "bad --%s %q", flag, s)
 	}
 	for i, p := range parts {
 		n, err := strconv.Atoi(strings.TrimSpace(p))
 		if err != nil || n < 0 {
-			return image.Rectangle{}, core.UsageErr("x,y,width,height as whole non-negative numbers", "bad --rect %q", s)
+			return image.Rectangle{}, core.UsageErr("x,y,width,height as whole non-negative numbers", "bad --%s %q", flag, s)
 		}
 		v[i] = n
 	}
 	r := image.Rect(v[0], v[1], v[0]+v[2], v[1]+v[3])
 	if r.Empty() || !r.In(image.Rect(0, 0, w, h)) {
-		return image.Rectangle{}, core.UsageErr(fmt.Sprintf("the image is %dx%d (as displayed)", w, h), "--rect %s is outside the image", s)
+		return image.Rectangle{}, core.UsageErr(fmt.Sprintf("the image is %dx%d (as displayed)", w, h), "--%s %s is outside the image", flag, s)
 	}
 	return r, nil
 }

@@ -1,0 +1,5 @@
+$ kx img compare white.png hides_white.png --ignore '#FFFFFF'
+100 of 100 pixels differ (100%), all inside 0,0,10,10
+largest: R 255, G 255, B 255, A 255 (of 255), at 0,0
+mean: R 255, G 255, B 255, A 163; second - first: R -255, G -255, B -255, A -163
+[exit 1]

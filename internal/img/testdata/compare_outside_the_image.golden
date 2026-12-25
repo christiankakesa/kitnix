@@ -1,0 +1,5 @@
+$ kx img compare a.png b.png --outside 0,0,99,1
+[stderr]
+error: --outside 0,0,99,1 is outside the image
+next: the image is 60x40 (as displayed)
+[exit 2]

@@ -1,0 +1,3 @@
+$ kx img compare hides_white.png hides_black.png
+same: none of 100 pixels differs
+[exit 0]
