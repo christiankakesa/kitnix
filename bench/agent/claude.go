@@ -165,25 +165,38 @@ func command(ctx context.Context, o options, v variant, tmp, work string) (*exec
 		args = append(args, "--mcp-config", string(mcp))
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
-	name, args := privateTemp(o.claude, args, tmp, work)
+	name, args := sandbox(o, args, tmp, work)
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = work
 	cmd.WaitDelay = 5 * time.Second
-	cmd.Env = append(cleanEnv(os.Environ()), "PATH="+path, "HOME="+home, "USERPROFILE="+home, "GOCACHE="+goCache(ctx), "PYTHONUSERBASE="+pythonBase(ctx),
+	cmd.Env = append(cleanEnv(os.Environ()), "PATH="+path, "PWD="+work, "HOME="+home, "USERPROFILE="+home, "GOCACHE="+goCache(ctx), "PYTHONUSERBASE="+pythonBase(ctx),
 		"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CODE_MAX_RETRIES=4")
 	cmd.Env = append(cmd.Env, o.env...)
 	return cmd, cancel, nil
 }
 
-// privateTemp gives the program a /tmp of its own, where bwrap is installed
-// (Linux). Agents write there whatever TMPDIR says, and a run that finds the
-// files of an earlier one is slowed down by them, or helped.
-func privateTemp(program string, args []string, tmp, work string) (string, []string) {
+// sandbox gives the agent a /tmp of its own, where bwrap is installed (Linux).
+// Agents write there whatever TMPDIR says, and a run that finds the files of an
+// earlier one is slowed down by them, or helped. It also hides this repository,
+// which has the answers, and the user's transcripts, which can have them.
+func sandbox(o options, args []string, tmp, work string) (string, []string) {
 	bwrap, err := exec.LookPath("bwrap")
 	if err != nil {
-		return program, args
+		return o.claude, args
 	}
-	return bwrap, append([]string{"--dev-bind", "/", "/", "--tmpfs", "/tmp", "--bind", tmp, tmp, "--chdir", work, "--die-with-parent", "--", program}, args...)
+	box := []string{"--dev-bind", "/", "/", "--tmpfs", o.root}
+	if home, err := os.UserHomeDir(); err == nil {
+		if dir := filepath.Join(home, ".claude", "projects"); isDir(dir) {
+			box = append(box, "--tmpfs", dir)
+		}
+	}
+	box = append(box, "--tmpfs", "/tmp", "--bind", tmp, tmp, "--chdir", work, "--die-with-parent", "--", o.claude)
+	return bwrap, append(box, args...)
+}
+
+func isDir(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.IsDir()
 }
 
 // goCache keeps the user's build cache: without it, the first go test of each
@@ -230,7 +243,7 @@ func cleanEnv(env []string) []string {
 		name, _, _ := strings.Cut(e, "=")
 		switch {
 		case name == "CLAUDE_CODE_OAUTH_TOKEN":
-		case strings.HasPrefix(name, "CLAUDE"), strings.HasPrefix(name, "KX_"), name == "PATH", name == "Path", name == "HOME", name == "USERPROFILE", name == "GOCACHE", name == "PYTHONUSERBASE", name == "BASH_ENV":
+		case strings.HasPrefix(name, "CLAUDE"), strings.HasPrefix(name, "KX_"), name == "PATH", name == "Path", name == "PWD", name == "OLDPWD", name == "HOME", name == "USERPROFILE", name == "GOCACHE", name == "PYTHONUSERBASE", name == "BASH_ENV":
 			continue
 		}
 		keep = append(keep, e)

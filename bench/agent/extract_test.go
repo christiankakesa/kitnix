@@ -12,6 +12,7 @@ import (
 // The values that barCheck wants must be those in the video, whichever way an
 // agent takes a picture every half second.
 func TestBarFromTheVideo(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		if os.Getenv("KX_REQUIRE_FFMPEG") == "1" {
 			t.Fatal("ffmpeg required here (KX_REQUIRE_FFMPEG=1)")

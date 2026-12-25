@@ -30,6 +30,26 @@ func readRecords(path string) ([]record, error) {
 	return rs, nil
 }
 
+// tables are the table of the full set and that of the pilot tasks, which kx
+// was improved with: they must not be read as one.
+func tables(rs []record) string {
+	var full, pilot []record
+	for _, r := range rs {
+		if slices.ContainsFunc(pilotTasks, func(t task) bool { return t.name == r.Task }) {
+			pilot = append(pilot, r)
+		} else {
+			full = append(full, r)
+		}
+	}
+	switch {
+	case len(pilot) == 0:
+		return table(full)
+	case len(full) == 0:
+		return "Pilot tasks, which kx was improved with:\n\n" + table(pilot)
+	}
+	return table(full) + "\nPilot tasks, which kx was improved with:\n\n" + table(pilot)
+}
+
 // table is a Markdown table of the median of each task and variant, with the
 // smallest and the largest value. Wrong runs count too: they cost as much.
 func table(rs []record) string {

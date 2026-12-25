@@ -12,31 +12,176 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"io"
+	"maps"
 	"math"
 	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 // task is one job for the agent. Its prompt never names kx. setup writes the
 // files, the same ones each time, check says what is wrong with the result, and
-// right is a file with a right one.
+// right are tool calls of an agent without kx that lead to a right one.
 type task struct {
 	name   string
 	prompt string
 	setup  func(ctx context.Context, dir string) error
 	check  func(ctx context.Context, dir string) error
-	right  func() (file, text string)
+	right  func() []call
 }
 
-var tasks = []task{
-	{"bar", barPrompt, barSetup, barCheck, func() (string, string) { return "health.csv", barCSV(barAt) }},
-	{"orders", ordersPrompt, ordersSetup, ordersCheck, func() (string, string) { return "answer.json", ordersAnswer().json() }},
-	{"split", splitPrompt, splitSetup, splitCheck, func() (string, string) { return "split.go", splitFixed }},
+// pilotTasks were used to improve kx, so they say nothing about it any more.
+// They are for trying out a change.
+var pilotTasks = []task{
+	{"bar", barPrompt, barSetup, barCheck, func() []call { return writes(map[string]string{"health.csv": barCSV(barAt)}) }},
+	{"orders", ordersPrompt, ordersSetup, ordersCheck, func() []call { return writes(map[string]string{"answer.json": ordersAnswer().json()}) }},
+	{"split", splitPrompt, splitSetup, splitCheck, func() []call { return writes(map[string]string{"split.go": splitFixed}) }},
+}
+
+// fullTasks are the full set. Do not change kx because of what a run of one of
+// them shows without writing another task in its place.
+var fullTasks = []task{
+	{"calls", callsPrompt, callsSetup, callsCheck, func() []call { return writes(callsFiles(true)) }},
+	{"configs", configsPrompt, configsSetup, configsCheck, func() []call { return writes(map[string]string{"problems.csv": configsAnswer()}) }},
+	{"pauses", pausesPrompt, pausesSetup, pausesCheck, func() []call { return writes(map[string]string{"pauses.csv": pausesCSV(pauses())}) }},
+	{"photos", photosPrompt, photosSetup, photosCheck, photosRight},
+	{"routes", routesPrompt, routesSetup, routesCheck, func() []call {
+		return writes(map[string]string{"unchecked.txt": strings.Join(routesAnswer(), "\n") + "\n"})
+	}},
+	{"schedule", schedulePrompt, scheduleSetup, scheduleCheck, func() []call { return writes(map[string]string{"schedule.go": embedded("schedule/right.go")}) }},
+	{"slides", slidesPrompt, slidesSetup, slidesCheck, func() []call { return writes(map[string]string{"slides.csv": slidesCSV(slides)}) }},
+	{"suite", suitePrompt, suiteSetup, suiteCheck, func() []call { return writes(suiteFixed()) }},
+}
+
+// chosen are the tasks of a comma-separated list, in which "pilot" and "full"
+// stand for their sets.
+func chosen(list string) ([]task, error) {
+	names := func(ts []task) string {
+		var s []string
+		for _, t := range ts {
+			s = append(s, t.name)
+		}
+		return strings.Join(s, ",")
+	}
+	if strings.Trim(list, ", ") == "" {
+		list = "full"
+	}
+	var want []string
+	for _, s := range strings.Split(list, ",") {
+		switch s = strings.TrimSpace(s); s {
+		case "": // a comma too many
+			continue
+		case "pilot":
+			s = names(pilotTasks)
+		case "full":
+			s = names(fullTasks)
+		}
+		want = append(want, s)
+	}
+	return pick(slices.Concat(pilotTasks, fullTasks), strings.Join(want, ","), func(t task) string { return t.name })
+}
+
+// writes are the calls that write these files. One that exists must be read
+// before it is written.
+func writes(files map[string]string) []call {
+	var cs []call
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		in, err := json.Marshal(map[string]string{"file_path": name, "content": files[name]})
+		if err != nil {
+			panic(err) // strings always have a JSON form
+		}
+		cs = append(cs, call{"Read", fmt.Sprintf(`{"file_path":%q}`, name)}, call{"Write", string(in)})
+	}
+	return cs
+}
+
+// writeFiles writes files below dir, given with slashes, and their folders.
+func writeFiles(dir string, files map[string]string) error {
+	for name, text := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// unchanged fails when one of the files is not as setup wrote it.
+func unchanged(dir string, files map[string]string, names ...string) error {
+	for _, name := range names {
+		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
+		if err != nil || string(b) != files[name] {
+			return fmt.Errorf("%s was changed", name)
+		}
+	}
+	return nil
+}
+
+// hiddenTest is where the test goes that the agent does not see: a folder of its
+// own, so that no name in it can clash with one the agent has chosen.
+const hiddenTest = "hiddencheck/hidden_test.go"
+
+// goTest runs all tests of the module in dir. They take milliseconds, unless
+// the code of the agent never ends.
+func goTest(ctx context.Context, dir string) error {
+	cmd := exec.CommandContext(ctx, "go", "test", "-count=1", "-timeout=20s", "./...")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off", "CGO_ENABLED=0")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("the tests fail: %.600s", out)
+	}
+	return nil
+}
+
+// readCSV reads a CSV file and checks its header.
+func readCSV(dir, name, header string) ([][]string, error) {
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return nil, err
+	}
+	r := csv.NewReader(bytes.NewReader(b))
+	r.TrimLeadingSpace = true
+	rows, err := r.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	if len(rows) == 0 || strings.Join(rows[0], ",") != header {
+		return nil, fmt.Errorf("%s does not start with %s", name, header)
+	}
+	return rows[1:], nil
+}
+
+// filmed encodes frames of 640x360 to an MP4 file.
+func filmed(ctx context.Context, path string, fps, frames int, draw func(m *image.RGBA, frame int)) error {
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "640x360",
+		"-r", strconv.Itoa(fps), "-i", "-", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", path)
+	var msg bytes.Buffer
+	cmd.Stderr = &msg
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	m := image.NewRGBA(image.Rect(0, 0, 640, 360))
+	var werr error
+	for f := 0; f < frames && werr == nil; f++ {
+		draw(m, f)
+		_, werr = in.Write(m.Pix)
+	}
+	if err := errors.Join(werr, in.Close(), cmd.Wait()); err != nil {
+		return fmt.Errorf("ffmpeg: %w: %s", err, msg.Bytes())
+	}
+	return nil
 }
 
 // Media: how full a health bar is over time in a screen recording.
@@ -86,8 +231,9 @@ func barCSV(level func(row int) float64) string {
 func barFrame(m *image.RGBA, frame int) {
 	b := m.Bounds()
 	for y := range b.Max.Y {
+		row := m.Pix[y*m.Stride:][:4*b.Max.X]
 		for x := range b.Max.X {
-			m.SetRGBA(x, y, color.RGBA{uint8(40 + (x+frame*3)%90), uint8(70 + (y+frame)%80), uint8(90 + (x+y)%60), 255})
+			copy(row[4*x:], []byte{uint8(40 + (x+frame*3)%90), uint8(70 + (y+frame)%80), uint8(90 + (x+y)%60), 255})
 		}
 	}
 	fill := func(x0, y0, x1, y1 int, c color.RGBA) {
@@ -101,27 +247,7 @@ func barFrame(m *image.RGBA, frame int) {
 }
 
 func barSetup(ctx context.Context, dir string) error {
-	cmd := exec.CommandContext(ctx, "ffmpeg", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "640x360",
-		"-r", strconv.Itoa(barFPS), "-i", "-", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", filepath.Join(dir, "recording.mp4"))
-	var msg bytes.Buffer
-	cmd.Stderr = &msg
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return err
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	m := image.NewRGBA(image.Rect(0, 0, 640, 360))
-	var werr error
-	for f := 0; f < barFPS*barSeconds && werr == nil; f++ {
-		barFrame(m, f)
-		_, werr = in.Write(m.Pix)
-	}
-	if err := errors.Join(werr, in.Close(), cmd.Wait()); err != nil {
-		return fmt.Errorf("ffmpeg: %w: %s", err, msg.Bytes())
-	}
-	return nil
+	return filmed(ctx, filepath.Join(dir, "recording.mp4"), barFPS, barFPS*barSeconds, barFrame)
 }
 
 func barCheck(_ context.Context, dir string) error {
@@ -410,9 +536,13 @@ func Split(total Cents, n int) []Cents {
 
 // splitHidden checks more than the agent sees, but only what any right fix
 // does: Split may be changed, or Reverse.
-const splitHidden = `package ledger
+const splitHidden = `package hiddencheck
 
-import "testing"
+import (
+	"testing"
+
+	. "example.com/ledger"
+)
 
 func TestHidden(t *testing.T) {
 	for amount := Cents(0); amount <= 40; amount++ {
@@ -447,29 +577,20 @@ func TestHidden(t *testing.T) {
 `
 
 func splitSetup(_ context.Context, dir string) error {
-	for name, text := range splitFiles {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
-			return err
-		}
-	}
-	return nil
+	return writeFiles(dir, splitFiles)
 }
 
 func splitCheck(ctx context.Context, dir string) error {
-	b, err := os.ReadFile(filepath.Join(dir, "account_test.go"))
-	if err != nil || string(b) != splitFiles["account_test.go"] {
-		return errors.New("account_test.go was changed")
-	}
-	if err := os.WriteFile(filepath.Join(dir, "hidden_test.go"), []byte(splitHidden), 0o644); err != nil {
+	if err := unchanged(dir, splitFiles, "account_test.go"); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "go", "test", "-count=1", "./...")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off", "CGO_ENABLED=0")
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = io.Writer(&out), &out
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("the tests fail: %.300s", out.Bytes())
+	if err := writeFiles(dir, map[string]string{hiddenTest: splitHidden}); err != nil {
+		return err
 	}
-	return nil
+	return goTest(ctx, dir)
+}
+
+// executable makes a file of dir a program.
+func executable(dir, name string) error {
+	return os.Chmod(filepath.Join(dir, name), 0o755)
 }

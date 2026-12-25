@@ -46,9 +46,9 @@ func run() error {
 	flag.StringVar(&o.model, "model", "claude-opus-5-6", "model, by its full name")
 	flag.StringVar(&o.effort, "effort", "medium", "effort level of the model")
 	flag.Float64Var(&o.runUSD, "run-usd", 2, "most that one run may cost")
-	flag.DurationVar(&o.timeout, "timeout", 10*time.Minute, "most that one run may take")
+	flag.DurationVar(&o.timeout, "timeout", 20*time.Minute, "most that one run may take")
 	n := flag.Int("n", 3, "runs of each task and variant")
-	only := flag.String("tasks", "", "comma-separated task names (default all)")
+	only := flag.String("tasks", "full", "comma-separated task names; full and pilot are the two sets")
 	which := flag.String("variants", "", "comma-separated variant names (default all)")
 	check := flag.Bool("check", false, "run each variant and each task once against a fake API on this machine, and show what the agent is sent")
 	paid := flag.Bool("paid", false, "start the runs, with your API key or login")
@@ -62,7 +62,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		fmt.Print(table(rs))
+		fmt.Print(tables(rs))
 		return nil
 	}
 	var err error
@@ -78,7 +78,7 @@ func run() error {
 	if _, err := os.Stat(o.kx); err != nil {
 		return fmt.Errorf("%w (make build, or give -kx)", err)
 	}
-	ts, err := pick(tasks, *only, func(t task) string { return t.name })
+	ts, err := chosen(*only)
 	if err != nil {
 		return err
 	}
@@ -160,7 +160,7 @@ loop:
 			}
 		}
 	}
-	fmt.Printf("\n%s\n%s\n", table(all), dir)
+	fmt.Printf("\n%s\n%s\n", tables(all), dir)
 	return f.Sync()
 }
 

@@ -50,17 +50,17 @@ func TestChecks(t *testing.T) {
 		{"split", "account.go", reverse, true},
 		{"split", "account_test.go", "package ledger\n", false},
 	} {
-		i := slices.IndexFunc(tasks, func(tk task) bool { return tk.name == c.task })
+		i := slices.IndexFunc(pilotTasks, func(tk task) bool { return tk.name == c.task })
 		dir := t.TempDir()
 		if c.task != "bar" { // its video is tested below
-			if err := tasks[i].setup(t.Context(), dir); err != nil {
+			if err := pilotTasks[i].setup(t.Context(), dir); err != nil {
 				t.Fatal(err)
 			}
 		}
 		if c.file != "" {
 			write(t, dir, c.file, c.text)
 		}
-		if err := tasks[i].check(t.Context(), dir); (err == nil) != c.ok {
+		if err := pilotTasks[i].check(t.Context(), dir); (err == nil) != c.ok {
 			t.Errorf("%s, %s %.40q: %v, want ok %t", c.task, c.file, c.text, err, c.ok)
 		}
 	}
@@ -82,6 +82,7 @@ func TestTasksAreWorthAsking(t *testing.T) {
 }
 
 func TestBarVideo(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		if os.Getenv("KX_REQUIRE_FFMPEG") == "1" {
 			t.Fatal("ffmpeg required here (KX_REQUIRE_FFMPEG=1)")
@@ -98,7 +99,7 @@ func TestBarVideo(t *testing.T) {
 }
 
 func TestPromptsDoNotNameKX(t *testing.T) {
-	for _, tk := range tasks {
+	for _, tk := range slices.Concat(pilotTasks, fullTasks) {
 		if strings.Contains(strings.ToLower(tk.prompt), "kx") {
 			t.Errorf("%s: %s", tk.name, tk.prompt)
 		}
@@ -152,9 +153,20 @@ func TestEnvironment(t *testing.T) {
 	if got := withoutKX(with + list + without); got != without {
 		t.Errorf("PATH %s, want %s", got, without)
 	}
-	got := cleanEnv([]string{"CLAUDECODE=1", "CLAUDE_CODE_OAUTH_TOKEN=t", "ANTHROPIC_API_KEY=k", "KX_FFMPEG=f", "PATH=p", "HOME=h", "TZ=z"})
+	got := cleanEnv([]string{"CLAUDECODE=1", "CLAUDE_CODE_OAUTH_TOKEN=t", "ANTHROPIC_API_KEY=k", "KX_FFMPEG=f", "PATH=p", "PWD=d", "OLDPWD=o", "HOME=h", "TZ=z"})
 	if want := []string{"CLAUDE_CODE_OAUTH_TOKEN=t", "ANTHROPIC_API_KEY=k", "TZ=z"}; !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+func TestTablesKeepThePilotApart(t *testing.T) {
+	got := tables([]record{{Task: "bar", Variant: "kx"}, {Task: "suite", Variant: "kx"}})
+	full, pilot, ok := strings.Cut(got, "Pilot tasks")
+	if !ok || !strings.Contains(full, "| suite |") || strings.Contains(full, "| bar |") || !strings.Contains(pilot, "| bar |") {
+		t.Errorf("%s", got)
+	}
+	if got := tables([]record{{Task: "suite", Variant: "kx"}}); strings.Contains(got, "Pilot") {
+		t.Errorf("%s", got)
 	}
 }
 
