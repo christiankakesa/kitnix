@@ -113,20 +113,20 @@ func plainPrefix(w []byte, after bool) (n, skip int, next lineState) {
 // where it starts, and skip how many bytes to leave out there.
 func findUTF16(w []byte, limit int, after bool) (n, skip int, ok bool) {
 	for from := 0; from < limit; {
-		// What is before a \r\n in UTF-16 is settled before what follows.
+		// What is before a \r\n in UTF-16 is settled before what follows, also
+		// when its line starts after the limit: it must not count for a line before.
 		crlf, to := -1, limit
 		if i := bytes.Index(w[from:], []byte("\r\x00\n\x00")); i >= 0 {
 			crlf = from + i
-			to = min(limit, crlf+2)
+			to = crlf + 2
 		}
 		if n, skip, ok := findIn(w, from, to, crlf, after); ok {
-			return n, skip, true
+			return n, skip, n < limit
 		}
-		i := bytes.IndexByte(w[max(from, to-1):], '\n')
-		if crlf < 0 || i < 0 {
+		if crlf < 0 {
 			break
 		}
-		from = max(from, to-1) + i + 1
+		from = crlf + 3 // after the \n
 	}
 	return 0, 0, false
 }
@@ -143,7 +143,7 @@ func findIn(w []byte, from, to, crlf int, after bool) (n, skip int, ok bool) {
 		} else if p > 0 && prompt < 0 {
 			prompt = s + p
 		}
-		if isUTF16(t, true) || isBlank(t, after && s == 0) {
+		if isUTF16(t, true, 0) || isBlank(t, after && s == 0) {
 			return s, 0, true
 		}
 		if s <= crlf && (crlf-s)%2 == 0 {
@@ -157,10 +157,10 @@ func findIn(w []byte, from, to, crlf int, after bool) (n, skip int, ok bool) {
 	}
 	// A character such as U+4E0A has a byte like a newline. Where it stands
 	// among the first ones of the line, it looks like the end of a plain line.
-	if fits >= 0 && isUTF16(w[fits:], false) {
+	if fits >= 0 && isUTF16(w[fits:], false, 0) {
 		return fits, 0, true
 	}
-	if w[from] == 0 && isUTF16(w[from+1:], true) {
+	if w[from] == 0 && isUTF16(w[from+1:], true, 0) {
 		return from, 1, true // half of a newline is left from the line before
 	}
 	return prompt, 0, prompt >= 0
@@ -179,7 +179,10 @@ func promptEnd(t []byte) int {
 		return 0
 	}
 	text := t[:nul-1] // the NUL is the second byte of an ASCII character
-	if bytes.IndexByte(text, '\n') >= 0 || !isPlain(text) || !utf8.Valid(text) || isOneScript(text) || !isUTF16(t[nul-1:], true) {
+	if bytes.IndexByte(text, '\n') >= 0 || !isPlain(text) || !utf8.Valid(text) || isOneScript(text) {
+		return 0
+	}
+	if !isUTF16(t[nul-1:], true, -1) {
 		return 0
 	}
 	return nul - 1
@@ -192,7 +195,7 @@ func isBlank(t []byte, after bool) bool {
 		return false
 	}
 	// The NUL can also be the first byte of a character such as U+4E00.
-	return isUTF16(t[2:], true) || after && !isUTF16(t[1:], false)
+	return isUTF16(t[2:], true, 0) || after && !isUTF16(t[1:], false, 0)
 }
 
 // isUTF16 reports whether t starts with a line in UTF-16LE. Strict, it also
@@ -201,10 +204,11 @@ func isBlank(t []byte, after bool) bool {
 // Plain text with a NUL after each name, as git ls-files -z prints it, has the
 // same bytes in places. But only UTF-16 has three ASCII characters in a row with
 // a NUL after each, unless the names have one character, or a \r\n with NULs.
-func isUTF16(t []byte, strict bool) bool {
+// Run counts the ones in a row. It starts at -1 where the first can be the last
+// letter of a name.
+func isUTF16(t []byte, strict bool, run int) bool {
 	var (
 		e    evidence
-		run  int  // ASCII characters up to here
 		high bool // the last unit was the first half of a surrogate pair
 		n    int
 	)
@@ -246,12 +250,13 @@ func isUTF16(t []byte, strict bool) bool {
 		}
 		run = 0
 		switch {
-		case c == 0x2500, c == 0x4e00, hi == 0x30, hi == 0x09: // ─, 一, kana, Hindi
+		case c == 0x2500, c == 0x2550, c == 0x4e00, hi == 0x30, hi == 0x09: // ─, ═, 一, kana, Hindi
 		case lo == 0:
 			e.shifted++
 			e.ascii++
 		case lo < utf8.RuneSelf && hi < utf8.RuneSelf && !isControl(lo) && !isControl(hi):
 			e.ascii++
+			run = -1
 		default:
 			e.wide++
 		}
@@ -261,23 +266,28 @@ func isUTF16(t []byte, strict bool) bool {
 
 // evidence is what the code units of a text say about it.
 type evidence struct {
-	narrow  int // below U+0100: a character with a NUL after it
-	runs    int // the narrow ones that follow two others
-	ascii   int // two bytes of ASCII text, so more likely plain
-	wide    int // other characters
-	shifted int // a NUL, then a byte: UTF-16 read from the wrong byte
+	narrow  int  // below U+0100: a character with a NUL after it
+	runs    int  // the narrow ones that follow two others
+	ascii   int  // two bytes of ASCII text, so more likely plain
+	wide    int  // other characters
+	shifted int  // a NUL, then a byte: UTF-16 read from the wrong byte
+	broken  bool // the text is not plain, and so is no longer one
 }
 
 // enough reports whether there is more to say that text is UTF-16 than that it
 // is plain.
-func (e evidence) enough(text []byte) bool {
+func (e *evidence) enough(text []byte) bool {
 	if e.shifted > e.narrow {
 		return false
 	}
 	if 4*e.runs > e.ascii {
 		return true
 	}
-	return 4*e.runs+e.wide > e.ascii && !isPlain(text)
+	if 4*e.runs+e.wide <= e.ascii {
+		return false
+	}
+	e.broken = e.broken || !isPlain(text)
+	return e.broken
 }
 
 // isPlain reports whether b is UTF-8 without control characters but NUL.

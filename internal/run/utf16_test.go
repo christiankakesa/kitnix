@@ -41,6 +41,10 @@ func TestUTF16Reader(t *testing.T) {
 		{"Korean, Arabic, Thai", toUTF16("배포판이 없습니다.\r\nلا يوجد توزيع\r\nไม่พบ\r\n"), "배포판이 없습니다.\r\nلا يوجد توزيع\r\nไม่พบ\r\n"},
 		{"table", toUTF16("a ─ b\r\n─────\r\n10%\b\b\b20%\r\n"), "a ─ b\r\n─────\r\n10%\b\b\b20%\r\n"},
 		{"apostrophe, no newline", toUTF16("Don’t stop"), "Don’t stop"},
+		{"double line", toUTF16(strings.Repeat("═", 40) + "\r\n"), strings.Repeat("═", 40) + "\r\n"},
+		{"U+FEFF in a line", toUTF16("one\ufefftwo\r\n"), "one\ufefftwo\r\n"},
+		{"half a newline before", "\x00" + toUTF16(wsl), wsl},
+		{"short Chinese word first", toUTF16("中字 Linux\r\n"), "中字 Linux\r\n"},
 		{"emoji", toUTF16("done 😀\r\n😀\r\n"), "done 😀\r\n😀\r\n"},
 		{"half a pair, late", toUTF16(strings.Repeat("ab é ", 1000)) + "\x3d\xd8\r\x00\n\x00", strings.Repeat("ab é ", 1000) + "\ufffd\r\n"},
 		{"starts like ASCII", toUTF16("中 Linux\r\n"), "中 Linux\r\n"},
@@ -72,6 +76,9 @@ func TestUTF16ReaderKeepsPlain(t *testing.T) {
 		"git log -z":           "foo\x00barr\n\x00fix: x\n\nbody\n\x00second\n\n\x00third\n",
 		"git status -z":        "M  a.go\x00A  b.txt\x00?? c\x00",
 		"git diff -z":          "M\x00foo\x00A\x00b.c\x00D\x00a.c\x00M\x00main.go\x00",
+		"git diff -z, short":   "M\x00lib\x00A\x00x\x00",
+		"git check-ignore -z":  "a/.gitignore\x001\x00*\x00a/x\x00",
+		"git grep -z --column": "main.go\x003\x001\x00}\nmain.go\x007\x002\x00}\n",
 		"Latin-1 names":        "README\x00Makefile\x00caf\xe9.txt\x00src/a.c\x00",
 		"Latin-1, diff -z":     "M\x00caf\xe9.txt\x00A\x00b.txt\x00",
 		"NUL after blank line": "a\n\n\x00b\n",
@@ -87,6 +94,26 @@ func TestUTF16ReaderKeepsPlain(t *testing.T) {
 		"code page, odd lines": "caf\xe9\nth\xe9s\n",
 	} {
 		checkReader(t, name, in, in)
+	}
+}
+
+// A message is found wherever it starts, and the plain lines around it stay.
+func TestUTF16ReaderEveryOffset(t *testing.T) {
+	for _, line := range []string{"plain outpu\n", "x\n", "\n", "caf\xe9 au lait\r\n", "сборка\n"} {
+		for _, msg := range []string{"There is no distribution.\r\nError code: 1\r\n", "上海 的 Linux\r\n没有不上\r\n", "Дистрибутив не найден\r\n"} {
+			for n := 3400; n < 4300; n++ {
+				before := strings.Repeat("y", n%len(line)) + "\n" + strings.Repeat(line, n/len(line))
+				after := strings.Repeat(line, 6000/len(line))
+				want := before + msg + after
+				if got := readAll(t, before+toUTF16(msg)+after); got != want {
+					i := 0
+					for i < min(len(got), len(want)) && got[i] == want[i] {
+						i++
+					}
+					t.Fatalf("%q, then %q at %d: from byte %d %.60q, want %.60q", line, msg, len(before), i, got[i:], want[i:])
+				}
+			}
+		}
 	}
 }
 
@@ -210,6 +237,7 @@ func BenchmarkUTF16Reader(b *testing.B) {
 		"log-z":   strings.Repeat("fix: x\n\nbody\n\x00", 300_000),
 		"utf16":   toUTF16(strings.Repeat("a line of usual output from wsl.exe\r\n", 50_000)),
 		"chinese": toUTF16(strings.Repeat("适用于 Linux 的上海子系统\r\n", 100_000)),
+		"latin1":  strings.Repeat("a\x00a\x00\n\n"+strings.Repeat("\xe9\xe9\n", 6), 10_000),
 	} {
 		b.Run(name, func(b *testing.B) {
 			b.SetBytes(int64(len(in)))
