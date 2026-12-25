@@ -24,6 +24,12 @@ func TestGolden(t *testing.T) {
 		{Name: "max_entries", Args: []string{"tree", "--max-entries", "3", "-d", "1"}},
 		{Name: "hidden_noignore", Args: []string{"tree", "--hidden", "--no-ignore", "-d", "1"}},
 		{Name: "paged", Args: []string{"tree", "--limit", "4"}},
+		{Name: "several", Args: []string{"tree", "util/deep", "util", "-d", "1"}},
+		{Name: "several_one_bad", Args: []string{"tree", "util/deep", "nope", "main.go"}},
+		{Name: "several_all_bad", Args: []string{"tree", "main.go", "nope"}},
+		{Name: "several_json", Args: []string{"tree", "util/deep", "util", "nope", "--json", "-d", "1"}},
+		{Name: "several_glob", Args: []string{"tree", "util/deep", "util", "nope", "-g", "*"}},
+		{Name: "several_glob_json", Args: []string{"tree", "util/deep", "util", "nope", "-g", "*.go", "--json"}},
 		{Name: "file", Args: []string{"tree", "main.go"}},
 		{Name: "missing", Args: []string{"tree", "nope"}},
 		{Name: "json", Args: []string{"tree", "util", "--json", "-d", "1"}},
@@ -67,27 +73,31 @@ func TestPagesPastMaxEntries(t *testing.T) {
 			}
 		}
 	}
-	args := []string{"tree", "--max-entries", "5", "--limit", "6"}
-	got := map[string]int{}
-	for calls := 0; args != nil; calls++ {
-		if calls == 20 {
-			t.Fatal("the next: hints do not end")
-		}
-		out := testutil.Exec(t, app.Registry(), dir, args...)
-		args = nil
-		for line := range strings.Lines(out.Stdout) {
-			name, _, _ := strings.Cut(strings.TrimSpace(line), " ")
-			if want[name] {
-				got[name]++
+	for _, first := range [][]string{
+		{"tree", "--max-entries", "5", "--limit", "6"},
+		{"tree", "a", "b", "--max-entries", "5", "--limit", "6"},
+	} {
+		args, got := first, map[string]int{}
+		for calls := 0; args != nil; calls++ {
+			if calls == 20 {
+				t.Fatalf("%q: the next: hints do not end", first)
 			}
-			if _, next, ok := strings.Cut(strings.TrimSpace(line), "next: kx "); ok {
-				args = strings.Fields(next)
+			out := testutil.Exec(t, app.Registry(), dir, args...)
+			args = nil
+			for line := range strings.Lines(out.Stdout) {
+				name, _, _ := strings.Cut(strings.TrimSpace(line), " ")
+				if want[name] {
+					got[name]++
+				}
+				if _, next, ok := strings.Cut(strings.TrimSpace(line), "next: kx "); ok {
+					args = strings.Fields(next)
+				}
 			}
 		}
-	}
-	for name := range want {
-		if got[name] == 0 {
-			t.Errorf("%s is on no page", name)
+		for name := range want {
+			if got[name] == 0 {
+				t.Errorf("%q: %s is on no page", first, name)
+			}
 		}
 	}
 }
@@ -172,6 +182,8 @@ func TestUnreadable(t *testing.T) {
 		{[]string{"tree", "-g", "*.go"}, 0, "1 not readable: a/locked/"},
 		{[]string{"tree", "a", "-g", "*.rs"}, 1, "1 not readable: a/locked/"},
 		{[]string{"tree", "a/locked"}, 3, "a/locked: permission denied"},
+		{[]string{"tree", "a/locked", "a"}, 0, "skipped: a/locked: permission denied"},
+		{[]string{"tree", "a/locked", "a", "-g", "*.go"}, 0, "skipped: a/locked: permission denied"},
 		{[]string{"symbols", "."}, 0, "skipped: a/locked: permission denied"},
 		{[]string{"symbols", "a/locked"}, 3, "a/locked: permission denied"},
 		{[]string{"symbols", "a/locked", "f.go"}, 0, "func F()"},

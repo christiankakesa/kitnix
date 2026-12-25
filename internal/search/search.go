@@ -36,7 +36,7 @@ func Command() *core.Command {
 			{Name: "path", Usage: "files or directories (default .)", Variadic: true},
 		},
 		Flags: []core.Flag{
-			{Name: "glob", Short: "g", Kind: core.Strings, Usage: "only paths matching; !glob excludes; repeatable"},
+			{Name: "glob", Short: "g", Kind: core.Strings, Usage: "only paths matching; !glob excludes"},
 			{Name: "ignore-case", Short: "i", Kind: core.Bool, Usage: "case-insensitive"},
 			{Name: "fixed", Short: "F", Kind: core.Bool, Usage: "literal text, not a regex"},
 			{Name: "word", Short: "w", Kind: core.Bool, Usage: "whole words only"},

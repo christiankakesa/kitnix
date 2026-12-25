@@ -21,17 +21,17 @@ import (
 func Command() *core.Command {
 	return &core.Command{
 		Name:    "tree",
-		Summary: "directory tree with file counts and sizes; respects .gitignore",
-		Args:    []core.Arg{{Name: "path", Usage: "directory (default .)"}},
+		Summary: "directory tree: file counts, sizes; respects .gitignore",
+		Args:    []core.Arg{{Name: "path", Usage: "directories (default .)", Variadic: true}},
 		Flags: []core.Flag{
-			{Name: "depth", Short: "d", Kind: core.Int, Default: "2", Usage: "levels to expand"},
+			{Name: "depth", Short: "d", Kind: core.Int, Default: "2", Usage: "levels"},
 			{Name: "dirs", Kind: core.Bool, Usage: "directories only"},
-			{Name: "max-entries", Kind: core.Int, Default: "30", Usage: "entries per directory"},
+			{Name: "max-entries", Kind: core.Int, Default: "30", Usage: "per directory"},
 			{Name: "glob", Short: "g", Kind: core.Strings, Usage: "list matching files, any depth; !glob excludes"},
 			{Name: "hidden", Kind: core.Bool, Usage: "include dot files"},
 			{Name: "no-ignore", Kind: core.Bool, Usage: "include ignored files"},
 		},
-		Examples: []string{"kx tree internal --depth 3 --dirs", "kx tree -g '*.test.ts'"},
+		Examples: []string{"kx tree cmd internal -g '*.test.ts'"},
 		Run:      run,
 	}
 }
@@ -52,8 +52,9 @@ type Node struct {
 	Unreadable bool
 }
 
-// Build walks root and returns its tree. truncated is true if MaxWalk was hit.
-func Build(root string, opt fsx.WalkOptions) (n *Node, truncated bool, err error) {
+// Build walks root and returns its tree. truncated is true if there were more
+// than most entries.
+func Build(root string, opt fsx.WalkOptions, most int) (n *Node, truncated bool, err error) {
 	top := &Node{Name: ".", Dir: true}
 	byRel := map[string]*Node{"": top}
 	count := 0
@@ -64,7 +65,7 @@ func Build(root string, opt fsx.WalkOptions) (n *Node, truncated bool, err error
 	}
 	err = fsx.Walk(root, opt, func(e fsx.Entry) error {
 		count++
-		if count > MaxWalk {
+		if count > most {
 			truncated = true
 			return filepath.SkipAll
 		}
@@ -193,6 +194,24 @@ func Lines(root *Node, depth, maxEntries int, dirsOnly bool) []Entry {
 	return out
 }
 
+// rootLines are the Lines of a folder, with paths that start with the one given.
+func rootLines(root *Node, given string, depth, maxEntries int, dirsOnly bool) []Entry {
+	all := Lines(root, depth, maxEntries, dirsOnly)
+	if given == "." {
+		return all
+	}
+	for i := 1; i < len(all); i++ {
+		suffix := ""
+		if all[i].Dir {
+			suffix = "/"
+		}
+		all[i].Path = fsx.Display(given, all[i].Path) + suffix
+	}
+	all[0].Path = filepath.ToSlash(given)
+	all[0].text = filepath.ToSlash(given) + " " + dirSummary(root)
+	return all
+}
+
 func dirSummary(n *Node) string {
 	if n.Unreadable {
 		return "not readable"
@@ -226,8 +245,66 @@ func vcsSummary(vcs map[string]int) string {
 	return strings.Join(names, ", ")
 }
 
+// folder is a directory to list: its path as given, and the one to open.
+type folder struct{ given, osPath string }
+
+// folders checks the paths of a call. One bad path among several should not
+// hide the others: it is only an error when all are bad.
+func folders(in *core.Input) (good []folder, skipped []string, err error) {
+	paths := in.Args
+	if len(paths) == 0 {
+		paths = []string{"."}
+	}
+	for _, p := range paths {
+		if p == "" {
+			p = "."
+		}
+		f := folder{p, in.Path(p)}
+		st, statErr := os.Stat(f.osPath)
+		switch {
+		case statErr != nil:
+			err = core.PathErr(p, statErr)
+		case !st.IsDir():
+			err = core.Errf(core.ExitUsage, "kx read "+core.Quote(p), "%s is a file, not a directory", p)
+		default:
+			good = append(good, f)
+			continue
+		}
+		skipped = append(skipped, core.AsError(err).Msg)
+	}
+	if len(good) > 0 {
+		err = nil
+	}
+	return good, skipped, err
+}
+
+// addRoots says in the data of a result which folders were listed, and which
+// not. One folder is "root", as it was before there could be several.
+func addRoots(data map[string]any, in *core.Input, listed []folder, skipped []string) {
+	if len(in.Args) < 2 {
+		data["root"] = filepath.ToSlash(listed[0].given)
+		return
+	}
+	roots := make([]string, len(listed))
+	for i, f := range listed {
+		roots[i] = filepath.ToSlash(f.given)
+	}
+	data["roots"] = roots
+	if len(skipped) > 0 {
+		data["skipped"] = skipped
+	}
+}
+
+func skippedLines(skipped []string) []string {
+	lines := make([]string, len(skipped))
+	for i, s := range skipped {
+		lines[i] = "skipped: " + s
+	}
+	return lines
+}
+
 // listFiles is the tree with --glob: the matching files, one path per line.
-func listFiles(in *core.Input, p, osPath string) (*core.Result, error) {
+func listFiles(in *core.Input, dirs []folder, skipped []string) (*core.Result, error) {
 	for _, f := range []string{"dirs", "max-entries"} {
 		if in.IsSet(f) {
 			call := map[string]string{"dirs": "", "max-entries": ""}
@@ -243,34 +320,57 @@ func listFiles(in *core.Input, p, osPath string) (*core.Result, error) {
 	}
 	files, size, count, truncated := []Entry{}, int64(0), 0, false
 	var unreadable []string
-	opt := fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"),
-		OnUnreadable: func(rel string, _ error) { unreadable = append(unreadable, fsx.Display(p, rel)+"/") }}
-	err := fsx.Walk(osPath, opt, func(e fsx.Entry) error {
-		if count++; count > MaxWalk {
-			truncated = true
-			return filepath.SkipAll
+	var listed []folder
+	var failed error
+	seen := map[string]bool{} // a file below two of the folders is listed once
+	for _, d := range dirs {
+		if truncated {
+			skipped = append(skipped, d.given+": not reached")
+			continue
 		}
-		if e.Dir || in.IsSet("depth") && strings.Count(e.Rel, "/") >= in.Int("depth") || !globs.Match(e.Rel, fsx.Display(p, e.Rel)) {
-			return nil
-		}
-		f := Entry{Path: fsx.Display(p, e.Rel)}
-		f.text = f.Path + "@"
-		if e.D.Type()&os.ModeSymlink == 0 {
-			if info, err := e.D.Info(); err == nil {
-				f.Size = info.Size()
+		opt := fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"),
+			OnUnreadable: func(rel string, _ error) { unreadable = append(unreadable, fsx.Display(d.given, rel)+"/") }}
+		err := fsx.Walk(d.osPath, opt, func(e fsx.Entry) error {
+			if count++; count > MaxWalk {
+				truncated = true
+				return filepath.SkipAll
 			}
-			f.text = f.Path + " " + fsx.HumanSize(f.Size)
+			f := Entry{Path: fsx.Display(d.given, e.Rel)}
+			if e.Dir || in.IsSet("depth") && strings.Count(e.Rel, "/") >= in.Int("depth") || !globs.Match(e.Rel, f.Path) {
+				return nil
+			}
+			if len(dirs) > 1 {
+				key := filepath.Clean(e.Path)
+				if seen[key] {
+					return nil
+				}
+				seen[key] = true
+			}
+			f.text = f.Path + "@"
+			if e.D.Type()&os.ModeSymlink == 0 {
+				if info, err := e.D.Info(); err == nil {
+					f.Size = info.Size()
+				}
+				f.text = f.Path + " " + fsx.HumanSize(f.Size)
+			}
+			size += f.Size
+			files = append(files, f)
+			return nil
+		})
+		if err != nil {
+			failed = core.PathErr(d.given, err)
+			skipped = append(skipped, core.AsError(failed).Msg)
+			continue
 		}
-		size += f.Size
-		files = append(files, f)
-		return nil
-	})
-	if err != nil {
-		return nil, core.PathErr(p, err)
+		listed = append(listed, d)
+	}
+	if len(listed) == 0 {
+		return nil, failed
 	}
 	start, end := in.Window(len(files))
 	res := &core.Result{Lines: []string{plural(len(files), "file") + ", " + fsx.HumanSize(size)}}
-	data := map[string]any{"root": filepath.ToSlash(p), "entries": files[start:end], "files": len(files), "size": size, "partial": truncated}
+	data := map[string]any{"entries": files[start:end], "files": len(files), "size": size, "partial": truncated}
+	addRoots(data, in, listed, skipped)
 	if len(files) == 0 {
 		res.Exit, res.Lines = core.ExitNoMatch, []string{"no files"}
 		if hint := globs.Hint(); hint != "" {
@@ -292,6 +392,7 @@ func listFiles(in *core.Input, p, osPath string) (*core.Result, error) {
 		res.Footer = append(res.Footer, fmt.Sprintf("%d not readable: %s", n, names))
 		data["unreadable"] = unreadable
 	}
+	res.Footer = append(res.Footer, skippedLines(skipped)...)
 	res.Data = data
 	res.Page = core.OffsetPage("files", start, end, len(files), 1)
 	res.Page.Items = "entries"
@@ -299,45 +400,41 @@ func listFiles(in *core.Input, p, osPath string) (*core.Result, error) {
 }
 
 func run(_ context.Context, in *core.Input) (*core.Result, error) {
-	p := in.Arg(0)
-	if p == "" {
-		p = "."
-	}
 	depth, maxEntries := in.Int("depth"), in.Int("max-entries")
 	if depth < 1 || maxEntries < 1 {
 		return nil, core.UsageErr("use --depth 1 or more and --max-entries 1 or more", "--depth and --max-entries must be positive")
 	}
-	osPath := in.Path(p)
-	st, err := os.Stat(osPath)
+	dirs, skipped, err := folders(in)
 	if err != nil {
-		return nil, core.PathErr(p, err)
-	}
-	if !st.IsDir() {
-		return nil, core.Errf(core.ExitUsage, "kx read "+core.Quote(p), "%s is a file, not a directory", p)
+		return nil, err
 	}
 	if in.IsSet("glob") {
-		return listFiles(in, p, osPath)
+		return listFiles(in, dirs, skipped)
 	}
 	vcs := map[string]int{}
-	root, truncated, err := Build(osPath, fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"),
-		OnVCS: func(name string) { vcs[name]++ }})
-	if err != nil {
-		return nil, core.PathErr(p, err)
-	}
-	if p != "." {
-		root.Name = p
-	}
-	all := Lines(root, depth, maxEntries, in.Bool("dirs"))
-	if p != "." {
-		for i := 1; i < len(all); i++ {
-			suffix := ""
-			if all[i].Dir {
-				suffix = "/"
-			}
-			all[i].Path = fsx.Display(p, all[i].Path) + suffix
+	opt := fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"), OnVCS: func(name string) { vcs[name]++ }}
+	var all []Entry
+	var listed []folder
+	var failed error
+	sum, truncated := Node{}, false // of all folders
+	for _, d := range dirs {
+		if truncated {
+			skipped = append(skipped, d.given+": not reached")
+			continue
 		}
-		all[0].Path = filepath.ToSlash(p)
-		all[0].text = filepath.ToSlash(p) + " " + dirSummary(root)
+		root, cut, err := Build(d.osPath, opt, MaxWalk-sum.Files-sum.Dirs)
+		if err != nil {
+			failed = core.PathErr(d.given, err)
+			skipped = append(skipped, core.AsError(failed).Msg)
+			continue
+		}
+		truncated = cut
+		listed = append(listed, d)
+		sum.Files, sum.Dirs, sum.Size = sum.Files+root.Files, sum.Dirs+root.Dirs, sum.Size+root.Size
+		all = append(all, rootLines(root, d.given, depth, maxEntries, in.Bool("dirs"))...)
+	}
+	if len(listed) == 0 {
+		return nil, failed
 	}
 	start, end := in.Window(len(all))
 	res := &core.Result{}
@@ -347,8 +444,9 @@ func run(_ context.Context, in *core.Input) (*core.Result, error) {
 	if truncated {
 		res.Footer = append(res.Footer, fmt.Sprintf("… stopped after %d entries; totals are partial. next: run kx tree on a subdirectory", MaxWalk))
 	}
-	data := map[string]any{"root": filepath.ToSlash(p), "entries": all[start:end], "files": root.Files,
-		"dirs": root.Dirs, "size": root.Size, "partial": truncated}
+	res.Footer = append(res.Footer, skippedLines(skipped)...)
+	data := map[string]any{"entries": all[start:end], "files": sum.Files, "dirs": sum.Dirs, "size": sum.Size, "partial": truncated}
+	addRoots(data, in, listed, skipped)
 	if len(vcs) > 0 {
 		res.Footer = append([]string{"not shown: " + vcsSummary(vcs)}, res.Footer...)
 		data["vcs_skipped"] = vcs

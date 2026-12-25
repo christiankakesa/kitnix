@@ -55,11 +55,16 @@ and files and directories that cannot be read. With `--json` they are under
 ```sh
 kx tree                                  # 2 levels, with file counts and sizes
 kx tree internal --depth 3 --dirs
+kx tree cmd internal                     # several folders, one after the other
 kx tree --glob '*.test.ts'               # find files by name, at any depth
 ```
 
 A directory that cannot be read says `not readable` (`unreadable` with `--json`)
 instead of its counts; with `--glob`, the last line names it.
+
+Of several folders, those that cannot be listed are named on a `skipped:` line; the
+call fails only when that is all of them. `--json` then has `roots` instead of
+`root`, `skipped`, and totals over all folders.
 
 ## edit
 

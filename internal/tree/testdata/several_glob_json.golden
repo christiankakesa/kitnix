@@ -1,0 +1,3 @@
+$ kx tree util/deep util nope -g '*.go' --json
+{"ok":true,"data":{"entries":[{"path":"util/strings.go","size":304},{"path":"util/strings_test.go","size":141}],"files":2,"partial":false,"roots":["util/deep","util"],"size":445,"skipped":["nope: no such file or directory"]},"page":{"unit":"files","start":0,"end":2,"total":2}}
+[exit 0]
