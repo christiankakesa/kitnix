@@ -141,6 +141,12 @@ func TestFullSetRefuses(t *testing.T) {
 	late[4].frame += 7
 	other[4].shape = "cross"
 	cache := strings.Replace(callsCache, "Get(key string)", "Find(key string)", 1)
+	renamed := callsFiles(false)
+	for name, text := range renamed {
+		if name != "cache/cache.go" {
+			renamed[name] = strings.NewReplacer("s.Get", "s.Lookup", ") Get(", ") Lookup(").Replace(text)
+		}
+	}
 
 	for _, c := range []struct {
 		task, name string
@@ -150,6 +156,7 @@ func TestFullSetRefuses(t *testing.T) {
 		{"calls", "Get is left", without(callsFiles(true), "store/store.go")},
 		{"calls", "a condition is turned round", replaced(callsFiles(true), "basket/daily.go", "err == nil", "err != nil")},
 		{"calls", "the cache was changed, too", map[string]string{"cache/cache.go": cache}},
+		{"calls", "Get has another name", renamed},
 		{"configs", "a row is missing", map[string]string{"problems.csv": strings.Join(slices.Delete(slices.Clone(csv), 3, 4), "")}},
 		{"configs", "a row is there twice", map[string]string{"problems.csv": strings.Join(csv, "") + csv[2]}},
 		{"configs", "another container", map[string]string{"problems.csv": strings.Join(csv, "") + "web,audit,proxy,no-limit\n"}},
@@ -162,6 +169,7 @@ func TestFullSetRefuses(t *testing.T) {
 		{"schedule", "a run at the end is left out", replaced(right, "schedule.go", "at <= to", "at < to || at == from")},
 		{"schedule", "a week cannot be passed", replaced(right, "schedule.go", "a < 0 || b < 0", "a < 0 || b < a")},
 		{"schedule", "the same time again", replaced(right, "schedule.go", "run.After(after)", "!run.Before(after)")},
+		{"schedule", "it gives up after some weeks", replaced(right, "schedule.go", "\t\tif !days[day.Weekday()]", "\t\tif day.Sub(after) > 40*24*time.Hour {\n\t\t\treturn time.Time{}, fmt.Errorf(\"no run\")\n\t\t}\n\t\tif !days[day.Weekday()]")},
 		{"slides", "one starts late", map[string]string{"slides.csv": slidesCSV(late)}},
 		{"slides", "another shape", map[string]string{"slides.csv": slidesCSV(other)}},
 		{"slides", "one is missing", map[string]string{"slides.csv": slidesCSV(slides[:8])}},
@@ -187,12 +195,36 @@ func TestFullSetRefuses(t *testing.T) {
 	}
 }
 
+// Whatever names an agent chooses, and wherever it leaves tests of its own.
+func TestHiddenTestsDoNotClash(t *testing.T) {
+	t.Parallel()
+	const clash = "\n\nimport \"testing\"\n\ntype plan struct{}\n\nfunc show(string) string { return \"\" }\n\nfunc TestHidden(t *testing.T) { _, _ = plan{}, show(\"\") }\n\nfunc TestHiddenRuns(t *testing.T) {}\n"
+	for name, own := range map[string]map[string]string{
+		"calls":    {"regress_test.go": "package main" + clash, "store/hidden_test.go": "package store" + clash},
+		"schedule": {"schedule_test.go": "package schedule" + clash, "hidden_test.go": "package schedule_test" + clash},
+		"suite":    {"parse/parse_test.go": "package parse" + clash, "parse/hidden_test.go": "package parse_test" + clash},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tk := full(t, name)
+			dir := ready(t, tk)
+			do(t, dir, tk.right())
+			if err := writeFiles(dir, own); err != nil {
+				t.Fatal(err)
+			}
+			if err := tk.check(t.Context(), dir); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
 // Before the work, the callers return what the hidden test wants after it.
 func TestCallsKeepWhatTheyReturn(t *testing.T) {
 	t.Parallel()
 	dir := ready(t, full(t, "calls"))
-	hidden := strings.Replace(callsHidden(), `t.Error("Get is still there")`, `t.Log("Get is still there")`, 1)
-	if err := writeFiles(dir, map[string]string{"hidden_test.go": hidden}); err != nil {
+	hidden := strings.Replace(callsHidden(), `t.Errorf("Get is still there`, `t.Logf("Get is still there`, 1)
+	if err := writeFiles(dir, map[string]string{hiddenTest: hidden}); err != nil {
 		t.Fatal(err)
 	}
 	if err := goTest(t.Context(), dir); err != nil {
@@ -450,7 +482,7 @@ func TestPausesFromTheSound(t *testing.T) {
 		}
 	})
 	// Whatever limit between the noise and the voice an agent takes.
-	for _, limit := range []string{"-38dB", "-35dB", "-30dB", "-25dB"} {
+	for _, limit := range []string{"-40dB", "-35dB", "-30dB", "-25dB"} {
 		t.Run("ffmpeg at "+limit, func(t *testing.T) {
 			needFFmpeg(t)
 			out, err := exec.CommandContext(t.Context(), "ffmpeg", "-nostdin", "-i", filepath.Join(dir, "interview.wav"), "-af", "silencedetect=noise="+limit+":d=0.7", "-f", "null", "-").CombinedOutput()
@@ -611,6 +643,9 @@ func TestChosen(t *testing.T) {
 		if ts, err := chosen(list); err != nil || len(ts) != want {
 			t.Errorf("%q: %d tasks, %v, want %d", list, len(ts), err, want)
 		}
+	}
+	if ts, err := chosen("bar,"); err != nil || len(ts) != 1 {
+		t.Errorf("a comma at the end: %d tasks, %v", len(ts), err)
 	}
 	if ts, err := chosen("bar,nothing"); err == nil {
 		t.Errorf("a task that is not there: %d tasks", len(ts))

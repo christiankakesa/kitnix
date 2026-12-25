@@ -18,7 +18,7 @@ import (
 
 const slidesPrompt = `slides.mp4 shows one slide after the other, each with one large shape: a circle, a square, a triangle, a cross or a star.
 
-Write slides.csv with the header start,shape and one row for each slide, in order: the time in seconds at which it appears, and its shape.`
+Write slides.csv with the header start,shape and one row for each slide, in order: the time in seconds at which it appears, to a tenth of a second, and its shape.`
 
 const (
 	slidesFPS    = 20

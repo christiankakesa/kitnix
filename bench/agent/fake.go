@@ -131,7 +131,7 @@ func checkAll(ctx context.Context, o options, ts []task, vs []variant) error {
 	defer func() { _ = errors.Join(left.Close(), os.Remove(left.Name())) }()
 	for _, v := range vs {
 		api.seen, api.script = nil, []call{
-			{"Bash", fmt.Sprintf(`{"command":"command -v kx || echo no-kx-here; test ! -e %s || echo shared-tmp","description":"Look for kx"}`, left.Name())},
+			{"Bash", fmt.Sprintf(`{"command":"command -v kx || echo no-kx-here; test ! -e %s || echo shared-tmp; test ! -e %s/bench || echo sees-answers; echo $PWD $OLDPWD","description":"Look for kx"}`, left.Name(), o.root)},
 			{"Write", `{"file_path":"new.txt","content":"text"}`},
 		}
 		if v.instructions != "" {
@@ -242,6 +242,9 @@ func checkVariant(ctx context.Context, o options, v variant, api *fakeAPI) error
 	}
 	if strings.Contains(rs[0], "shared-tmp") {
 		return errors.New("the runs share /tmp, so one can find the files of another: install bubblewrap (bwrap), on Linux")
+	}
+	if strings.Contains(rs[0], "sees-answers") || strings.Contains(rs[0], o.root) {
+		return fmt.Errorf("a run can see the repository, which has the answers, or is told where it is: %s", rs[0])
 	}
 	if want && !strings.Contains(rs[3], "text") {
 		return fmt.Errorf("kx read over MCP: %s", rs[3])

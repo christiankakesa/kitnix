@@ -18,7 +18,7 @@ import (
 
 const pausesPrompt = `interview.wav is a recording of someone who speaks, with a little noise in the background.
 
-Write pauses.csv with the header start,end and one row for each pause of more than 0.7 seconds, in order: when it starts and ends, in seconds.`
+Write pauses.csv with the header start,end and one row for each pause of more than 0.7 seconds, in order: when it starts and ends, in seconds, to a tenth of a second.`
 
 const (
 	pausesRate  = 16000
@@ -62,9 +62,9 @@ func pausesCSV(ps []pause) string {
 }
 
 // pausesSetup writes syllables of a buzzing voice, at about -20 dBFS, over a
-// noise at -47 dBFS. That is above the limit below which tools take a sound for
-// silence when they are not told one (ffmpeg: -60 dB, kx: -50 dB). The noise has
-// no peaks above -39 dBFS: a tool that looks at single samples would find some
+// noise with peaks of -43 dBFS. That is above the limit below which tools take a
+// sound for silence when they are not told one (ffmpeg: -60 dB, kx: -50 dB).
+// Higher peaks are cut off: a tool that looks at single samples would find them
 // in a pause and split it.
 func pausesSetup(_ context.Context, dir string) error {
 	parts, length := speech()
@@ -77,7 +77,7 @@ func pausesSetup(_ context.Context, dir string) error {
 		for k < len(parts) && t > parts[k].end {
 			k++
 		}
-		v := 0.0047 * max(-2.4, min(2.4, rng.NormFloat64()))
+		v := 0.0033 * max(-2.2, min(2.2, rng.NormFloat64()))
 		if k < len(parts) && t >= parts[k].start {
 			in := t - parts[k].start
 			phase += 2 * math.Pi * (120 + 25*math.Sin(2*in)) / pausesRate

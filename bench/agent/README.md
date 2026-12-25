@@ -62,7 +62,8 @@ first request of each variant, and fails if
 
 - the variant without kx is told of kx, or finds one in its shell;
 - another one is not told, or cannot call kx in the shell or over MCP;
-- a run can see the files that another one left in `/tmp`;
+- a run can see the files that another one left in `/tmp`, or this repository, which
+  has the answers;
 - a right answer to a task is not found right;
 - a refused key does not stop the runs.
 

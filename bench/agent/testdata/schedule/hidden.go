@@ -1,9 +1,11 @@
-package schedule
+package hiddencheck
 
 import (
 	"strings"
 	"testing"
 	"time"
+
+	"example.com/schedule"
 )
 
 // plan says for each schedule when it runs, apart from the text of it.
@@ -23,6 +25,11 @@ func (p plan) runs(t time.Time) bool {
 
 func TestHiddenRuns(t *testing.T) {
 	zone := time.FixedZone("east", 5*3600+1800)
+	var mondays []string // of almost half a year
+	for i := range 25 {
+		mondays = append(mondays, time.Date(2026, 12, 21+7*i, 0, 0, 0, 0, time.UTC).Format("2006-01-02"))
+	}
+	holidays := strings.Join(mondays, ",")
 	for _, p := range []plan{
 		{"every 15m", 15, 0, 1439, "", ""},
 		{"every 5h", 300, 0, 1439, "", ""},
@@ -38,6 +45,7 @@ func TestHiddenRuns(t *testing.T) {
 		{"every 45m from 12:00 to 12:00 on tue,thu-fri", 45, 720, 720, "TueThuFri", ""},
 		{"  every   30m  from 22:15   to 23:45 except  2026-12-27 ", 30, 1335, 1425, "", "2026-12-27"},
 		{"every 12h on fri except 2026-12-25,2027-01-01,2027-01-08", 720, 0, 1439, "Fri", "2026-12-25,2027-01-01,2027-01-08"},
+		{"every 12h on mon except " + holidays, 720, 0, 1439, "Mon", holidays},
 	} {
 		for _, after := range []time.Time{
 			time.Date(2026, 12, 24, 9, 30, 0, 0, time.UTC),
@@ -53,7 +61,7 @@ func TestHiddenRuns(t *testing.T) {
 				for !p.runs(want) {
 					want = want.Add(time.Minute)
 				}
-				got, err := Next(p.text, after)
+				got, err := schedule.Next(p.text, after)
 				if err != nil || !got.Equal(want) || got.Location() != time.UTC {
 					t.Errorf("Next(%q, %v) = %v, %v, want %v", p.text, after, got, err, want)
 				}
@@ -68,11 +76,11 @@ func TestHiddenErrors(t *testing.T) {
 		"", "every", "15m", "every 15", "every m", "every 0m", "every 0h", "every -5m", "every +5m", "every 1.5h", "every 25h", "every 1441m",
 		"every 99999999999999999999m", "every 15s", "Every 15m", "every 15m from 09:00", "every 15m to 10:00", "every 15m from 9:00 to 10:00",
 		"every 15m from 10:00 to 09:59", "every 15m from 24:00 to 24:00", "every 15m from 10:60 to 11:00", "every 15m on", "every 15m on mon,",
-		"every 15m on ,mon", "every 15m on mon, tue", "every 15m on monday", "every 15m on Mon", "every 15m on mon-", "every 15m on mon-tue-wed",
+		"every 15m on ,mon", "every 15m on mon,,tue", "every 15m except 2026-12-25,,2027-01-01", "every 15m on mon, tue", "every 15m on monday", "every 15m on Mon", "every 15m on mon-", "every 15m on mon-tue-wed",
 		"every 15m except", "every 15m except 2026-02-30", "every 15m except 2026-2-3", "every 15m except 2026-12-25,", "every 15m on mon on tue",
 		"every 15m on mon from 10:00 to 11:00", "every 15m except 2026-12-25 on mon", "every 15m daily",
 	} {
-		if got, err := Next(s, time.Date(2026, 12, 24, 9, 30, 0, 0, time.UTC)); err == nil || !got.IsZero() {
+		if got, err := schedule.Next(s, time.Date(2026, 12, 24, 9, 30, 0, 0, time.UTC)); err == nil || !got.IsZero() {
 			t.Errorf("Next(%q) = %v, %v, want an error", s, got, err)
 		}
 	}

@@ -153,7 +153,7 @@ func TestEnvironment(t *testing.T) {
 	if got := withoutKX(with + list + without); got != without {
 		t.Errorf("PATH %s, want %s", got, without)
 	}
-	got := cleanEnv([]string{"CLAUDECODE=1", "CLAUDE_CODE_OAUTH_TOKEN=t", "ANTHROPIC_API_KEY=k", "KX_FFMPEG=f", "PATH=p", "HOME=h", "TZ=z"})
+	got := cleanEnv([]string{"CLAUDECODE=1", "CLAUDE_CODE_OAUTH_TOKEN=t", "ANTHROPIC_API_KEY=k", "KX_FFMPEG=f", "PATH=p", "PWD=d", "OLDPWD=o", "HOME=h", "TZ=z"})
 	if want := []string{"CLAUDE_CODE_OAUTH_TOKEN=t", "ANTHROPIC_API_KEY=k", "TZ=z"}; !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}

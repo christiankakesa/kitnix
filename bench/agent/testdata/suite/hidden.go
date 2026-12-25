@@ -1,10 +1,12 @@
-package parse
+package hiddencheck
 
 import (
 	"bufio"
 	"fmt"
 	"os"
 	"testing"
+
+	"example.com/bank/parse"
 )
 
 func TestHidden(t *testing.T) {
@@ -56,7 +58,7 @@ func TestHidden(t *testing.T) {
 }
 
 func show(line string) string {
-	r, err := Line(line)
+	r, err := parse.Line(line)
 	if err != nil {
 		return "error"
 	}

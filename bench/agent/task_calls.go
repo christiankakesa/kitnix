@@ -244,7 +244,7 @@ func callsFiles(done bool) map[string]string {
 // callsHidden is a test of what every function returns, and that Get is gone.
 func callsHidden() string {
 	var b strings.Builder
-	b.WriteString("package shop_test\n\nimport (\n\t\"errors\"\n\t\"reflect\"\n\t\"testing\"\n\n\t\"example.com/shop/cache\"\n\t\"example.com/shop/store\"\n")
+	b.WriteString("package hiddencheck\n\nimport (\n\t\"errors\"\n\t\"reflect\"\n\t\"testing\"\n\n\t\"example.com/shop/cache\"\n\t\"example.com/shop/store\"\n")
 	for _, pkg := range callsPackages {
 		fmt.Fprintf(&b, "\t\"example.com/shop/%s\"\n", pkg)
 	}
@@ -253,8 +253,10 @@ func callsHidden() string {
 		fmt.Fprintf(&b, "store.Item{ID: %q, Name: %q, Cents: %d, Stock: %d}, ", it.id, it.name, it.cents, it.stock)
 	}
 	b.WriteString(`)
-	if _, there := reflect.TypeOf(s).MethodByName("Get"); there {
-		t.Error("Get is still there")
+	for i := range reflect.TypeOf(s).NumMethod() {
+		if m := reflect.TypeOf(s).Method(i); m.Name == "Get" || m.Type.String() == "func(*store.Store, string) (store.Item, bool)" {
+			t.Errorf("Get is still there, as %s", m.Name)
+		}
 	}
 	if it, err := s.Find("a1"); err != nil || it.Name != "Lamp" {
 		t.Errorf("Find: %v, %v", it, err)
@@ -289,7 +291,7 @@ func callsHidden() string {
 func callsSetup(_ context.Context, dir string) error { return writeFiles(dir, callsFiles(false)) }
 
 func callsCheck(ctx context.Context, dir string) error {
-	if err := writeFiles(dir, map[string]string{"hidden_test.go": callsHidden()}); err != nil {
+	if err := writeFiles(dir, map[string]string{hiddenTest: callsHidden()}); err != nil {
 		return err
 	}
 	return goTest(ctx, dir)

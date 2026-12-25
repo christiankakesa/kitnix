@@ -117,7 +117,7 @@ func suiteCheck(ctx context.Context, dir string) error {
 	if err := unchanged(dir, suiteFiles(), "check.sh", "cmd/check/main.go", "records/records.csv", "records/expected"); err != nil {
 		return err
 	}
-	if err := writeFiles(dir, map[string]string{"parse/hidden_test.go": embedded("suite/hidden.go")}); err != nil {
+	if err := writeFiles(dir, map[string]string{hiddenTest: embedded("suite/hidden.go")}); err != nil {
 		return err
 	}
 	return goTest(ctx, dir)

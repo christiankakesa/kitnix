@@ -67,12 +67,17 @@ func chosen(list string) ([]task, error) {
 		}
 		return strings.Join(s, ",")
 	}
+	if strings.Trim(list, ", ") == "" {
+		list = "full"
+	}
 	var want []string
 	for _, s := range strings.Split(list, ",") {
 		switch s = strings.TrimSpace(s); s {
+		case "": // a comma too many
+			continue
 		case "pilot":
 			s = names(pilotTasks)
-		case "full", "":
+		case "full":
 			s = names(fullTasks)
 		}
 		want = append(want, s)
@@ -118,6 +123,10 @@ func unchanged(dir string, files map[string]string, names ...string) error {
 	}
 	return nil
 }
+
+// hiddenTest is where the test goes that the agent does not see: a folder of its
+// own, so that no name in it can clash with one the agent has chosen.
+const hiddenTest = "hiddencheck/hidden_test.go"
 
 // goTest runs all tests of the module in dir. They take milliseconds, unless
 // the code of the agent never ends.
@@ -527,9 +536,13 @@ func Split(total Cents, n int) []Cents {
 
 // splitHidden checks more than the agent sees, but only what any right fix
 // does: Split may be changed, or Reverse.
-const splitHidden = `package ledger
+const splitHidden = `package hiddencheck
 
-import "testing"
+import (
+	"testing"
+
+	. "example.com/ledger"
+)
 
 func TestHidden(t *testing.T) {
 	for amount := Cents(0); amount <= 40; amount++ {
@@ -571,7 +584,7 @@ func splitCheck(ctx context.Context, dir string) error {
 	if err := unchanged(dir, splitFiles, "account_test.go"); err != nil {
 		return err
 	}
-	if err := writeFiles(dir, map[string]string{"hidden_test.go": splitHidden}); err != nil {
+	if err := writeFiles(dir, map[string]string{hiddenTest: splitHidden}); err != nil {
 		return err
 	}
 	return goTest(ctx, dir)

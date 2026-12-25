@@ -19,7 +19,7 @@ func scheduleCheck(ctx context.Context, dir string) error {
 	if err := unchanged(dir, scheduleFiles(), "SPEC.md", "go.mod"); err != nil {
 		return err
 	}
-	if err := writeFiles(dir, map[string]string{"hidden_test.go": embedded("schedule/hidden.go")}); err != nil {
+	if err := writeFiles(dir, map[string]string{hiddenTest: embedded("schedule/hidden.go")}); err != nil {
 		return err
 	}
 	return goTest(ctx, dir)
