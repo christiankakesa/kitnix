@@ -8,8 +8,8 @@ to do next. It is a contract, held by golden tests
 
 - At most `--limit` lines or items (200 by default) and 32 KiB per output.
 - Lines over 300 characters are clipped with `…(+N chars)`. `--width N`, on the
-  commands that have it, shows more. Query results (`json`, `yaml`, `csv`,
-  `http --jq`) and `eval` output are never clipped up to 4 KB in all.
+  commands that have it, shows more. Query results (`json`, `yaml`, `csv`), `http`
+  and `eval` output are not clipped up to 4 KB in all, unless `--width` is given.
 - When something is cut, the last line says so and gives the next call:
   `… truncated: lines 1-200 of 1843 shown. next: kx read big.log --lines 201:`.
 - Errors are two lines on stderr: `error: …` and `next: …`.

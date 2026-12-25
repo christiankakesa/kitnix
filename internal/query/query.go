@@ -297,6 +297,7 @@ loop:
 }
 
 // Result pages a query output. hint is a command that shows the input shape.
+// Call Fit when the lines of the result are complete.
 func (out *Output) Result(in *core.Input, hint string) (*core.Result, error) {
 	if out.Err != nil && out.Count == 0 {
 		return nil, core.Errf(core.ExitFailed, "check the shape with: "+hint, "query error: %v", out.Err)
@@ -310,10 +311,6 @@ func (out *Output) Result(in *core.Input, hint string) (*core.Result, error) {
 	if out.Capped {
 		res.Footer = append(res.Footer, fmt.Sprintf("stopped after %d results", MaxResults))
 	}
-	var clipped string
-	if res.Width, clipped = lineWidth(in, res.Lines); clipped != "" {
-		res.Footer = append(res.Footer, clipped)
-	}
 	if out.Err != nil {
 		res.Partial = fmt.Sprintf("query error after %s: %v", plural(out.Count, "result"), out.Err)
 		res.Footer = append(res.Footer, res.Partial)
@@ -326,17 +323,24 @@ func (out *Output) Result(in *core.Input, hint string) (*core.Result, error) {
 	return res, nil
 }
 
-// lineWidth returns the characters to show per line of a query output, and,
-// if that clips some, a hint on how to see them.
-func lineWidth(in *core.Input, lines []string) (int, string) {
-	width, longest, clipped := core.FitWidth(in, lines)
+// Fit sets the characters to show per line of res, a page of out, and, if that
+// clips some, adds a hint on how to see them.
+func (out *Output) Fit(in *core.Input, res *core.Result) {
+	width, longest, clipped := core.FitWidth(in, res.Lines)
+	res.Width = width
 	switch {
 	case !clipped:
-		return width, ""
+		return
 	case longest == 0:
-		return width, "hint: long lines are clipped; pick a smaller part with the query"
+		res.Footer = append(res.Footer, "hint: long lines are clipped; pick a smaller part with the query")
+		return
 	}
-	return width, core.WidthHint(longest)
+	hint := core.WidthHint(longest)
+	if out.em.laidOut && res.Page != nil && res.Page.Start > 0 {
+		// A wider layout has fewer lines: this offset could be past its end.
+		hint += "; start again without --offset, as the lines change with it"
+	}
+	res.Footer = append(res.Footer, hint)
 }
 
 // LayoutWidth is the Options.Width for a call showing width characters per
@@ -354,12 +358,18 @@ func runQuery(ctx context.Context, in *core.Input, d *doc, width int) (*core.Res
 	if err != nil {
 		return nil, err
 	}
-	return out.Result(in, "kx "+in.Cmd.Name+" "+core.Quote(in.Arg(0)))
+	res, err := out.Result(in, "kx "+in.Cmd.Name+" "+core.Quote(in.Arg(0)))
+	if err != nil {
+		return nil, err
+	}
+	out.Fit(in, res)
+	return res, nil
 }
 
 // emitter turns jq results into output lines.
 type emitter struct {
 	raw, asCSV bool
+	laidOut    bool // a result takes several lines, which depend on width
 	columns    []string
 	lines      []string
 	results    []any // for --json: one per line, when neither raw, CSV nor laid out
@@ -384,7 +394,9 @@ func (e *emitter) add(v any) {
 		return
 	}
 	if e.width > 0 {
-		e.lines = append(e.lines, layout(v, e.width)...)
+		lines := layout(v, e.width)
+		e.laidOut = e.laidOut || len(lines) > 1
+		e.lines = append(e.lines, lines...)
 		return
 	}
 	e.lines = append(e.lines, compact(v))

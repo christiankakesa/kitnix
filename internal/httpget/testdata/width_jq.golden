@@ -1,0 +1,8 @@
+$ kx http get $URL/json --jq '[range(12)|"word"*90]' --width 100 --limit 3
+200 OK, application/json, 36 B in DUR
+[
+  "wordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordw…(+265 chars)
+  "wordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordwordw…(+265 chars)
+hint: long lines are clipped; --width 365 shows them whole
+… truncated: lines 1-3 of 14 shown. next: kx http get $URL/json --jq '[range(12)|"word"*90]' --width 100 --limit 3 --offset 3
+[exit 0]

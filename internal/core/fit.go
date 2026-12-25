@@ -20,11 +20,12 @@ func FitWidth(in *Input, lines []string) (width, longest int, clipped bool) {
 	if hasWidth {
 		width = in.Int("width")
 	}
-	size := 0
+	size, most := 0, 0 // in bytes, as the cap on an output
 	for _, l := range lines {
 		size += len(l) + 1
 		if Clipped(l, width) {
 			longest = max(longest, utf8.RuneCountInString(l))
+			most = max(most, len(l))
 		}
 	}
 	switch {
@@ -32,7 +33,7 @@ func FitWidth(in *Input, lines []string) (width, longest int, clipped bool) {
 		return width, 0, false
 	case size <= smallBytes && (!hasWidth || !in.IsSet("width")):
 		return longest, 0, false
-	case !hasWidth || longest > MaxBytes/2:
+	case !hasWidth || most > MaxBytes/2:
 		return width, 0, true
 	}
 	return width, longest, true
