@@ -177,14 +177,21 @@ func applyBlock(path, content string, b block, work *effort) (string, Change, er
 	}
 	lines, old, nw := splitLines(content), splitLines(b.old), splitLines(b.new)
 	var at []int
-	for i := 0; i+len(old) <= len(lines); {
+	for i := 0; i+len(old) <= len(lines) && len(old) > 0; {
 		k := 0
 		for k < len(old) && strings.TrimSuffix(lines[i+k], eol(lines[i+k])) == strings.TrimSuffix(old[k], "\n") {
 			k++
 		}
 		if k == len(old) {
+			if n := len(at); n == 1 && !b.all && i < at[0]+k {
+				return "", Change{}, overlap("old text", path, at[0]+1)
+			}
 			at = append(at, i)
-			i += k
+			if b.all {
+				i += k
+			} else {
+				i++
+			}
 		} else {
 			i++
 		}
@@ -244,9 +251,13 @@ func blockNotFound(path, content string, b block, work *effort) error {
 	old := b.edit().Old
 	if lf := strings.ReplaceAll(content, "\r\n", "\n"); strings.TrimSpace(old) != "" && strings.Contains(lf, old) {
 		l := occurrenceLines(lf, old, 1)[0]
-		return core.Errf(core.ExitPrecondition,
-			fmt.Sprintf("write old part to replace only that text, or kx read %s --lines %d:%d and copy the lines whole, indentation included", core.Quote(path), l, l+strings.Count(old, "\n")),
-			"old text is only part of the lines at L%d in %s", l, path)
+		next := fmt.Sprintf("kx read %s --lines %d:%d and copy the lines whole, indentation included", core.Quote(path), l, l+strings.Count(old, "\n"))
+		if b.all {
+			next = fmt.Sprintf("kx edit %s --old … --new … --all replaces text inside lines, or ", core.Quote(path)) + next
+		} else {
+			next = "write old part to replace only that text, or " + next
+		}
+		return core.Errf(core.ExitPrecondition, next, "old text is only part of the lines at L%d in %s", l, path)
 	}
 	return notFound(path, content, b.edit(), words{old: "old text", new: "new text", whole: true}, work)
 }

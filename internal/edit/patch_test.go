@@ -154,6 +154,10 @@ func TestPatchText(t *testing.T) {
 		{"part, over two lines, crlf", "one two\r\nthree four\r\n", "@@@ file f\n@@@ old part\ntwo\nthree\n@@@ new\n2\n2b\n3\n", "one 2\r\n2b\r\n3 four\r\n"},
 		{"part, new lines, crlf", "one two\r\n", "@@@ file f\n@@@ old part\n two\n@@@ new\n\n2\n", "one\r\n2\r\n"},
 		{"part, deleted", "one two three", "@@@ file f\n@@@ old part\n two\n@@@ new\n", "one three"},
+		{"part, starts with a line break, crlf", "a\r\nb\r\nc\r\n", "@@@ file f\n@@@ old part\n\nb\n@@@ new\n", "a\r\nc\r\n"},
+		{"part, starts with a line break, crlf, new lines", "a\r\nb\r\n", "@@@ file f\n@@@ old part\n\nb\n@@@ new\n\nb\nb2\n", "a\r\nb\r\nb2\r\n"},
+		{"part, starts with a line break, mixed endings", "a\r\nb\r\nc\n", "@@@ file f\n@@@ old part\n\nb\n@@@ new\n", "a\r\nc\n"},
+		{"all, one over the other", "a\na\na\n", "@@@ file f\n@@@ old all\na\na\n@@@ new\nb\n", "b\na\n"},
 		{"part, then whole lines", "one two\nx\n", "@@@ file f\n@@@ old part\ntwo\n@@@ new\n2\n@@@ old\none 2\n@@@ new\nz\n", "z\nx\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -185,6 +189,10 @@ func TestPatchRefused(t *testing.T) {
 		{"part of a line, what to do", "@@@ file f\n@@@ old\nlong\n@@@ new\nb\n", nil, 4, "write old part to replace only that text"},
 		{"part, not unique", "@@@ file g\n@@@ old part\ng\n@@@ new\nb\n", nil, 4, "add the text around it so it is unique\n"},
 		{"part, not there", "@@@ file g\n@@@ old part\nzz\n@@@ new\nb\n", nil, 4, "old text not found in g"},
+		{"part, one over the other", "@@@ file t\n@@@ old part\n| |\n@@@ new\n| S1 |\n", nil, 4, "found 2 times in t, one over the other (L1)"},
+		{"part, twice in a line", "@@@ file t\n@@@ old part\n| \n@@@ new\nb\n", nil, 4, "found 4 times in t (L1)"},
+		{"lines, one over the other", "@@@ file t\n@@@ old\nr\nr\n@@@ new\nb\n", nil, 4, "found 2 times in t, one over the other (L2)"},
+		{"part of lines for all", "@@@ file f\n@@@ old all\nlong\n@@@ new\nb\n", nil, 4, "next: kx edit f --old … --new … --all replaces text inside lines, or kx read f"},
 		{"part, blank", "@@@ file g\n@@@ old part\n\n@@@ new\nb\n", nil, 2, "is empty"},
 		{"part of all", "@@@ file g\n@@@ old all part\ng\n@@@ new\nb\n", nil, 2, "not a marker"},
 		{"create over a file", ok + "@@@ create g\nx\n", nil, 4, "g already exists"},
@@ -209,7 +217,7 @@ func TestPatchRefused(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
-			write(t, dir, map[string]string{"f": "a\nlong line\n", "g": "g\ng\n"})
+			write(t, dir, map[string]string{"f": "a\nlong line\n", "g": "g\ng\n", "t": "| x | | | y |\nr\nr\nr\n"})
 			before := snapshot(t, dir)
 			o := patch(dir, c.patch, c.args...)
 			if o.Code == 0 || (c.code != 0 && o.Code != c.code) || !strings.Contains(o.Stderr, c.want) {

@@ -146,8 +146,9 @@ func applyOne(path, content string, e Edit, say words, work *effort) (string, Ch
 	}
 	old, nw := e.Old, e.New
 	n := strings.Count(content, old)
-	if n == 0 && strings.Contains(content, "\r\n") && strings.Contains(old, "\n") && !strings.Contains(old, "\r\n") {
-		// The file uses CRLF but the agent sent LF: match in the file's convention.
+	if (n == 0 && strings.Contains(content, "\r\n") || allCRLF(content)) && strings.Contains(old, "\n") && !strings.Contains(old, "\r\n") {
+		// The file uses CRLF but the agent sent LF: match in the file's
+		// convention. "\nb" would match inside "\r\nb" and leave the "\r".
 		old = strings.ReplaceAll(old, "\n", "\r\n")
 		nw = strings.ReplaceAll(strings.ReplaceAll(nw, "\r\n", "\n"), "\n", "\r\n")
 		n = strings.Count(content, old)
@@ -166,6 +167,10 @@ func applyOne(path, content string, e Edit, say words, work *effort) (string, Ch
 		e.Err = errManyMatches
 		return "", Change{}, e
 	}
+	if first := strings.Index(content, old); !e.All && strings.Contains(content[first+1:], old) {
+		// As "| |" in "| | |": which one is meant?
+		return "", Change{}, overlap(say.prefix+say.old, path, occurrenceLines(content, old, 1)[0])
+	}
 	ch := Change{Count: n, OldLines: strings.Count(old, "\n") + 1, NewLines: strings.Count(nw, "\n") + 1}
 	if nw == "" {
 		ch.NewLines = 0
@@ -178,8 +183,12 @@ func applyOne(path, content string, e Edit, say words, work *effort) (string, Ch
 		if k < 0 {
 			break
 		}
-		b.WriteString(rest[:k])
-		line += strings.Count(rest[:k], "\n")
+		before := rest[:k]
+		if old[0] == '\n' && !strings.HasPrefix(nw, "\n") {
+			before = strings.TrimSuffix(before, "\r") // the other half of the line break
+		}
+		b.WriteString(before)
+		line += strings.Count(before, "\n")
 		ch.Lines = append(ch.Lines, line)
 		b.WriteString(nw)
 		line += strings.Count(nw, "\n")
@@ -190,6 +199,15 @@ func applyOne(path, content string, e Edit, say words, work *effort) (string, Ch
 	}
 	b.WriteString(rest)
 	return b.String(), ch, nil
+}
+
+// overlap is the error for a text that is there twice, the second time starting
+// inside the first.
+func overlap(what, path string, line int) error {
+	e := core.Errf(core.ExitPrecondition, "add the text around it so it is unique",
+		"%s found 2 times in %s, one over the other (L%d)", what, path, line)
+	e.Err = errManyMatches
+	return e
 }
 
 func occurrenceLines(content, old string, max int) []int {
@@ -210,9 +228,11 @@ func occurrenceLines(content, old string, max int) []int {
 }
 
 func fmtLines(lines []int, total int) string {
-	parts := make([]string, len(lines))
+	var parts []string
 	for i, l := range lines {
-		parts[i] = "L" + strconv.Itoa(l)
+		if i == 0 || l != lines[i-1] { // several in one line
+			parts = append(parts, "L"+strconv.Itoa(l))
+		}
 	}
 	s := strings.Join(parts, ", ")
 	if total > len(lines) {
@@ -241,6 +261,13 @@ func notFound(path, content string, e Edit, say words, work *effort) error {
 		return core.Errf(core.ExitPrecondition,
 			fmt.Sprintf("kx read %s --lines %d:%d and copy the text exactly", q, max(1, c.from-2), c.to+2),
 			"%s%s not found in %s; %s", prefix, oldName, path, c.describe(oldName))
+	}
+	if !say.whole {
+		if c, ok := closestPart(content, e.Old); ok {
+			return core.Errf(core.ExitPrecondition,
+				fmt.Sprintf("kx read %s --lines %d:%d and copy the text exactly", q, c.at, c.at),
+				"%s%s not found in %s; %s", prefix, oldName, path, c.describe(oldName))
+		}
 	}
 	first := firstLine(e.Old)
 	if first != "" {

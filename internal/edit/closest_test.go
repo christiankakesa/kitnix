@@ -71,6 +71,25 @@ func TestNotFoundSearch(t *testing.T) {
 	}
 }
 
+// A part of a long line with a typo is found by the half that is right.
+func TestNotFoundPart(t *testing.T) {
+	row := "| 12 | " + strings.Repeat("some words ", 40) + "| load time, and five programs against compiled Go | S2 | later |"
+	for _, c := range []struct{ name, old, want string }{
+		{"notFound_typo_at_the_end_of_a_part_shows_it", "and five programs against compiled go | S2 |",
+			"L2 is close\n  L2        and five programs against compiled Go | S2 | later |\n  old text  and five programs against compiled go | S2 |"},
+		{"notFound_typo_at_the_start_of_a_part_shows_it", "and five program against compiled Go | S2 |",
+			"L2 is close\n  L2        and five programs against compiled Go | S2 |\n  old text  and five program against compiled Go | S2 |"},
+		{"notFound_short_part_is_not_guessed", "S2 | laterr", "old text not found in f"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, _, err := applyBlock("f", "x\n"+row+"\ny\n", block{old: c.old + "\n", new: "x\n", part: true}, newEffort())
+			if msg := core.AsError(err).Msg; !strings.HasSuffix(msg, c.want) {
+				t.Errorf("got\n%s\nwant\n%s", msg, c.want)
+			}
+		})
+	}
+}
+
 // The line that differs is shown, also when the old text has names of flags,
 // characters that do not show, or a difference far to the right.
 func TestNotFoundShows(t *testing.T) {

@@ -93,6 +93,8 @@ EOF
   every match; nothing under `@@@ new` deletes the lines.
 - `@@@ old part` replaces text that may start and end inside a line, such as one
   cell of a long table row. It must be there exactly once, like the other texts.
+  The line break after its last line is not part of it: to delete a whole line,
+  use `@@@ old`.
 - If the text itself has such marker lines, start every marker with `@@@@`.
 - For one file, `kx edit src/player.rs --stdin` takes the same text without the
   `@@@ file` line.
