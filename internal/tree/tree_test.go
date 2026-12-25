@@ -141,6 +141,9 @@ func TestGlob(t *testing.T) {
 		{[]string{"-g", "*.js"}, 1, "no file passes --glob *.js; files there: .go (2), .mjs (2)\n"},
 		{[]string{"a", "-g", "!a/b/**"}, 0, "2 files, 2 B\na/main.go 1 B\na/x.go 1 B\n"},
 		{[]string{"-g", "mains*"}, 1, "; files there: .go (2), .mjs (2)\nsimilar: a/main.go\n"},
+		// Only from the second folder does the glob fit; the first has the file, too.
+		{[]string{".", "a", "-g", "b/**/*.mjs"}, 0, "1 file, 1 B\na/b/c/deep.mjs 1 B\n"},
+		{[]string{".", "a", "-g", "*.mjs"}, 0, "2 files, 1 B\na/b/c/deep.mjs 1 B\nempty.mjs 0 B\n"},
 		{[]string{"-g", "[", "a"}, 2, "bad --glob"},
 		{[]string{"-g", "*.go", "--dirs"}, 2, "--limit and --offset: kx tree --glob '*.go'\n"},
 		{[]string{"a", "-g", "*.go", "--max-entries", "50"}, 2, "--limit and --offset: kx tree a --glob '*.go' --limit 50\n"},

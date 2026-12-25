@@ -346,6 +346,7 @@ func listFiles(in *core.Input, dirs []folder, skipped []string, maxWalk int) (*c
 			if e.Dir || in.IsSet("depth") && strings.Count(e.Rel, "/") >= in.Int("depth") || !globs.Match(e.Rel, f.Path) {
 				return nil
 			}
+			// Not before the globs: one may fit the file only from a later folder.
 			if len(dirs) > 1 {
 				key := filepath.Join(abs, e.Rel)
 				if seen[key] {
