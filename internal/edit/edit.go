@@ -45,7 +45,7 @@ func Command() *core.Command {
 			{Name: "show", Kind: core.Bool, Usage: "print changed lines"},
 		},
 		Notes: []string{
-			"many files, all or nothing: --edits/--stdin, whole lines with markers: @@@ file PATH, @@@ old (or old all), @@@ new; @@@ create PATH (@@@@ if text has @@@)",
+			"many files, all or nothing: --edits/--stdin, whole lines, markers: @@@ file PATH, @@@ old (old all|old part), @@@ new; @@@ create PATH (@@@@ if text has @@@)",
 		},
 		Examples: []string{"kx edit main.go --old 'x := 1' --new 'x := 2'"},
 		NoPaging: true,
@@ -88,10 +88,10 @@ func Apply(path, content string, edits []Edit) (string, []Change, error) {
 		if len(edits) > 1 {
 			prefix = fmt.Sprintf("edit %d of %d: ", i+1, len(edits))
 		}
-		out, ch, err := applyOne(path, content, e, prefix, work)
+		out, ch, err := applyOne(path, content, e, flagWords(prefix), work)
 		if err != nil {
 			if content != original {
-				_, ch, unedited := applyOne(path, original, e, prefix, work)
+				_, ch, unedited := applyOne(path, original, e, flagWords(prefix), work)
 				err = afterOthers(err, unedited, ch, prefix+"--old", path)
 			}
 			return "", nil, err
@@ -127,15 +127,28 @@ func afterOthers(err, unedited error, ch Change, what, path string) error {
 	return &e
 }
 
-// applyOne applies one edit. prefix starts its errors.
-func applyOne(path, content string, e Edit, prefix string, work *effort) (string, Change, error) {
+// words are what the errors of an edit call things.
+type words struct {
+	prefix   string // starts the message
+	old, new string // the names of the texts
+	unique   string // what to do when the old text is there %d times
+	whole    bool   // the old text is whole lines
+}
+
+func flagWords(prefix string) words {
+	return words{prefix: prefix, old: "--old", new: "--new", unique: "add surrounding lines to --old so it is unique, or pass --all to replace all %d"}
+}
+
+// applyOne applies one edit.
+func applyOne(path, content string, e Edit, say words, work *effort) (string, Change, error) {
 	if e.Old == "" {
-		return "", Change{}, core.UsageErr("give the exact text to replace with --old", "%s--old is empty", prefix)
+		return "", Change{}, core.UsageErr("give the exact text to replace with --old", "%s%s is empty", say.prefix, say.old)
 	}
 	old, nw := e.Old, e.New
 	n := strings.Count(content, old)
-	if n == 0 && strings.Contains(content, "\r\n") && strings.Contains(old, "\n") && !strings.Contains(old, "\r\n") {
-		// The file uses CRLF but the agent sent LF: match in the file's convention.
+	if (n == 0 && strings.Contains(content, "\r\n") || allCRLF(content)) && strings.Contains(old, "\n") && !strings.Contains(old, "\r\n") {
+		// The file uses CRLF but the agent sent LF: match in the file's
+		// convention. "\nb" would match inside "\r\nb" and leave the "\r".
 		old = strings.ReplaceAll(old, "\n", "\r\n")
 		nw = strings.ReplaceAll(strings.ReplaceAll(nw, "\r\n", "\n"), "\n", "\r\n")
 		n = strings.Count(content, old)
@@ -144,15 +157,19 @@ func applyOne(path, content string, e Edit, prefix string, work *effort) (string
 		nw = strings.ReplaceAll(nw, "\n", "\r\n")
 	}
 	if n == 0 {
-		return "", Change{}, notFound(path, content, e, prefix, false, work)
+		return "", Change{}, notFound(path, content, e, say, work)
 	}
 	if n > 1 && !e.All {
 		lines := occurrenceLines(content, old, 10)
 		e := core.Errf(core.ExitPrecondition,
-			fmt.Sprintf("add surrounding lines to --old so it is unique, or pass --all to replace all %d", n),
-			"%s--old found %d times in %s (%s)", prefix, n, path, fmtLines(lines, n))
+			strings.ReplaceAll(say.unique, "%d", strconv.Itoa(n)),
+			"%s%s found %d times in %s (%s)", say.prefix, say.old, n, path, fmtLines(lines, n))
 		e.Err = errManyMatches
 		return "", Change{}, e
+	}
+	if first := strings.Index(content, old); !e.All && strings.Contains(content[first+1:], old) {
+		// As "| |" in "| | |": which one is meant?
+		return "", Change{}, overlap(say.prefix+say.old, path, occurrenceLines(content, old, 1)[0])
 	}
 	ch := Change{Count: n, OldLines: strings.Count(old, "\n") + 1, NewLines: strings.Count(nw, "\n") + 1}
 	if nw == "" {
@@ -166,8 +183,12 @@ func applyOne(path, content string, e Edit, prefix string, work *effort) (string
 		if k < 0 {
 			break
 		}
-		b.WriteString(rest[:k])
-		line += strings.Count(rest[:k], "\n")
+		before := rest[:k]
+		if old[0] == '\n' && !strings.HasPrefix(nw, "\n") {
+			before = strings.TrimSuffix(before, "\r") // the other half of the line break
+		}
+		b.WriteString(before)
+		line += strings.Count(before, "\n")
 		ch.Lines = append(ch.Lines, line)
 		b.WriteString(nw)
 		line += strings.Count(nw, "\n")
@@ -178,6 +199,15 @@ func applyOne(path, content string, e Edit, prefix string, work *effort) (string
 	}
 	b.WriteString(rest)
 	return b.String(), ch, nil
+}
+
+// overlap is the error for a text that is there twice, the second time starting
+// inside the first.
+func overlap(what, path string, line int) error {
+	e := core.Errf(core.ExitPrecondition, "add the text around it so it is unique",
+		"%s found 2 times in %s, one over the other (L%d)", what, path, line)
+	e.Err = errManyMatches
+	return e
 }
 
 func occurrenceLines(content, old string, max int) []int {
@@ -198,9 +228,11 @@ func occurrenceLines(content, old string, max int) []int {
 }
 
 func fmtLines(lines []int, total int) string {
-	parts := make([]string, len(lines))
+	var parts []string
 	for i, l := range lines {
-		parts[i] = "L" + strconv.Itoa(l)
+		if i == 0 || l != lines[i-1] { // several in one line
+			parts = append(parts, "L"+strconv.Itoa(l))
+		}
 	}
 	s := strings.Join(parts, ", ")
 	if total > len(lines) {
@@ -209,14 +241,10 @@ func fmtLines(lines []int, total int) string {
 	return s
 }
 
-// notFound explains why the old text was not found and what to do next. block
-// says that it is whole lines of a patch, not --old.
-func notFound(path, content string, e Edit, prefix string, block bool, work *effort) error {
+// notFound explains why the old text was not found and what to do next.
+func notFound(path, content string, e Edit, say words, work *effort) error {
 	q := core.Quote(path)
-	oldName, newName := "--old", "--new"
-	if block {
-		oldName, newName = "old text", "new text"
-	}
+	prefix, oldName, newName := say.prefix, say.old, say.new
 	if l, ok := fuzzyLine(content, e.Old); ok {
 		return core.Errf(core.ExitPrecondition,
 			fmt.Sprintf("kx read %s --lines %d:%d and copy the text exactly", q, max(1, l-2), l+strings.Count(e.Old, "\n")+2),
@@ -229,10 +257,17 @@ func notFound(path, content string, e Edit, prefix string, block bool, work *eff
 			fmt.Sprintf("the edit may already be applied; check with kx read %s --lines %d:%d", q, max(1, l-2), l+strings.Count(e.New, "\n")+2),
 			"%s%s not found in %s, but %s is already present at L%d", prefix, oldName, path, newName, l)
 	}
-	if c, ok := findClosest(content, e.Old, block, work); ok {
+	if c, ok := findClosest(content, e.Old, say.whole, work); ok {
 		return core.Errf(core.ExitPrecondition,
 			fmt.Sprintf("kx read %s --lines %d:%d and copy the text exactly", q, max(1, c.from-2), c.to+2),
 			"%s%s not found in %s; %s", prefix, oldName, path, c.describe(oldName))
+	}
+	if !say.whole {
+		if c, ok := closestPart(content, e.Old); ok {
+			return core.Errf(core.ExitPrecondition,
+				fmt.Sprintf("kx read %s --lines %d:%d and copy the text exactly", q, c.at, c.at),
+				"%s%s not found in %s; %s", prefix, oldName, path, c.describe(oldName))
+		}
 	}
 	first := firstLine(e.Old)
 	if first != "" {

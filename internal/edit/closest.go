@@ -167,6 +167,41 @@ func findClosest(content, old string, whole bool, work *effort) (closest, bool) 
 	return c, true
 }
 
+// closestPart looks for old, a part of one line, by its halves: with one typo,
+// one of them is in the file as it is.
+func closestPart(content, old string) (closest, bool) {
+	old = strings.TrimSpace(old)
+	half := len(old) / 2
+	for half > 0 && !utf8.RuneStart(old[half]) {
+		half--
+	}
+	if half < 6 || strings.Contains(old, "\n") {
+		return closest{}, false
+	}
+	found := func(at, end int) (closest, bool) {
+		line := strings.Count(content[:at], "\n") + 1
+		return closest{from: line, to: line, lines: 1, differ: 1, at: line, file: strings.TrimSpace(content[at:end]), text: old}, true
+	}
+	if head := old[:half]; strings.Count(content, head) == 1 {
+		at := strings.Index(content, head)
+		end := len(content)
+		if n := strings.IndexByte(content[at:], '\n'); n >= 0 {
+			end = at + n
+		}
+		return found(at, end)
+	}
+	if tail := old[half:]; strings.Count(content, tail) == 1 {
+		// From the start of a word, about as far back as old starts.
+		q := strings.Index(content, tail)
+		start := strings.LastIndexByte(content[:q], '\n') + 1
+		if from := q - half; from > start {
+			start += strings.LastIndexByte(content[start:from+1], ' ') + 1
+		}
+		return found(start, q+len(tail))
+	}
+	return closest{}, false
+}
+
 // alike is the part of two lines that is the same at their start and end, from
 // 0 to 1; 0 if it is less than half.
 func alike(a, b string) float64 {
