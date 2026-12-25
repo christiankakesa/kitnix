@@ -1,0 +1,5 @@
+$ kx img compare a.png b.png -o b.png
+[stderr]
+error: --out is the input file b.png
+next: write to another file, or pass --force to replace the input
+[exit 2]

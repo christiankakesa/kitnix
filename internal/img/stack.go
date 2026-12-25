@@ -117,34 +117,44 @@ func stack(ctx context.Context, in *core.Input, srcs []string) (*core.Result, er
 			xdraw.CatmullRom.Scale(canvas, r, m, m.Bounds(), draw.Src, nil)
 		}
 	}
-	encoded, detail, more, err := encode(ctx, &picture{still: canvas, w: w, h: h}, format,
-		encodeOptions{quality: quality, lossless: in.Bool("lossless")})
+	line, size, more, err := save(ctx, in, canvas, out, format, quality)
 	if err != nil {
-		var ke *core.Error
-		if errors.As(err, &ke) {
-			return nil, err
-		}
-		return nil, core.Errf(core.ExitInternal, "", "encoding %s: %v", format, err)
-	}
-	if err := fsx.WriteFileAtomic(in.Path(out), encoded, 0o644); err != nil {
-		return nil, core.PathErr(out, err)
+		return nil, err
 	}
 	if scale < 1 {
 		notes = append(notes, fmt.Sprintf("scaled down from %dx%d", fullW, fullH))
 	}
 	notes = append(notes, more...)
-	if detail != "" {
-		detail = ", " + detail
-	}
-	lines := []string{fmt.Sprintf("ok %s: %s %dx%d%s, %s", filepath.ToSlash(out), format, w, h, detail, fsx.HumanSize(int64(len(encoded)))),
-		fmt.Sprintf("stacked %d images, %d per row", len(srcs), cols)}
+	lines := []string{line, fmt.Sprintf("stacked %d images, %d per row", len(srcs), cols)}
 	if len(notes) > 0 {
 		lines = append(lines, "note: "+strings.Join(notes, "; "))
 	}
 	return &core.Result{Lines: lines, Data: map[string]any{
-		"out": map[string]any{"path": filepath.ToSlash(out), "format": format, "width": w, "height": h, "bytes": len(encoded)},
+		"out": map[string]any{"path": filepath.ToSlash(out), "format": format, "width": w, "height": h, "bytes": size},
 		"in":  infos, "cols": cols, "rows": rows, "notes": nonNil(notes),
 	}}, nil
+}
+
+// save writes an image to --out. It returns the line that says so, the size of
+// the file and notes.
+func save(ctx context.Context, in *core.Input, m *image.NRGBA, out, format string, quality int) (line string, size int, notes []string, err error) {
+	w, h := m.Rect.Dx(), m.Rect.Dy()
+	encoded, detail, notes, err := encode(ctx, &picture{still: m, w: w, h: h}, format,
+		encodeOptions{quality: quality, lossless: in.Bool("lossless")})
+	if err != nil {
+		var ke *core.Error
+		if errors.As(err, &ke) {
+			return "", 0, nil, err
+		}
+		return "", 0, nil, core.Errf(core.ExitInternal, "", "encoding %s: %v", format, err)
+	}
+	if err := fsx.WriteFileAtomic(in.Path(out), encoded, 0o644); err != nil {
+		return "", 0, nil, core.PathErr(out, err)
+	}
+	if detail != "" {
+		detail = ", " + detail
+	}
+	return fmt.Sprintf("ok %s: %s %dx%d%s, %s", filepath.ToSlash(out), format, w, h, detail, fsx.HumanSize(int64(len(encoded)))), len(encoded), notes, nil
 }
 
 // edges returns where each part starts, and the total as the last element.

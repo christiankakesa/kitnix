@@ -22,15 +22,12 @@ import (
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/img"
 )
 
 // MaxSamples bounds one sample call. Samples are streamed, so the bound is
 // the decoding time, not memory.
 const MaxSamples = 100_000
-
-// greyBelow is the saturation under which a target colour has no useful hue;
-// such a colour is matched by its RGB values instead.
-const greyBelow = 0.25
 
 // region is one --rect of sample: a part of the picture, and the colour to
 // count in it, if any.
@@ -38,12 +35,10 @@ type region struct {
 	name string
 	spec string
 	r    image.Rectangle
-	// match: the value is the percentage of pixels like the target colour.
-	// Otherwise it is the mean colour.
-	match      bool
-	target     [3]uint8
-	th, ts, tv float64 // target hue (degrees), saturation, value
-	tol        float64 // hue degrees, or RGB units for a grey target
+	// match: the value is the percentage of pixels like the colour. Otherwise
+	// it is the mean colour.
+	match  bool
+	colour img.Colour
 }
 
 // parseRegion reads x,y,w,h, optionally followed by =#RRGGBB and ~N.
@@ -74,46 +69,10 @@ func parseRegion(spec string, i, w, h int) (region, error) {
 	if !hasCol {
 		return rg, nil
 	}
-	hex, tol, hasTol := strings.Cut(strings.TrimSpace(col), "~")
-	hex = strings.TrimPrefix(hex, "#")
-	c, err := strconv.ParseUint(hex, 16, 32)
-	if len(hex) != 6 || err != nil {
-		return rg, core.UsageErr("a colour as #RRGGBB, e.g. =#1699B6", "bad colour in --rect %q", spec)
-	}
+	var err error
 	rg.match = true
-	rg.target = [3]uint8{uint8(c >> 16), uint8(c >> 8), uint8(c)}
-	rg.th, rg.ts, rg.tv = hsv(rg.target[0], rg.target[1], rg.target[2])
-	rg.tol = 15
-	if rg.grey() {
-		rg.tol = 32
-	}
-	if hasTol {
-		t, err := strconv.ParseFloat(tol, 64)
-		if err != nil || t < 0 || t > 180 {
-			return rg, core.UsageErr("~N: hue degrees (default 15), or RGB units for a grey colour (default 32)", "bad tolerance in --rect %q", spec)
-		}
-		rg.tol = t
-	}
-	return rg, nil
-}
-
-func (rg *region) grey() bool { return rg.ts < greyBelow }
-
-// like reports whether a pixel counts as the target colour: the same hue
-// within the tolerance and at least 60% of the target's saturation and
-// brightness, or, for a grey target, every channel within the tolerance.
-func (rg *region) like(r, g, b uint8) bool {
-	if rg.grey() {
-		return math.Abs(float64(r)-float64(rg.target[0])) <= rg.tol &&
-			math.Abs(float64(g)-float64(rg.target[1])) <= rg.tol &&
-			math.Abs(float64(b)-float64(rg.target[2])) <= rg.tol
-	}
-	h, s, v := hsv(r, g, b)
-	if s < 0.6*rg.ts || v < 0.6*rg.tv {
-		return false
-	}
-	d := math.Abs(h - rg.th)
-	return math.Min(d, 360-d) <= rg.tol
+	rg.colour, err = img.ParseColour(col, spec)
+	return rg, err
 }
 
 func (rg *region) describe() string {
@@ -121,35 +80,7 @@ func (rg *region) describe() string {
 	if !rg.match {
 		return fmt.Sprintf("%s %s: mean colour", rg.name, geom)
 	}
-	unit := fmt.Sprintf("hue ±%g°", rg.tol)
-	if rg.grey() {
-		unit = fmt.Sprintf("RGB ±%g", rg.tol)
-	}
-	return fmt.Sprintf("%s %s: %% of pixels like #%02X%02X%02X (%s)", rg.name, geom, rg.target[0], rg.target[1], rg.target[2], unit)
-}
-
-// hsv returns hue in degrees, saturation and value in 0..1.
-func hsv(r, g, b uint8) (h, s, v float64) {
-	rf, gf, bf := float64(r)/255, float64(g)/255, float64(b)/255
-	mx, mn := math.Max(rf, math.Max(gf, bf)), math.Min(rf, math.Min(gf, bf))
-	v, d := mx, mx-mn
-	if mx > 0 {
-		s = d / mx
-	}
-	switch {
-	case d == 0:
-		h = 0
-	case mx == rf:
-		h = 60 * math.Mod((gf-bf)/d, 6)
-	case mx == gf:
-		h = 60 * ((bf-rf)/d + 2)
-	default:
-		h = 60 * ((rf-gf)/d + 4)
-	}
-	if h < 0 {
-		h += 360
-	}
-	return h, s, v
+	return fmt.Sprintf("%s %s: %% of pixels like %s (%s)", rg.name, geom, rg.colour.Hex(), rg.colour.Tolerance())
 }
 
 // value is one region in one sample: a percentage, or a mean colour.
@@ -166,7 +97,7 @@ func (rg *region) measure(frame []byte, stride, top int) value {
 		row := frame[(top+y)*stride : (top+y)*stride+w*3]
 		for x := 0; x < w*3; x += 3 {
 			if rg.match {
-				if rg.like(row[x], row[x+1], row[x+2]) {
+				if rg.colour.Like(row[x], row[x+1], row[x+2]) {
 					n++
 				}
 				continue
@@ -434,7 +365,7 @@ func sampleResult(in *core.Input, src, out string, duration float64, vw, vh int,
 	for k, rg := range regions {
 		regs[k] = map[string]any{"name": rg.name, "rect": []int{rg.r.Min.X, rg.r.Min.Y, rg.r.Dx(), rg.r.Dy()}, "measure": "mean colour"}
 		if rg.match {
-			regs[k]["measure"] = fmt.Sprintf("%% like #%02X%02X%02X", rg.target[0], rg.target[1], rg.target[2])
+			regs[k]["measure"] = "% like " + rg.colour.Hex()
 		}
 	}
 	data := map[string]any{"width": vw, "height": vh, "duration_s": duration, "every_s": step, "regions": regs}

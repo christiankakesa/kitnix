@@ -1,0 +1,5 @@
+$ kx img compare a.png b.png
+201 of 2400 pixels differ (8.4%), all inside 10,5,41,26
+largest: R 223, G 207, B 191 (of 255), at 50,30
+mean: R 0.26, G 0.0862, B 0.163; second - first: R +0.26, G +0.0862, B -0.00375
+[exit 1]

@@ -1,0 +1,5 @@
+$ kx img sample a.png --rect 0,0,5,5=blue
+[stderr]
+error: bad colour in --rect "0,0,5,5=blue"
+next: a colour as #RRGGBB, e.g. =#1699B6
+[exit 2]

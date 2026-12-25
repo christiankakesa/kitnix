@@ -10,7 +10,6 @@ Effort: S is one small pull request, M a few, L more than that.
 |---|---|---|---|
 | 1 | [Agent benchmark](#agent-benchmark) | L | |
 | 2 | [Shorter instructions](#shorter-instructions) | S | |
-| 3 | [Compare and measure images](#compare-and-measure-images) | M | |
 
 ## Agent benchmark
 
@@ -53,17 +52,3 @@ and a short list of commands.
    (`TestAgentFilesMatch`).
 
 **Done when** the default uses fewer tokens and solves as many tasks.
-
-## Compare and measure images
-
-**Goal:** an agent can check a picture without writing a program.
-
-**Steps:**
-
-1. `kx img` compares two images: how many pixels differ and by how much, inside or
-   outside a region, with one image placed at an offset, and a picture of the
-   differences on request.
-2. `kx img` measures one image: the colour at given points, and the mean colour,
-   saturation and brightness of a region.
-
-**Done when** each of these checks needs one call.

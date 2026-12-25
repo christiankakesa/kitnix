@@ -1,0 +1,5 @@
+$ kx img sample deep.png
+deep.png: PNG 4x4
+0,0,4,4  mean #FFFFFF, saturation 0%, brightness 100%, luminance 100%
+deep.png: 16 bits per channel, read as 8
+[exit 0]

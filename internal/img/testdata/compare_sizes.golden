@@ -1,0 +1,5 @@
+$ kx img compare a.png button.png
+[stderr]
+error: the images have different sizes: 60x40 and 24x14
+next: --at x,y says where the second image is in the first, e.g. --at 0,0
+[exit 2]

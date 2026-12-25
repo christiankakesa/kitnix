@@ -1,0 +1,5 @@
+$ kx img sample a.png --at 0,0 --at 1,1 --at 2,2 --limit 1 --offset 1
+a.png: PNG 60x40
+1,1  #203040
+… truncated: samples 2-2 of 3 shown. next: kx img sample a.png --at 0,0 --at 1,1 --at 2,2 --limit 1 --offset 2
+[exit 0]

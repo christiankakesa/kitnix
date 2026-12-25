@@ -1,0 +1,6 @@
+$ kx img compare alpha.png alpha.png --at 10,0
+500 of 2000 pixels differ (25.0%), all inside 25,0,10,50
+largest: R 255, G 0, B 0, A 255 (of 255), at 25,0
+mean: R 63.8, G 0, B 0, A 63.8; second - first: R +63.8, G 0, B 0, A +63.8
+only 40x50 of the second image (50x50) is inside the first
+[exit 1]

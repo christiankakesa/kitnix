@@ -2,15 +2,31 @@
   "additionalProperties": false,
   "properties": {
     "action": {
-      "description": "info, resize, crop, convert or stack",
+      "description": "info, resize, crop, convert, stack, compare (two images) or sample (measure colours)",
       "enum": [
         "info",
         "resize",
         "crop",
         "convert",
-        "stack"
+        "stack",
+        "compare",
+        "sample"
       ],
       "type": "string"
+    },
+    "at": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "sample: the colour at x,y, repeatable; compare: where the second image is in the first"
     },
     "cols": {
       "description": "stack: images per row (default 1)",
@@ -23,6 +39,10 @@
     "height": {
       "description": "resize: height",
       "type": "integer"
+    },
+    "ignore": {
+      "description": "compare: skip pixels that are #RRGGBB in the second image",
+      "type": "string"
     },
     "json": {
       "description": "JSON output",
@@ -48,6 +68,10 @@
       "description": "output file; its extension picks the format",
       "type": "string"
     },
+    "outside": {
+      "description": "compare: leave out this x,y,width,height",
+      "type": "string"
+    },
     "path": {
       "anyOf": [
         {
@@ -60,22 +84,36 @@
           "type": "string"
         }
       ],
-      "description": "image file (stack: several; info: files or directories)"
+      "description": "image file (compare: two; stack: several; info: files or directories)"
     },
     "quality": {
-      "description": "JPEG and lossy WebP quality 1-100 (default 85, WebP 80)",
+      "description": "JPEG and lossy WebP quality 1-100 (default 85, WebP 80); --lossless for WebP",
       "type": "integer"
     },
     "rect": {
-      "description": "crop: x,y,width,height in displayed pixels",
-      "type": "string"
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "crop, compare, sample: x,y,width,height in displayed pixels; sample: repeatable, =#RRGGBB after it gives the % of that colour"
     },
     "scale": {
       "description": "resize: factor, e.g. 0.5",
       "type": "string"
     },
+    "tolerance": {
+      "description": "compare: 0-255, the most a channel may differ",
+      "type": "integer"
+    },
     "width": {
-      "description": "resize: width (with --height: fit inside the box)",
+      "description": "resize: width; or --height N (both: fit inside the box), or --scale 0.5",
       "type": "integer"
     }
   },

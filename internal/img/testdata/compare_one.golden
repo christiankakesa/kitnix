@@ -1,0 +1,5 @@
+$ kx img compare a.png
+[stderr]
+error: compare takes two images, got 1
+next: kx img compare a.png b.png
+[exit 2]

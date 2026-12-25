@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package img implements `kx img info|resize|crop|convert|stack` for PNG, JPEG,
-// GIF and WebP. Decoding and encoding are pure Go: still WebP is written by
+// Package img implements `kx img` for PNG, JPEG, GIF and WebP: info, resize,
+// crop, convert, stack, compare and sample.
+// Decoding and encoding are pure Go: still WebP is written by
 // go-webp (lossy or lossless), animated WebP by nativewebp (lossless).
 package img
 
@@ -25,34 +26,54 @@ import (
 func Command() *core.Command {
 	return &core.Command{
 		Name:    "img",
-		Summary: "image info, resize, crop, convert, stack (PNG, JPEG, GIF, WebP)",
+		Summary: "image info, resize, crop, convert, stack, compare, sample (PNG, JPEG, GIF, WebP)",
 		Args: []core.Arg{
-			{Name: "action", Usage: "info, resize, crop, convert or stack", Required: true, Values: []string{"info", "resize", "crop", "convert", "stack"}},
-			{Name: "path", Usage: "image file (stack: several; info: files or directories)", Required: true, Variadic: true},
+			{Name: "action", Usage: "info, resize, crop, convert, stack, compare (two images) or sample (measure colours)", Required: true, Values: actions},
+			{Name: "path", Usage: "image file (compare: two; stack: several; info: files or directories)", Required: true, Variadic: true},
 		},
 		Flags: []core.Flag{
 			{Name: "out", Short: "o", Kind: core.String, Usage: "output file; its extension picks the format"},
 			{Name: "max", Kind: core.Int, Usage: "resize, stack: fit within NxN, never enlarge"},
-			{Name: "width", Kind: core.Int, Usage: "resize: width (with --height: fit inside the box)"},
-			{Name: "height", Kind: core.Int, Usage: "resize: height"},
-			{Name: "scale", Kind: core.String, Usage: "resize: factor, e.g. 0.5"},
-			{Name: "rect", Kind: core.String, Usage: "crop: x,y,width,height in displayed pixels"},
+			{Name: "width", Kind: core.Int, Usage: "resize: width; or --height N (both: fit inside the box), or --scale 0.5"},
+			{Name: "height", Kind: core.Int, Usage: "resize: height", Hidden: true},
+			{Name: "scale", Kind: core.String, Usage: "resize: factor, e.g. 0.5", Hidden: true},
+			{Name: "rect", Kind: core.Strings, Usage: "crop, compare, sample: x,y,width,height in displayed pixels; sample: repeatable, =#RRGGBB after it gives the % of that colour"},
+			{Name: "at", Kind: core.Strings, Usage: "sample: the colour at x,y, repeatable; compare: where the second image is in the first"},
+			{Name: "outside", Kind: core.String, Usage: "compare: leave out this x,y,width,height"},
+			{Name: "ignore", Kind: core.String, Usage: "compare: skip pixels that are #RRGGBB in the second image"},
+			{Name: "tolerance", Kind: core.Int, Usage: "compare: 0-255, the most a channel may differ"},
 			{Name: "cols", Kind: core.Int, Default: "1", Usage: "stack: images per row"},
-			{Name: "quality", Short: "q", Kind: core.Int, Usage: "JPEG and lossy WebP quality 1-100 (default 85, WebP 80)"},
-			{Name: "lossless", Kind: core.Bool, Usage: "WebP: lossless (animated WebP always is)"},
-			{Name: "force", Kind: core.Bool, Usage: "allow --out to be the input file"},
+			{Name: "quality", Short: "q", Kind: core.Int, Usage: "JPEG and lossy WebP quality 1-100 (default 85, WebP 80); --lossless for WebP"},
+			{Name: "lossless", Kind: core.Bool, Usage: "WebP: lossless (animated WebP always is)", Hidden: true},
+			{Name: "force", Kind: core.Bool, Usage: "allow --out to be the input file", Hidden: true},
 		},
-		Examples: []string{"kx img resize photo.jpg --max 1024 -o small.webp", "kx img stack a.jpg b.jpg c.jpg --cols 3 --max 1500 -o all.jpg"},
+		Examples: []string{"kx img resize photo.jpg --max 1024 -o small.webp", "kx img compare a.png b.png -o diff.png  (exit 1: they differ)"},
 		Run:      run,
 	}
 }
 
+var actions = []string{"info", "resize", "crop", "convert", "stack", "compare", "sample"}
+
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	action := in.Arg(0)
 	paths := in.Args[1:]
+	if action != "compare" && action != "sample" {
+		for _, f := range []string{"at", "outside", "ignore", "tolerance"} {
+			if in.IsSet(f) {
+				return nil, core.UsageErr("kx help img says which action takes it", "%s does not take --%s", action, f)
+			}
+		}
+	}
 	switch action {
 	case "info":
 		return info(in, paths)
+	case "sample":
+		if len(paths) != 1 {
+			return nil, core.UsageErr("one image per call: kx img sample <file> --at x,y", "sample takes one image, got %d", len(paths))
+		}
+		return sample(ctx, in, paths[0])
+	case "compare":
+		return compare(ctx, in, paths)
 	case "resize", "crop", "convert":
 		if len(paths) != 1 {
 			return nil, core.UsageErr("one input file per call: kx img "+action+" <file> -o <out>", "%s takes one input, got %d", action, len(paths))
@@ -61,7 +82,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	case "stack":
 		return stack(ctx, in, paths)
 	}
-	return nil, core.UsageErr("actions: info, resize, crop, convert, stack", "unknown action %q", action)
+	return nil, core.UsageErr("actions: "+strings.Join(actions, ", "), "unknown action %q", action)
 }
 
 // imageExts are the files `img info` picks up when walking a directory.
@@ -233,7 +254,11 @@ func transform(ctx context.Context, in *core.Input, action, src string) (*core.R
 			}
 		}
 	case "crop":
-		r, err := parseRect(in.String("rect"), w, h)
+		rects := in.Strings("rect")
+		if len(rects) > 1 {
+			return nil, core.UsageErr("one call for each", "crop takes one --rect, got %d", len(rects))
+		}
+		r, err := parseRect(strings.Join(rects, ""), w, h)
 		if err != nil {
 			return nil, err
 		}

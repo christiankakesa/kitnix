@@ -1,0 +1,5 @@
+$ kx img compare a.png b.png --tolerance 2 --rect 10,5,20,10
+same: none of 200 pixels differs by more than 2
+largest: R 2, G 0, B 1 (of 255), at 10,5
+mean: R 2, G 0, B 1; second - first: R +2, G 0, B -1
+[exit 0]

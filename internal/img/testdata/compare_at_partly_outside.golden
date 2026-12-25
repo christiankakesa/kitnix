@@ -1,0 +1,6 @@
+$ kx img compare a.png button.png --at=-4,-3 --rect 0,0,30,3
+60 of 60 pixels differ (100%), all inside 0,0,20,3
+largest: R 223, G 207, B 191 (of 255), at 18,0
+mean: R 29.5, G 115, B 124; second - first: R +15.1, G +115, B +124
+only 20x11 of the second image (24x14) is inside the first
+[exit 1]

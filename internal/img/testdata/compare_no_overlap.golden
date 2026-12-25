@@ -1,0 +1,5 @@
+$ kx img compare a.png button.png --at 60,0
+[stderr]
+error: the second image is outside the first at 60,0
+next: the first image is 60x40
+[exit 2]

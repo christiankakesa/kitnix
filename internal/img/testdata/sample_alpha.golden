@@ -1,0 +1,6 @@
+$ kx img sample alpha.png --at 25,25 --rect 0,0,50,50 --rect 25,25,1,1
+alpha.png: PNG 50x50
+25,25      #000000, opacity 0%
+0,0,50,50  mean #FF0000, saturation 100%, brightness 100%, luminance 21.3%, opacity 50.0%
+25,25,1,1  transparent
+[exit 0]

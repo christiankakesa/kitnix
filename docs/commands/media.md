@@ -11,6 +11,8 @@ kx img resize photo.jpg --max 1024 -o small.webp
 kx img crop shot.png --rect 100,50,640,360 -o part.png
 kx img convert logo.png -o logo.jpg
 kx img stack a.png b.png c.png --cols 3 --max 1500 -o all.png
+kx img compare before.png after.png -o diff.png
+kx img sample shot.png --at 645,490 --rect 636,166,648,648
 ```
 
 ```console
@@ -31,6 +33,52 @@ PNG, JPEG, GIF and WebP, both ways; the extension of `-o` picks the format.
   down. The space beside smaller images is transparent, or white in a JPEG.
 - **Existing output:** unlike the other media commands, `img` replaces an existing
   `-o` file without asking. It needs `--force` only when `-o` is an input file.
+- **Sizes for `resize`:** one of `--max N`, `--scale 0.5`, and `--width` or
+  `--height`; with both of those, the image fits inside the box.
+
+### compare: how much two images differ
+
+```console
+$ kx img compare a.png b.png --tolerance 2 -o diff.png
+1 of 2400 pixels differs by more than 2 (under 0.1%), all inside 50,30,1,1
+largest: R 223, G 207, B 191 (of 255), at 50,30
+mean: R 0.26, G 0.0862, B 0.163; second - first: R +0.26, G +0.0862, B -0.00375
+ok diff.png: PNG 60x40, 187 B (red: differs)
+```
+
+- The exit code is 0 when the images are the same and 1 when they differ.
+- `--at x,y` says where the second image is in the first, as for a part of a
+  screenshot. Without it, both must have the same size.
+- `--rect` compares only that region, and `--outside` everything but one. All
+  places are `x,y` or `x,y,width,height` in the first image.
+- `--ignore '#FFFFFF'` skips the pixels that have exactly this colour in the
+  second image, such as its background.
+- `--tolerance N` counts a pixel only if a channel differs by more than N. Largest
+  and mean are those of all compared pixels.
+- `-o` writes a picture of the size of the first image: what differs is red, the
+  rest a pale grey, paler still where nothing was compared.
+- Transparency counts as a fourth channel, A. Two pixels that are fully
+  transparent are the same. Channels are compared with 8 bits, and a note says so
+  for images with 16.
+
+### sample: the colours of one image
+
+```console
+$ kx img sample a.png --at 12,6 --rect 0,5,20,10 --rect '0,0,60,40=#1699B6'
+a.png: PNG 60x40
+12,6       #1699B6
+0,5,20,10  mean #1B657B, saturation 69.0%, brightness 48.2%, luminance 14.6%
+0,0,60,40  8.3% like #1699B6 (hue ±15°)
+```
+
+- `--at` and `--rect` can be repeated. With neither, the whole image is measured.
+- Saturation and brightness are the mean of those of each pixel (HSV). Luminance
+  is the light it gives off, from 0% for black to 100% for white, as in the
+  contrast rules of WCAG.
+- `=#RRGGBB` after a region gives the share of pixels like that colour, by the
+  same rules as [video sample](#sample-a-region-over-time).
+- A pixel counts as much as it is opaque, and the opacity is named when it is
+  not 100%.
 
 ## video
 

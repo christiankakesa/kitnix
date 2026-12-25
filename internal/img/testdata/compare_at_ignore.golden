@@ -1,0 +1,6 @@
+$ kx img compare a.png button.png --at 8,3 --ignore '#FFFFFF'
+200 of 200 pixels differ (100%), all inside 10,5,20,10
+largest: R 2, G 0, B 1 (of 255), at 10,5
+mean: R 2, G 0, B 1; second - first: R +2, G 0, B -1
+ignored: 136 pixels that are #FFFFFF in the second image
+[exit 1]
