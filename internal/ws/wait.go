@@ -93,7 +93,7 @@ func (t *turns) got(m message) bool {
 }
 
 // isError reports whether the error of a reply says there was one: some
-// servers always send the key.
+// servers always send the key, with an empty value or 0.
 func isError(v any) bool {
 	switch v := v.(type) {
 	case nil:
@@ -102,7 +102,11 @@ func isError(v any) bool {
 		return v
 	case string:
 		return v != ""
+	case json.Number:
+		return v != "0"
 	case []any:
+		return len(v) > 0
+	case map[string]any:
 		return len(v) > 0
 	}
 	return true

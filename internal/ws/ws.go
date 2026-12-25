@@ -39,7 +39,7 @@ func Command() *core.Command {
 			{Name: "send", Short: "s", Kind: core.Strings, Verbatim: true, Usage: "text message to send; repeatable, sent in order, all at once"},
 			{Name: "wait", Kind: core.Bool, Usage: "send each message after the reply to the one before, which has the same id; an error reply ends it, exit 7"},
 			{Name: "until", Short: "u", Kind: core.String, Usage: "stop at the first message this jq condition is true for; use it when events are on"},
-			{Name: "count", Short: "n", Kind: core.Int, Usage: "stop after N messages (default one per --send, events count; 0 = listen until --timeout)"},
+			{Name: "count", Short: "n", Kind: core.Int, Usage: "stop after N messages (default one per --send, events count; with --wait, at the last reply; 0 = listen until --timeout)"},
 			{Name: "jq", Kind: core.String, Usage: "jq query on each message; with --until, on the matching one only. An error reply exits 0: look at its .error"},
 			{Name: "raw", Short: "r", Kind: core.Bool, Usage: "with --jq: strings without quotes"},
 			{Name: "header", Short: "H", Kind: core.Strings, Usage: "'Name: value' handshake header; repeatable"},
@@ -183,6 +183,7 @@ func talk(ctx context.Context, c *conn, o options) *session {
 	// Sent aside, so that a server that answers before it reads on does not
 	// block both sides.
 	var sent atomic.Int64
+	var writeErr error // to be read when sending is closed
 	sending := make(chan struct{})
 	go func() {
 		defer close(sending)
@@ -190,7 +191,7 @@ func talk(ctx context.Context, c *conn, o options) *session {
 			if o.turns != nil {
 				o.turns.send(i)
 			}
-			if c.write(opText, []byte(m)) != nil {
+			if writeErr = c.write(opText, []byte(m)); writeErr != nil {
 				return // the reader sees the lost connection
 			}
 			sent.Add(1)
@@ -246,8 +247,8 @@ func talk(ctx context.Context, c *conn, o options) *session {
 			case <-ctx.Done():
 				cut = stopTimeout
 				break drain
-			case it, ok := <-items:
-				if !ok || it.err != nil {
+			case it := <-items:
+				if it.err != nil {
 					open = false
 					cut, cutErr = stopFor(it.err), it.err
 					break drain
@@ -282,8 +283,14 @@ func talk(ctx context.Context, c *conn, o options) *session {
 	}
 	<-sending
 	s.sent = int(sent.Load())
-	if o.turns != nil && cut != "" && s.sent < len(o.send) {
-		s.stop, s.err = cut, cutErr // a step is missing: not a success
+	// A step that is missing is not a success, however well the rest went.
+	if early := s.stop == stopCount || s.stop == stopUntil || s.stop == stopReplies; early && o.turns != nil && s.sent < len(o.send) {
+		switch {
+		case cut != "":
+			s.stop, s.err = cut, cutErr
+		case writeErr != nil:
+			s.stop, s.err = stopError, writeErr
+		}
 	}
 	return s
 }
@@ -487,14 +494,15 @@ func verdict(o options, s *session) (int, []string) {
 	if s.sent < len(o.send) {
 		notes = append(notes, fmt.Sprintf("only %d of %d messages were sent", s.sent, len(o.send)))
 	}
+	missing := o.turns != nil && s.sent < len(o.send)
 	waiting := "more messages"
 	if o.until != nil {
 		waiting = "a message matching --until " + core.Quote(o.untilSrc)
 	}
-	if o.turns != nil && (o.replies || s.sent < len(o.send)) {
+	if missing || o.replies {
 		waiting = cmp.Or(o.turns.missing(), waiting)
 	}
-	listening := o.count == 0 && o.until == nil && !o.replies // the end is up to the server or the clock
+	listening := o.count == 0 && o.until == nil && !o.replies && !missing // the end is up to the server or the clock
 	switch s.stop {
 	case stopUntil, stopReplies:
 	case stopRefused:

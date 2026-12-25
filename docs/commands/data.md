@@ -97,12 +97,14 @@ kx ws ws://127.0.0.1:9222/devtools/page/ID --wait -s '{"id":1,"method":"Runtime.
 ```
 
 - With `--wait`, the reply is the JSON message with the same `id` and without a
-  `method`. A message without an `id` is not waited for. If a reply has an `.error`,
-  what comes after it is not sent, and the exit code is 7. An exception in a script is
-  no such error: DevTools reports it in `.result.exceptionDetails`. Without `--until`
-  and `--count`, the call ends at the last reply.
-- Without `--until`, each message counts as an answer, events included. When events
-  are on, name the answer with `--until`.
+  `method`, so give each message its own `id`. One without an `id` is not waited for;
+  at least one must have it. If a reply has an `.error`, what comes after it is not
+  sent, and the exit code is 7. An exception in a script is no such error: DevTools
+  reports it in `.result.exceptionDetails`.
+- `--wait` alone ends at the last reply, or once all is sent if the last message has
+  no `id`. If `--until` or `--count` is met earlier, the rest is still sent in order.
+- Without `--until` and `--wait`, each message counts as an answer, events included.
+  When events are on, name the answer with `--until`.
 - An error reply is an answer too, with exit code 0: look at its `.error`. Only
   `--wait` stops at one that is not the last.
 - Each call is a new connection. Send what belongs together, such as
@@ -116,6 +118,8 @@ kx ws ws://127.0.0.1:9222/devtools/page/ID --wait -s '{"id":1,"method":"Runtime.
   only `null`, the file is not written and the exit code is 1.
 - Exit code 6 means the time ran out before the expected answer, and 7 that the
   server closed first or refused. The messages received until then are shown.
+- After 10 MB of messages the call stops with exit code 8; `--max-size` sets another
+  limit.
 
 ## Long results
 

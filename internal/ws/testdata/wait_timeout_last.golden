@@ -1,4 +1,4 @@
-$ kx ws ws://$HOST/steps --wait -s '{"id":4,"method":"never"}' -t 1s
+$ kx ws ws://$HOST/steps --wait -s '{"id":4,"method":"never"}' -t 2s
 sent 1, received 0 messages, 0 B in D
-timeout after 1s, still waiting for the reply to --send 1 (id 4). next: check what was sent, or raise --timeout
+timeout after 2s, still waiting for the reply to --send 1 (id 4). next: check what was sent, or raise --timeout
 [exit 6]
