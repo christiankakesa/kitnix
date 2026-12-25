@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/christiankakesa/kitnix/internal/script/symbols"
 )
 
 // yaegi panics on some code that Go rejects, with a message about its own
@@ -54,12 +56,25 @@ func (kxOnly) Import(path string) (*types.Package, error) {
 // that the interpreter does not mind.
 var notTold = regexp.MustCompile(`^(could not import|declared and not used|"[^"]*" imported|missing return)`)
 
-// isPackage reports whether the message is that the name of a package a script
-// can use is undefined: a script need not import it, which the checker does
-// not know.
-func isPackage(msg string) bool {
+// isThere reports whether the message calls a name undefined that the script
+// can use, and the checker does not know: a package, which need not be
+// imported, or what a package has that is imported with a dot.
+func isThere(msg string, f *ast.File) bool {
 	name, ok := strings.CutPrefix(msg, "undefined: ")
-	return ok && slices.ContainsFunc(shortPackages(), func(p string) bool { return path.Base(p) == name })
+	if !ok {
+		return false
+	}
+	if slices.ContainsFunc(shortPackages(), func(p string) bool { return path.Base(p) == name }) {
+		return true
+	}
+	return slices.ContainsFunc(f.Imports, func(im *ast.ImportSpec) bool {
+		if im.Name == nil || im.Name.Name != "." {
+			return false
+		}
+		p := strings.Trim(im.Path.Value, "\"`")
+		_, has := symbols.Symbols[p+"/"+path.Base(p)][name]
+		return has
+	})
 }
 
 // explain returns the first error Go gives for src as "line:column: text", in
@@ -71,14 +86,14 @@ func explain(src string) (msg, next string) {
 	}
 	conf := types.Config{Importer: kxOnly{}, Error: func(err error) {
 		var te types.Error
-		if msg != "" || !errors.As(err, &te) || notTold.MatchString(te.Msg) || isPackage(te.Msg) {
+		if msg != "" || !errors.As(err, &te) || notTold.MatchString(te.Msg) || isThere(te.Msg, f) {
 			return
 		}
 		pos := te.Fset.Position(te.Pos)
 		msg = fmt.Sprintf("%d:%d: %s", max(1, pos.Line-shift), pos.Column, te.Msg)
 	}}
 	_, _ = conf.Check("main", fset, []*ast.File{f}, nil)
-	if next = undefinedHint(msg); next == "" && anyType.MatchString(msg) {
+	if next = undefinedHint(msg, src); next == "" && anyType.MatchString(msg) {
 		next = anyHint
 	}
 	return msg, next
@@ -124,8 +139,9 @@ func importsKx(f *ast.File) bool {
 	return n > 1
 }
 
-// undefinedHint says what to use instead of a name scripts often expect.
-func undefinedHint(msg string) string {
+// undefinedHint says what to use instead of a name scripts often expect. That
+// of a package counts only where src uses it as one: color can be a variable.
+func undefinedHint(msg, src string) string {
 	_, name, ok := strings.Cut(msg, "undefined: ")
 	if !ok {
 		return ""
@@ -133,6 +149,11 @@ func undefinedHint(msg string) string {
 	switch name {
 	case "min", "max", "clear":
 		return "the interpreter has no min, max or clear: use an if, math.Min, math.Max, or delete in a loop"
+	}
+	if used, err := regexp.MatchString(`\b`+regexp.QuoteMeta(name)+`\.`, src); err != nil || !used {
+		return ""
+	}
+	switch name {
 	case "exec":
 		return `os/exec is not available: start programs with kx.Do("run", "--", "go", "version")`
 	case "http", "net", "url":

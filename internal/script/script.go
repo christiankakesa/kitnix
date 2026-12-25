@@ -317,7 +317,7 @@ func failure(res *core.Result, src string, end ending) (*core.Result, error) {
 		}
 		if len(res.Lines) == 0 {
 			what := firstLine(end.Text)
-			hint := undefinedHint(what)
+			hint := undefinedHint(what, src)
 			if msg, anyHint := explain(src); hint == "" && anyHint != "" && sameLine(msg, what) {
 				what, hint = msg, anyHint
 			}
