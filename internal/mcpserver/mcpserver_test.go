@@ -221,6 +221,7 @@ func TestSameOutputAsCLI(t *testing.T) {
 		{"csv", map[string]any{"file": "sales.csv", "query": "length"}, []string{"csv", "sales.csv", "length"}},
 		{"http", map[string]any{"method": "get", "url": srv.URL, "jq": ".name"}, []string{"http", "get", srv.URL, "--jq", ".name"}},
 		{"ws", map[string]any{"url": echo, "send": `{"id":1,"a":[1,"<x>"]}`}, []string{"ws", echo, "--send", `{"id":1,"a":[1,"<x>"]}`}},
+		{"ws", map[string]any{"url": echo, "send": []any{`{"id":1}`, `{"id":2}`}, "wait": true}, []string{"ws", echo, "-s", `{"id":1}`, "-s", `{"id":2}`, "--wait"}},
 		// A JSON list is one message, not a list of messages.
 		{"ws", map[string]any{"url": echo, "send": `["REQ","x"]`}, []string{"ws", echo, "--send", `["REQ","x"]`}},
 		{"ws", map[string]any{"url": echo, "send": []any{"a", "b"}, "count": 2}, []string{"ws", echo, "-s", "a", "-s", "b", "-n", "2"}},

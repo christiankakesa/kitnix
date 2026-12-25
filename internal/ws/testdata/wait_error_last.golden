@@ -1,0 +1,6 @@
+$ kx ws ws://$HOST/steps --wait -s '{"id":1,"method":"slow"}' -s '{"id":2,"method":"bad"}'
+sent 2, received 3 messages, 106 B in D
+{"id":1,"method":"ping"}
+{"id":1,"error":null,"result":"slow"}
+{"id":2,"error":{"message":"no such method"}}
+[exit 0]

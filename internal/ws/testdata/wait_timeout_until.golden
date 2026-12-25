@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/steps --wait -s '{"id":9,"method":"shot"}' -u '.id == 7' -t 2s
+sent 1, received 1 message, 20 B in D
+{"id":9,"result":[]}
+timeout after 2s, still waiting for a message matching --until '.id == 7'. next: check what was sent, or raise --timeout
+[exit 6]
