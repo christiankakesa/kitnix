@@ -1,0 +1,6 @@
+$ kx run $HELPER
+exit 1 in $DUR, 3 lines
+wsl: The name “x” is unknown.
+Error code: 1
+héllo
+[exit 7]

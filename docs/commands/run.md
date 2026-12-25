@@ -42,6 +42,8 @@ client that asks for progress, so that a long, silent program is not given up.
 - On Windows, `bash` is often the launcher of WSL, which replaces `$variables`
   before the script runs. kx says so when that can matter: use the full path of
   Git Bash, or `wsl.exe -e bash -c "..."`.
+- Lines in UTF-16, such as the messages of `wsl.exe`, are shown and logged as
+  UTF-8, also between lines that are UTF-8 already.
 - If the program ends but something it started goes on in the background, kx waits
   2 seconds for more output, then returns the program's own result and says so.
 - On Windows, a timeout stops the program itself, not the programs it started.

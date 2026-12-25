@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/core"
@@ -64,6 +65,12 @@ func helper(mode string) int {
 			return 5
 		}
 		return 0
+	case "utf16": // like wsl.exe: a message in UTF-16LE, then UTF-8 from a program
+		for _, c := range utf16.Encode([]rune("wsl: The name “x” is unknown.\r\nError code: 1\r\n")) {
+			_, _ = os.Stderr.Write([]byte{byte(c), byte(c >> 8)})
+		}
+		fmt.Println("héllo")
+		return 1
 	case "silent":
 		return 0
 	}
@@ -92,6 +99,8 @@ func TestGolden(t *testing.T) {
 		{"no_tail", "lines:30", []string{"run", "--head", "4", "--tail", "0", self}},
 		{"ansi_progress", "ansi", []string{"run", self}},
 		{"silent", "silent", []string{"run", self}},
+		{"utf16", "utf16", []string{"run", self}},
+		{"utf16_json", "utf16", []string{"run", "--json", self}},
 		{"timeout", "sleep:20", []string{"run", "--timeout", "300ms", self}},
 		{"not_found", "", []string{"run", "kx-no-such-program"}},
 		{"json", "lines:3", []string{"run", "--json", self}},
