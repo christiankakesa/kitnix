@@ -76,6 +76,7 @@ func TestCompareSampleGolden(t *testing.T) {
 		{Name: "compare_ignore_hidden", Args: []string{"img", "compare", "white.png", "hides_white.png", "--ignore", "#FFFFFF"}},
 		{Name: "compare_outside_the_image", Args: []string{"img", "compare", "a.png", "b.png", "--outside", "0,0,99,1"}},
 		{Name: "compare_quality_without_out", Args: []string{"img", "compare", "a.png", "b.png", "-q", "50"}},
+		{Name: "compare_defaults", Args: []string{"img", "compare", "a.png", "a.png", "--lossless=false", "--force=false", "--cols", "1"}},
 		{Name: "compare", Args: []string{"img", "compare", "a.png", "b.png"}},
 		{Name: "compare_json", Args: []string{"img", "compare", "a.png", "b.png", "--json"}},
 		{Name: "compare_same", Args: []string{"img", "compare", "a.png", "a.png"}},

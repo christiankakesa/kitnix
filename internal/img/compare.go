@@ -35,9 +35,9 @@ func compare(ctx context.Context, in *core.Input, srcs []string) (*core.Result, 
 	if err := takes(in, "compare", "at", "rect", "outside", "ignore", "tolerance", "out", "quality", "lossless", "force"); err != nil {
 		return nil, err
 	}
-	for _, f := range []string{"quality", "lossless", "force"} {
-		if in.IsSet(f) && !in.IsSet("out") {
-			return nil, core.UsageErr("add -o diff.png for a picture of the differences", "--%s is for the picture of -o", f)
+	for _, f := range in.Cmd.Flags {
+		if slices.Contains([]string{"quality", "lossless", "force"}, f.Name) && asked(in, f) && !in.IsSet("out") {
+			return nil, core.UsageErr("add -o diff.png for a picture of the differences", "--%s is for the picture of -o", f.Name)
 		}
 	}
 	tolerance := in.Int("tolerance")

@@ -53,12 +53,6 @@ func open(in *core.Input, src string) (*pixels, error) {
 	switch m.(type) {
 	case *image.Gray16, *image.RGBA64, *image.NRGBA64:
 		notes = append(notes, "16 bits per channel, read as 8")
-		// Half the memory, before a second image is read.
-		half := image.NewNRGBA(image.Rect(0, 0, p.w, p.h))
-		for y := range p.h {
-			p.row(0, y, half.Pix[y*half.Stride:][:half.Stride])
-		}
-		p.m, p.min = half, image.Point{}
 	}
 	for _, n := range notes {
 		p.notes = append(p.notes, filepath.ToSlash(src)+": "+n)
@@ -97,11 +91,26 @@ func parsePoint(s string) (image.Point, error) {
 	return image.Pt(x, y), nil
 }
 
+// asked reports whether a flag is given and says something: some clients fill
+// in every flag with its default.
+func asked(in *core.Input, f core.Flag) bool {
+	switch {
+	case !in.IsSet(f.Name):
+		return false
+	case f.Kind == core.Bool:
+		return in.Bool(f.Name)
+	case f.Kind == core.Int && f.Default != "":
+		return strconv.Itoa(in.Int(f.Name)) != f.Default
+	default:
+		return true
+	}
+}
+
 // takes checks that an action gets no flag it would ignore.
 func takes(in *core.Input, action string, flags ...string) error {
 next:
 	for _, f := range in.Cmd.Flags {
-		if !in.IsSet(f.Name) {
+		if !asked(in, f) {
 			continue
 		}
 		for _, ok := range flags {
