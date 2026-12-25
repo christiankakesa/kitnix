@@ -248,7 +248,7 @@ func isUTF16(t []byte, strict bool, run int) bool {
 			}
 			continue
 		}
-		run = 0
+		run = -1 // if this is part of a name, its last letter can follow
 		switch {
 		case c == 0x2500, c == 0x2550, c == 0x4e00, hi == 0x30, hi == 0x09: // ─, ═, 一, kana, Hindi
 		case lo == 0:
@@ -256,7 +256,6 @@ func isUTF16(t []byte, strict bool, run int) bool {
 			e.ascii++
 		case lo < utf8.RuneSelf && hi < utf8.RuneSelf && !isControl(lo) && !isControl(hi):
 			e.ascii++
-			run = -1
 		default:
 			e.wide++
 		}

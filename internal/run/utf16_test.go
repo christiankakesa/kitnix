@@ -156,16 +156,18 @@ func TestUTF16ReaderMixed(t *testing.T) {
 // Random lists of names and texts with a NUL after each are not changed.
 func TestUTF16ReaderKeepsLists(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
-	parts := []string{"a.go", "main.go", "M", "caf\xe9.txt", "été", "dir/x y.txt", "true", "core.bare\nfalse", "fix: x\n\nbody\n", "сборка", "构建.md", "ab\n", "\nx.go", "17", "R100", "上.txt"}
+	parts := []string{"a.go", "main.go", "M", "caf\xe9.txt", "été", "dir/x y.txt", "true", "core.bare\nfalse", "fix: x\n\nbody\n", "сборка", "构建.md", "ab\n", "\nx.go", "17", "R100", "上.txt", "1", "}", "*", "}\nmain.go", "lib"}
 	for i := range 100_000 {
 		var in strings.Builder
-		one := false
+		one := 0
 		for range 1 + rng.Intn(12) {
 			p := parts[rng.Intn(len(parts))]
-			if one && len(p) == 1 {
-				continue // names of one character are the accepted limit
+			if one++; len(p) > 1 {
+				one = 0
 			}
-			one = len(p) == 1
+			if one > 2 {
+				break // three names of one character are the accepted limit
+			}
 			in.WriteString(p + "\x00")
 		}
 		if got := readAll(t, in.String()); got != in.String() {
