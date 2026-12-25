@@ -12,6 +12,19 @@ import (
 	"time"
 )
 
+// waitUpTo sets how long Lock waits, for this test.
+func waitUpTo(t *testing.T, d time.Duration) {
+	t.Helper()
+	old := lockWait
+	lockWait = d
+	t.Cleanup(func() { lockWait = old })
+}
+
+// crowdWait is for tests with many callers at once: they are about who waits
+// for whom, not about the speed of the machine. Callers that block each other
+// for good still fail, only later.
+const crowdWait = time.Minute
+
 func TestLock(t *testing.T) {
 	dir := t.TempDir()
 	a, b, link, gone := filepath.Join(dir, "a"), filepath.Join(dir, "b"), filepath.Join(dir, "hard"), filepath.Join(dir, "gone")
@@ -23,8 +36,7 @@ func TestLock(t *testing.T) {
 	if err := os.Link(a, link); err != nil {
 		link = a
 	}
-	defer func(d time.Duration) { lockWait = d }(lockWait)
-	lockWait = 50 * time.Millisecond
+	waitUpTo(t, 50*time.Millisecond)
 
 	// One file under several names, and a missing one, are no deadlock.
 	unlock, err := Lock(context.Background(), b, a, link, a, gone, dir)
@@ -121,6 +133,7 @@ func TestLockRefused(t *testing.T) {
 
 // The holder replaces the file, as an edit does: whoever waited must see it.
 func TestLockFollowsRename(t *testing.T) {
+	waitUpTo(t, crowdWait)
 	p := filepath.Join(t.TempDir(), "n")
 	if err := os.WriteFile(p, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -153,6 +166,7 @@ func TestLockFollowsRename(t *testing.T) {
 // Calls that take the same two files in opposite orders do not stall each
 // other: the path order differs when the files have other names.
 func TestLockOppositeOrder(t *testing.T) {
+	waitUpTo(t, crowdWait)
 	dir := t.TempDir()
 	at := func(n string) string { return filepath.Join(dir, n) }
 	for _, n := range []string{"1", "2"} {
