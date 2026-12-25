@@ -165,7 +165,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 			if e.Dir || !e.D.Type().IsRegular() && e.D.Type()&os.ModeSymlink == 0 {
 				return nil
 			}
-			if !globs.Match(e.Rel) {
+			if !globs.Match(e.Rel, display(e.Rel)) {
 				return nil
 			}
 			jobs = append(jobs, job{display: display(e.Rel), osPath: e.Path, idx: len(jobs)})

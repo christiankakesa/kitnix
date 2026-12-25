@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -192,6 +193,39 @@ func TestNoMatchHints(t *testing.T) {
 		out := testutil.Exec(t, app.Registry(), dir, append([]string{"search"}, c.args...)...)
 		if lines := strings.Count(out.Stdout, "\n"); c.want == "" && lines != 1 || !strings.Contains(out.Stdout, c.want) {
 			t.Errorf("%q: want hint %q in:\n%s%s", c.args, c.want, out.Stdout, out.Stderr)
+		}
+	}
+}
+
+// A glob may start at the working directory, like the paths in the output, or
+// at the searched folder.
+func TestGlobFromEitherFolder(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"tools/a.txt", "tools/scenes/12/b.txt", "docs/scenes/c.txt"} {
+		p := filepath.Join(dir, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("ask\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		want string // the files found
+	}{
+		{[]string{"tools", "-g", "!tools/scenes/12/**"}, "tools/a.txt\n"},
+		{[]string{"tools", "-g", "!scenes/12/**"}, "tools/a.txt\n"},
+		{[]string{"tools", "docs", "-g", "!tools/scenes/**"}, "docs/scenes/c.txt\ntools/a.txt\n"},
+		{[]string{"tools", "docs", "-g", "tools/scenes/**"}, "tools/scenes/12/b.txt\n"},
+		{[]string{"tools", "docs", "-g", "!scenes/**"}, "tools/a.txt\n"},
+	} {
+		out := testutil.Exec(t, app.Registry(), dir, append([]string{"search", "ask", "-l"}, c.args...)...)
+		lines := strings.SplitAfter(out.Stdout, "\n")
+		lines = lines[:max(0, len(lines)-2)] // without the count
+		slices.Sort(lines)
+		if got := strings.Join(lines, ""); got != c.want {
+			t.Errorf("%q: got\n%swant\n%s", c.args, got, c.want)
 		}
 	}
 }

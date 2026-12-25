@@ -250,7 +250,7 @@ func listFiles(in *core.Input, p, osPath string) (*core.Result, error) {
 			truncated = true
 			return filepath.SkipAll
 		}
-		if e.Dir || in.IsSet("depth") && strings.Count(e.Rel, "/") >= in.Int("depth") || !globs.Match(e.Rel) {
+		if e.Dir || in.IsSet("depth") && strings.Count(e.Rel, "/") >= in.Int("depth") || !globs.Match(e.Rel, fsx.Display(p, e.Rel)) {
 			return nil
 		}
 		f := Entry{Path: fsx.Display(p, e.Rel)}
