@@ -168,7 +168,7 @@ func eol(l string) string {
 
 // applyBlock replaces whole lines of content. Line endings do not count when
 // it compares, and the file's own are kept.
-func applyBlock(path, content string, b block) (string, Change, error) {
+func applyBlock(path, content string, b block, work *effort) (string, Change, error) {
 	lines, old, nw := splitLines(content), splitLines(b.old), splitLines(b.new)
 	var at []int
 	for i := 0; i+len(old) <= len(lines); {
@@ -184,7 +184,7 @@ func applyBlock(path, content string, b block) (string, Change, error) {
 		}
 	}
 	if len(at) == 0 {
-		return "", Change{}, blockNotFound(path, content, b)
+		return "", Change{}, blockNotFound(path, content, b, work)
 	}
 	if len(at) > 1 && !b.all {
 		var nums []int
@@ -229,7 +229,7 @@ func applyBlock(path, content string, b block) (string, Change, error) {
 	return out.String(), ch, nil
 }
 
-func blockNotFound(path, content string, b block) error {
+func blockNotFound(path, content string, b block, work *effort) error {
 	old := strings.TrimSuffix(b.old, "\n")
 	if lf := strings.ReplaceAll(content, "\r\n", "\n"); strings.TrimSpace(old) != "" && strings.Contains(lf, old) {
 		l := occurrenceLines(lf, old, 1)[0]
@@ -237,7 +237,5 @@ func blockNotFound(path, content string, b block) error {
 			fmt.Sprintf("kx read %s --lines %d:%d and copy the lines whole, indentation included", core.Quote(path), l, l+strings.Count(old, "\n")),
 			"old text is only part of the lines at L%d in %s", l, path)
 	}
-	e := core.AsError(notFound(path, content, Edit{Old: old, New: strings.TrimSuffix(b.new, "\n")}, ""))
-	words := strings.NewReplacer("--old", "old text", "--new", "new text")
-	return core.Errf(e.Code, words.Replace(e.Next), "%s", words.Replace(e.Msg))
+	return notFound(path, content, Edit{Old: old, New: strings.TrimSuffix(b.new, "\n")}, "", true, work)
 }

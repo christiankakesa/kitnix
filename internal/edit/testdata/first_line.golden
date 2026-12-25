@@ -2,8 +2,10 @@ $ kx edit main.go --old 'func shout(s string) string {
 	return s
 }' --new x
 [stderr]
-error: --old not found in main.go; its first line matches L18 but later lines differ (in $SAMPLE)
-next: kx read main.go --lines 18:22 and copy the text exactly
+error: --old not found in main.go; L18:20 is close, 1 of 3 lines differs (in $SAMPLE)
+  L19    return strings.ToUpper(s)
+  --old  return s
+next: kx read main.go --lines 16:22 and copy the text exactly
 [exit 4]
 [main.go after]
 package main
