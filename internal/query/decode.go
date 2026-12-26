@@ -179,19 +179,19 @@ func decodeCSV(in *core.Input, data []byte, name string) (*doc, error) {
 		return nil, core.Errf(core.ExitPrecondition, "", "%s is not valid CSV: %v", name, err)
 	}
 	info := &csvInfo{sep: sep}
-	var header []string
+	var names []string
 	if !in.Bool("no-header") && len(records) > 0 {
-		header = uniqueNames(records[0])
+		names = records[0]
 		records = records[1:]
 	}
-	declared := len(header)
+	declared := len(names)
 	width := declared
 	for _, rec := range records {
 		width = max(width, len(rec))
 	}
-	for i := len(header); i < width; i++ {
-		header = append(header, "c"+strconv.Itoa(i+1))
-	}
+	// Columns past the header have no name yet. They get one together with the
+	// others: a file can have a column that is called c3.
+	header := uniqueNames(append(names, make([]string, width-declared)...))
 	for _, h := range header {
 		info.cols = append(info.cols, &column{Name: h, isInt: true, isFloat: true, isBool: true, seen: map[string]bool{}})
 	}
