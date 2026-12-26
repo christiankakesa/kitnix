@@ -20,7 +20,8 @@ func TestGolden(t *testing.T) {
 	for name, text := range map[string]string{
 		"cart.json": `{"items":[{"sku":"007","n":2},{"sku":"b=1","n":1},{"sku":"none","n":4}]}`, "a=b.csv": "sku,price\n007,1.50\nb=1,20\n",
 		"one.jsonl": `{"n":1}` + "\n", "plain": `{"n":2}`, "table.txt": "a,b\n1,2\n", "semi.csv": "a;b\n1;x\n",
-		"UP.CSV": "z,a\n1,2\n", "t.tsv": "a\tb,c\n1\t2\n", "t.tab": "1\t2\n3\t4\n", "commas.tsv": "a,b\n1,2\n", "one.ndjson": "[1]\n", "numbers.txt": "1 2\n3 4\n", "log": "{\"n\":1}\n{\"n\":2}\n",
+		"UP.CSV": "z,a\n1,2\n", "t.tsv": "a\tb,c\n1\t2\n", "t.tab": "1\t2\n3\t4\n", "commas.tsv": "a,b\n1,2\n",
+		"quoted.tsv": "\"a\tb\",c\n\"1\t2\",3\n", "trail.tsv": "a,b\t\n1,2\n", "ids.txt": "10\n20\n\n30\n", "mixed.log": "{\"a\":1}\nnull\n", "pretty": "{\n \"a\": 1\n}\n{\n \"a\": 2\n}\n", "one.ndjson": "[1]\n", "numbers.txt": "1 2\n3 4\n", "log": "{\"n\":1}\n{\"n\":2}\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -50,6 +51,7 @@ func TestGolden(t *testing.T) {
 		{Name: "with_twice", Args: []string{"json", "cart.json", ".", "--arg", "p=1", "--with", "p=plain"}},
 		{Name: "with_twice_a_file", Args: []string{"json", "cart.json", ".", "--with", "p=plain", "--with", "p=semi.csv"}},
 		{Name: "with_bad_arg", Args: []string{"json", "cart.json", ".", "--arg", "p", "--with", "p=plain"}},
+		{Name: "with_lists", Args: []string{"json", "-", "$ids, $mixed, $pretty", "--with", "ids=ids.txt", "--with", "mixed=mixed.log", "--with", "pretty=pretty"}, Stdin: "null"},
 		{Name: "with_numbers", Args: []string{"json", "cart.json", ".", "--with", "p=numbers.txt"}},
 		{Name: "with_missing", Args: []string{"json", "cart.json", ".", "--with", "p=nope.csv"}},
 		{Name: "with_unknown_format", Args: []string{"json", "cart.json", ".", "--with", "p=table.txt"}},
@@ -103,6 +105,8 @@ func TestGolden(t *testing.T) {
 		{Name: "csv_tsv_name", Args: []string{"csv", "t.tsv", "."}},
 		{Name: "csv_tsv_sep", Args: []string{"csv", "t.tsv", ".", "--sep", ","}},
 		{Name: "csv_tsv_commas", Args: []string{"csv", "commas.tsv", "."}},
+		{Name: "csv_tsv_quoted_tab", Args: []string{"csv", "quoted.tsv", "."}},
+		{Name: "csv_tsv_stray_tab", Args: []string{"csv", "trail.tsv", "."}},
 		{Name: "csv_bad_sep", Args: []string{"csv", "sales.csv", "--sep", "ab"}},
 		{Name: "csv_dir", Args: []string{"csv", "."}},
 	}

@@ -124,25 +124,37 @@ func isTSV(name string) bool {
 	return ext == ".tsv" || ext == ".tab"
 }
 
+// hasTabs reports whether tabs separate the header and the first row, if any.
+func hasTabs(data []byte) bool {
+	first, rest, _ := bytes.Cut(data, []byte("\n"))
+	second, _, _ := bytes.Cut(rest, []byte("\n"))
+	return countSep(first, '\t') > 0 && (len(bytes.TrimSpace(second)) == 0 || countSep(second, '\t') > 0)
+}
+
 func detectSep(data []byte) rune {
 	first, _, _ := bytes.Cut(data, []byte("\n"))
 	best, bestN := ',', 0
 	for _, c := range []rune{',', '\t', ';', '|'} {
-		n := 0
-		inQuote := false
-		for _, r := range string(first) {
-			switch {
-			case r == '"':
-				inQuote = !inQuote
-			case r == c && !inQuote:
-				n++
-			}
-		}
-		if n > bestN {
+		if n := countSep(first, c); n > bestN {
 			best, bestN = c, n
 		}
 	}
 	return best
+}
+
+// countSep counts a separator in a line, outside quotes.
+func countSep(line []byte, sep rune) int {
+	n := 0
+	inQuote := false
+	for _, r := range string(line) {
+		switch {
+		case r == '"':
+			inQuote = !inQuote
+		case r == sep && !inQuote:
+			n++
+		}
+	}
+	return n
 }
 
 func parseSep(s string) (rune, error) {
@@ -180,7 +192,7 @@ func decodeCSV(in *core.Input, data []byte, name string) (*doc, error) {
 func readCSV(data []byte, name string, sep rune, noHeader bool) (*doc, error) {
 	if sep == 0 {
 		sep = detectSep(data)
-		if first, _, _ := bytes.Cut(data, []byte("\n")); isTSV(name) && bytes.ContainsRune(first, '\t') {
+		if isTSV(name) && hasTabs(data) {
 			sep = '\t' // whatever else its header holds
 		}
 	}

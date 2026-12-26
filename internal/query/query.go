@@ -108,6 +108,9 @@ type doc struct {
 
 type decoder func(in *core.Input, data []byte, name string) (*doc, error)
 
+// maxInput is MaxInput; tests lower it.
+var maxInput int64 = MaxInput
+
 func readInput(in *core.Input, name string) ([]byte, error) {
 	var r io.Reader
 	if name == "-" {
@@ -126,13 +129,13 @@ func readInput(in *core.Input, name string) ([]byte, error) {
 		}
 		r = f
 	}
-	data, err := io.ReadAll(io.LimitReader(r, MaxInput+1))
+	data, err := io.ReadAll(io.LimitReader(r, maxInput+1))
 	if err != nil {
 		return nil, core.PathErr(name, err)
 	}
-	if len(data) > MaxInput {
+	if int64(len(data)) > maxInput {
 		return nil, core.Errf(core.ExitLimit, "extract the part you need first, e.g. with kx read --lines",
-			"%s is larger than %s", name, fsx.HumanSize(MaxInput))
+			"%s is larger than %s", name, fsx.HumanSize(maxInput))
 	}
 	return bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), nil
 }
@@ -362,7 +365,7 @@ func LayoutWidth(in *core.Input, width int) int {
 }
 
 func runQuery(ctx context.Context, in *core.Input, d *doc, width int) (*core.Result, error) {
-	with, err := loadWith(in, MaxInput-d.size)
+	with, err := loadWith(in, d.size)
 	if err != nil {
 		return nil, err
 	}

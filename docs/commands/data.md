@@ -29,9 +29,9 @@ kx json cart.json --with p=prices.csv \
 
 The end of the file's name tells the format: `.csv`, `.tsv` and `.tab` give an array of
 rows, as `kx csv` does without flags; `.yaml` and `.yml` are YAML, and all else is JSON.
-A file with several values, such as JSON lines, gives an array of them. `--slurp`,
-`--sep` and `--no-header` are for the main file only. All files of a query can have
-256 MB together.
+A file with several values, such as JSON lines or a list of numbers, gives an array of
+them. A table of numbers needs a name that tells its format. `--slurp`, `--sep` and
+`--no-header` are for the main file only. All files of a query can have 256 MB together.
 
 ## csv
 

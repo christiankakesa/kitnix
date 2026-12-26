@@ -3,6 +3,7 @@
 package query
 
 import (
+	"bytes"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -24,8 +25,9 @@ type withFiles struct {
 	shapes  []string // commands that show what is in the files
 }
 
-// loadWith reads the files of --with, up to left bytes together.
-func loadWith(in *core.Input, left int64) (*withFiles, error) {
+// loadWith reads the files of --with. The main file, of used bytes, counts
+// towards their limit.
+func loadWith(in *core.Input, used int64) (*withFiles, error) {
 	taken := map[string]bool{}
 	for _, a := range in.Strings("arg") {
 		if name, _, ok := strings.Cut(a, "="); ok { // compile reports the others
@@ -51,9 +53,9 @@ func loadWith(in *core.Input, left int64) (*withFiles, error) {
 		if err != nil {
 			return nil, err
 		}
-		if left -= int64(len(data)); left < 0 {
+		if used += int64(len(data)); used > maxInput {
 			return nil, core.Errf(core.ExitLimit, "extract the part you need first, e.g. with kx csv or kx json and a query",
-				"the files of the query are larger than %s together", fsx.HumanSize(MaxInput))
+				"with %s, the files of the query are larger than %s together", file, fsx.HumanSize(maxInput))
 		}
 		if err := w.add(in, name, file, data); err != nil {
 			return nil, err
@@ -81,14 +83,14 @@ func (w *withFiles) add(in *core.Input, name, file string, data []byte) error {
 		known = false
 	}
 	d, err := dec(in, data, file)
-	if !known && err == nil && looseValues(d.values) {
-		err = core.Errf(core.ExitPrecondition, "", "%s has several values that are not JSON lines", file)
+	if !known && err == nil && looseValues(d.values, data) {
+		err = core.Errf(core.ExitPrecondition, "", "%s has several values on a line, like a table", file)
 	}
 	if err != nil {
 		var e *core.Error
 		if !known && errors.As(err, &e) {
 			e.Msg += "; the end of its name does not tell another format"
-			e.Next = "if it is not JSON, copy it to a name that ends in .csv, .tsv or .yaml"
+			e.Next = "copy it to a name that does: .yaml, .csv or .tsv (the first row is the header), or .jsonl for JSON values"
 		}
 		return err
 	}
@@ -102,10 +104,16 @@ func (w *withFiles) add(in *core.Input, name, file string, data []byte) error {
 	return nil
 }
 
-// looseValues reports whether there are several values that are not all objects
-// or arrays. JSON lines rarely look like that; a table of numbers does.
-func looseValues(values []any) bool {
-	if len(values) < 2 {
+// looseValues reports whether data looks like a table of numbers: it has plain
+// values, and not one value per line as a list or JSON lines have.
+func looseValues(values []any, data []byte) bool {
+	lines := 0
+	for line := range bytes.Lines(data) {
+		if len(bytes.TrimSpace(line)) > 0 {
+			lines++
+		}
+	}
+	if len(values) < 2 || len(values) == lines {
 		return false
 	}
 	for _, v := range values {
