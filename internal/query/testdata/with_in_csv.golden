@@ -1,0 +1,4 @@
+$ kx csv - --sep ';' --no-header '.[0].c2, $s[0]' --with s=semi.csv
+"y"
+{"a":1,"b":"x"}
+[exit 0]

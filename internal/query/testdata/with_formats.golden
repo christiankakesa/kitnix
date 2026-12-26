@@ -1,0 +1,9 @@
+$ kx json - '$json.name, ($yaml | length), ($lines | length), $one, $plain, $rows[0], $s' --arg s=text --with json=package.json --with yaml=ci.yml --with lines=events.jsonl --with one=one.jsonl --with '$plain=plain' --with rows=semi.csv
+"demo-app"
+2
+3
+[{"n":1}]
+{"n":2}
+{"a":1,"b":"x"}
+"text"
+[exit 0]

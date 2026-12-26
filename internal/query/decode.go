@@ -156,14 +156,23 @@ func parseSep(s string) (rune, error) {
 	return r[0], nil
 }
 
-// decodeCSV reads the whole table and types each column.
+// decodeCSV reads a table as the flags of kx csv say.
 func decodeCSV(in *core.Input, data []byte, name string) (*doc, error) {
-	sep := detectSep(data)
+	var sep rune
 	if s := in.String("sep"); s != "" {
 		var err error
 		if sep, err = parseSep(s); err != nil {
 			return nil, err
 		}
+	}
+	return readCSV(data, name, sep, in.Bool("no-header"))
+}
+
+// readCSV reads the whole table and types each column. Without a separator (0)
+// it detects one.
+func readCSV(data []byte, name string, sep rune, noHeader bool) (*doc, error) {
+	if sep == 0 {
+		sep = detectSep(data)
 	}
 	r := csv.NewReader(bytes.NewReader(data))
 	r.Comma = sep
@@ -181,7 +190,7 @@ func decodeCSV(in *core.Input, data []byte, name string) (*doc, error) {
 	}
 	info := &csvInfo{sep: sep}
 	var names []string
-	if !in.Bool("no-header") && len(records) > 0 {
+	if !noHeader && len(records) > 0 {
 		names = records[0]
 		records = records[1:]
 	}

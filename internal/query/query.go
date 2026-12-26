@@ -38,6 +38,7 @@ func commonFlags() []core.Flag {
 		{Name: "raw", Short: "r", Kind: core.Bool, Usage: "print strings without quotes"},
 		{Name: "csv", Kind: core.Bool, Usage: "print object results as CSV rows with a header"},
 		{Name: "arg", Kind: core.Strings, Usage: "name=value: bind $name to a string; repeatable"},
+		{Name: "with", Kind: core.Strings, Usage: "name=file: bind $name to a JSON or YAML value, or to CSV rows; repeatable"},
 		{Name: "width", Kind: core.Int, Default: "300", Usage: "characters shown per line; longer results take several lines"},
 		{Name: "timeout", Short: "t", Kind: core.Duration, Default: "30s", Usage: "stop the query after this long"},
 	}
@@ -55,8 +56,9 @@ func JSONCommand() *core.Command {
 		Flags: append([]core.Flag{
 			{Name: "slurp", Short: "s", Kind: core.Bool, Usage: "read all values into one array"},
 		}, commonFlags()...),
-		Examples: []string{"kx json package.json", "kx json package.json '.dependencies | keys'", "kx json data.json '.items[] | select(.size > 10) | .name' -r"},
-		Run:      func(ctx context.Context, in *core.Input) (*core.Result, error) { return run(ctx, in, decodeJSON) },
+		Examples: []string{"kx json package.json", "kx json data.json '.items[] | select(.size > 10) | .name' -r",
+			"kx json cart.json --with p=prices.csv '($p | map({(.sku): .price}) | add) as $price | .items[] | $price[.sku]'"},
+		Run: func(ctx context.Context, in *core.Input) (*core.Result, error) { return run(ctx, in, decodeJSON) },
 	}
 }
 
@@ -155,6 +157,8 @@ func run(ctx context.Context, in *core.Input, dec decoder) (*core.Result, error)
 	}
 	var res *core.Result
 	switch {
+	case len(in.Args) < 2 && len(in.Strings("with")) > 0:
+		return nil, core.UsageErr("add a query that uses the name", "--with needs a query")
 	case len(in.Args) > 1:
 		if res, err = runQuery(ctx, in, d, width); err != nil {
 			return nil, err
@@ -174,8 +178,9 @@ func run(ctx context.Context, in *core.Input, dec decoder) (*core.Result, error)
 type Options struct {
 	Query   string
 	Args    []string // name=value pairs bound to $name
-	Raw     bool     // strings without quotes
-	CSV     bool     // object results as CSV rows
+	With    []Binding
+	Raw     bool // strings without quotes
+	CSV     bool // object results as CSV rows
 	Timeout time.Duration
 	Columns []string // preferred CSV column order
 	Width   int      // lay out longer results over several lines; 0 = one line each
@@ -191,7 +196,7 @@ type Output struct {
 	em     *emitter
 }
 
-func compile(src string, args []string) (*gojq.Code, []any, error) {
+func compile(src string, args []string, with []Binding) (*gojq.Code, []any, error) {
 	q, err := gojq.Parse(src)
 	if err != nil {
 		return nil, nil, core.UsageErr("check the jq syntax; quote the query in single quotes", "bad query: %v", err)
@@ -206,11 +211,15 @@ func compile(src string, args []string) (*gojq.Code, []any, error) {
 		names = append(names, "$"+strings.TrimPrefix(k, "$"))
 		vals = append(vals, v)
 	}
+	for _, b := range with {
+		names = append(names, "$"+b.Name)
+		vals = append(vals, b.Value)
+	}
 	code, err := gojq.Compile(q, gojq.WithVariables(names))
 	if err != nil {
 		next := "queries see only the input: no env, files, modules or input/inputs"
 		if strings.Contains(err.Error(), "variable not defined") {
-			next = "bind variables with --arg name=value"
+			next = "bind variables with --arg name=value or --with name=file"
 		}
 		return nil, nil, core.UsageErr(next, "bad query: %v", err)
 	}
@@ -220,7 +229,7 @@ func compile(src string, args []string) (*gojq.Code, []any, error) {
 // Matcher compiles a jq condition. The function it returns reports whether
 // the first result on v is neither false nor null; a query error is no match.
 func Matcher(src string) (func(ctx context.Context, v any) bool, error) { // any-ok: decoded JSON
-	code, _, err := compile(src, nil)
+	code, _, err := compile(src, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -238,7 +247,7 @@ var maxMemory uint64 = 3 << 30
 
 // Run evaluates a jq query on each value in turn.
 func Run(ctx context.Context, values []any, o Options) (*Output, error) { // any-ok: decoded JSON
-	code, vars, err := compile(o.Query, o.Args)
+	code, vars, err := compile(o.Query, o.Args, o.With)
 	if err != nil {
 		return nil, err
 	}
@@ -353,12 +362,16 @@ func LayoutWidth(in *core.Input, width int) int {
 }
 
 func runQuery(ctx context.Context, in *core.Input, d *doc, width int) (*core.Result, error) {
-	out, err := Run(ctx, d.values, Options{Width: LayoutWidth(in, width), All: in.Whole, Query: in.Arg(1), Args: in.Strings("arg"), Raw: in.Bool("raw"),
+	with, shapes, err := loadWith(in)
+	if err != nil {
+		return nil, err
+	}
+	out, err := Run(ctx, d.values, Options{Width: LayoutWidth(in, width), All: in.Whole, Query: in.Arg(1), Args: in.Strings("arg"), With: with, Raw: in.Bool("raw"),
 		CSV: in.Bool("csv"), Timeout: in.Duration("timeout"), Columns: d.columns})
 	if err != nil {
 		return nil, err
 	}
-	res, err := out.Result(in, "kx "+in.Cmd.Name+" "+core.Quote(in.Arg(0)))
+	res, err := out.Result(in, strings.Join(append([]string{"kx " + in.Cmd.Name + " " + core.Quote(in.Arg(0))}, shapes...), "; "))
 	if err != nil {
 		return nil, err
 	}

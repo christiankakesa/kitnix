@@ -1,0 +1,5 @@
+$ kx json cart.json . --arg p=1 --with p=plain
+[stderr]
+error: $p is bound twice
+next: give each value a name of its own
+[exit 2]

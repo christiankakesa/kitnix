@@ -1,0 +1,5 @@
+$ kx json cart.json . --with p=bad.json
+[stderr]
+error: bad.json is not valid JSON at line 2, column 14: invalid character ',' looking for beginning of value
+next: see the spot: kx read bad.json --lines 1:4
+[exit 4]
