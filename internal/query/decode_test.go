@@ -24,6 +24,11 @@ func FuzzDecode(f *testing.F) {
 		if !ok {
 			t.Fatalf("the table is a %T", d.values[0])
 		}
+		for _, c := range d.csv.cols {
+			if n := len(c.Samples); c.Type == "string" && n != c.Distinct && (n != 3 || c.Distinct < 3) {
+				t.Fatalf("column %q shows %q, neither all of %d values nor three", c.Name, c.Samples, c.Distinct)
+			}
+		}
 		for i, r := range rows {
 			if m, ok := r.(map[string]any); !ok || len(m) != len(d.columns) {
 				t.Fatalf("row %d has %d values for the columns %q", i, len(m), d.columns)

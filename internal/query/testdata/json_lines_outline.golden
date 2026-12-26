@@ -1,7 +1,7 @@
 $ kx json events.jsonl
 events.jsonl: JSON, 120 B, 3 values (merged below)
 .: object, 3 keys
-.level: string "info"
+.level: string, one of "info", "error"
 .ms: number 3..120
 .msg: string "start"
 [exit 0]
