@@ -1,4 +1,4 @@
-$ kx csv - --sep ';' --no-header '.[0].c2, $s[0]' --with s=semi.csv
+$ kx csv - --sep ';' --no-header '.[0].c2, $s[0]' --with s=UP.CSV
 "y"
-{"a":1,"b":"x"}
+{"a":2,"z":1}
 [exit 0]

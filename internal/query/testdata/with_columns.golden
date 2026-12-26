@@ -1,0 +1,4 @@
+$ kx json - '$p' --csv --with p=UP.CSV
+z,a
+1,2
+[exit 0]

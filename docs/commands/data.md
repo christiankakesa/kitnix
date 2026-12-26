@@ -27,9 +27,11 @@ kx json cart.json --with p=prices.csv \
   '($p | map({(.sku): .price}) | add) as $price | .items[] | $price[.sku]'
 ```
 
-The end of the file's name tells the format: `.csv` and `.tsv` give an array of rows,
-as in `kx csv`; `.yaml` and `.yml` are YAML, and all else is JSON. A file with several
-values, such as JSON lines, gives an array of them.
+The end of the file's name tells the format: `.csv`, `.tsv` and `.tab` give an array of
+rows, as `kx csv` does without flags; `.yaml` and `.yml` are YAML, and all else is JSON.
+A file with several values, such as JSON lines, gives an array of them. `--slurp`,
+`--sep` and `--no-header` are for the main file only. All files of a query can have
+256 MB together.
 
 ## csv
 

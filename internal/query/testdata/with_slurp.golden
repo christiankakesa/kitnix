@@ -1,0 +1,4 @@
+$ kx json events.jsonl -s 'length, $p' --with p=plain
+3
+{"n":2}
+[exit 0]

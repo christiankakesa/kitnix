@@ -1,0 +1,5 @@
+$ kx json cart.json . --with p=numbers.txt
+[stderr]
+error: numbers.txt has several values that are not JSON lines; the end of its name does not tell another format
+next: if it is not JSON, copy it to a name that ends in .csv, .tsv or .yaml
+[exit 4]

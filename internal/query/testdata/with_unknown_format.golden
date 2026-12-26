@@ -1,5 +1,5 @@
 $ kx json cart.json . --with p=table.txt
 [stderr]
-error: table.txt is not valid JSON at line 1, column 2: invalid character 'a' looking for beginning of value; --with reads a file as CSV or YAML when its name ends in .csv, .tsv, .yaml or .yml
-next: see the spot: kx read table.txt --lines 1:3
+error: table.txt is not valid JSON at line 1, column 2: invalid character 'a' looking for beginning of value; the end of its name does not tell another format
+next: if it is not JSON, copy it to a name that ends in .csv, .tsv or .yaml
 [exit 4]

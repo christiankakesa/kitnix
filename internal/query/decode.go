@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -117,6 +118,12 @@ var (
 	jsonFloat = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 )
 
+// isTSV reports whether a file is separated by tabs, by its name.
+func isTSV(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	return ext == ".tsv" || ext == ".tab"
+}
+
 func detectSep(data []byte) rune {
 	first, _, _ := bytes.Cut(data, []byte("\n"))
 	best, bestN := ',', 0
@@ -173,6 +180,9 @@ func decodeCSV(in *core.Input, data []byte, name string) (*doc, error) {
 func readCSV(data []byte, name string, sep rune, noHeader bool) (*doc, error) {
 	if sep == 0 {
 		sep = detectSep(data)
+		if first, _, _ := bytes.Cut(data, []byte("\n")); isTSV(name) && bytes.ContainsRune(first, '\t') {
+			sep = '\t' // whatever else its header holds
+		}
 	}
 	r := csv.NewReader(bytes.NewReader(data))
 	r.Comma = sep

@@ -362,16 +362,16 @@ func LayoutWidth(in *core.Input, width int) int {
 }
 
 func runQuery(ctx context.Context, in *core.Input, d *doc, width int) (*core.Result, error) {
-	with, shapes, err := loadWith(in)
+	with, err := loadWith(in, MaxInput-d.size)
 	if err != nil {
 		return nil, err
 	}
-	out, err := Run(ctx, d.values, Options{Width: LayoutWidth(in, width), All: in.Whole, Query: in.Arg(1), Args: in.Strings("arg"), With: with, Raw: in.Bool("raw"),
-		CSV: in.Bool("csv"), Timeout: in.Duration("timeout"), Columns: d.columns})
+	out, err := Run(ctx, d.values, Options{Width: LayoutWidth(in, width), All: in.Whole, Query: in.Arg(1), Args: in.Strings("arg"), With: with.vars, Raw: in.Bool("raw"),
+		CSV: in.Bool("csv"), Timeout: in.Duration("timeout"), Columns: append(d.columns, with.columns...)})
 	if err != nil {
 		return nil, err
 	}
-	res, err := out.Result(in, strings.Join(append([]string{"kx " + in.Cmd.Name + " " + core.Quote(in.Arg(0))}, shapes...), "; "))
+	res, err := out.Result(in, strings.Join(append([]string{"kx " + in.Cmd.Name + " " + core.Quote(in.Arg(0))}, with.shapes...), "; "))
 	if err != nil {
 		return nil, err
 	}
