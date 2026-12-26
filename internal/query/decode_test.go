@@ -9,7 +9,7 @@ import (
 )
 
 func FuzzDecode(f *testing.F) {
-	for _, s := range []string{`{"a":[1,2.5,null]} {"b":1e400}`, "a: &x [1, .inf]\nb: *x\n---\n2: c\n", "a,a,a_2\n1,\"x\ny\",3,4\n\n", "x;y\n1;2\n"} {
+	for _, s := range []string{`{"a":[1,2.5,null]} {"b":1e400}`, "a: &x [1, .inf]\nb: *x\n---\n2: c\n", "a,a,a_2\n1,\"x\ny\",3,4\n\n", "x;y\n1;2\n", "c2\n,"} {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {

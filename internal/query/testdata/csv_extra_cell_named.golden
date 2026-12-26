@@ -1,0 +1,10 @@
+$ kx csv -
+-: CSV, 11 B, 1 rows, 3 columns, sep ",", 1 row with a different field count
+column  type  empty  distinct  values
+a       int   0      1         1
+c3      int   0      1         2
+c3_2    int   0      1         3
+first 1 rows:
+a,c3,c3_2
+1,2,3
+[exit 0]
