@@ -1,0 +1,5 @@
+$ kx json cart.json --with p=a=b.csv
+[stderr]
+error: --with needs a query
+next: add a query that uses the name
+[exit 2]

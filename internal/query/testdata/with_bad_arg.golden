@@ -1,0 +1,5 @@
+$ kx json cart.json . --arg p --with p=plain
+[stderr]
+error: bad --arg "p"
+next: use --arg name=value, then $name in the query
+[exit 2]

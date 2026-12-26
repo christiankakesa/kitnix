@@ -1,0 +1,5 @@
+$ kx json cart.json . --with a-b=plain
+[stderr]
+error: bad --with "a-b=plain": $a-b cannot be a name in a query
+next: use a name of letters, digits and _ that does not start with a digit
+[exit 2]

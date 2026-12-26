@@ -1,0 +1,5 @@
+$ kx json cart.json . --with p=table.txt
+[stderr]
+error: table.txt is not valid JSON at line 1, column 2: invalid character 'a' looking for beginning of value; the end of its name does not tell another format
+next: copy it to a name that does: .yaml, .csv or .tsv (the first row is the header), or .jsonl for JSON values
+[exit 4]

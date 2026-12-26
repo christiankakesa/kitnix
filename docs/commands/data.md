@@ -19,7 +19,19 @@ repeat and there are only a few, it shows all of them, so there is no need to as
 them with a query: `string, one of "paid", "pending"`, or `string, always "EUR"`.
 
 `-r` prints strings without quotes, `--csv` prints objects as CSV rows, and
-`--arg name=value` binds `$name` in the query.
+`--arg name=value` binds `$name` in the query. `--with name=file` binds it to the
+content of another file, in any of the three formats:
+
+```sh
+kx json cart.json --with p=prices.csv \
+  '($p | map({(.sku): .price}) | add) as $price | .items[] | $price[.sku]'
+```
+
+The end of the file's name tells the format: `.csv`, `.tsv` and `.tab` give an array of
+rows, as `kx csv` does without flags; `.yaml` and `.yml` are YAML, and all else is JSON.
+A file with several values, such as JSON lines or a list of numbers, gives an array of
+them. A table of numbers needs a name that tells its format. `--slurp`, `--sep` and
+`--no-header` are for the main file only. All files of a query can have 256 MB together.
 
 ## csv
 

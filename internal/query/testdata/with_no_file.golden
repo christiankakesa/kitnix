@@ -1,0 +1,5 @@
+$ kx json cart.json . --with p=
+[stderr]
+error: bad --with "p=": no file
+next: use --with name=file, then $name in the query
+[exit 2]

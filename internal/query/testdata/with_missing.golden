@@ -1,0 +1,5 @@
+$ kx json cart.json . --with p=nope.csv
+[stderr]
+error: nope.csv: no such file or directory
+next: check the path; kx tree shows what exists
+[exit 3]

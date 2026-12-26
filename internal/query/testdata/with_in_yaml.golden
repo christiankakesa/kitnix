@@ -1,0 +1,3 @@
+$ kx yaml ci.yml 'select(.jobs) | $c.items | length' --with c=cart.json
+3
+[exit 0]

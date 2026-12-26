@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -117,25 +118,43 @@ var (
 	jsonFloat = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 )
 
+// isTSV reports whether a file is separated by tabs, by its name.
+func isTSV(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	return ext == ".tsv" || ext == ".tab"
+}
+
+// hasTabs reports whether tabs separate the header and the first row, if any.
+func hasTabs(data []byte) bool {
+	first, rest, _ := bytes.Cut(data, []byte("\n"))
+	second, _, _ := bytes.Cut(rest, []byte("\n"))
+	return countSep(first, '\t') > 0 && (len(bytes.TrimSpace(second)) == 0 || countSep(second, '\t') > 0)
+}
+
 func detectSep(data []byte) rune {
 	first, _, _ := bytes.Cut(data, []byte("\n"))
 	best, bestN := ',', 0
 	for _, c := range []rune{',', '\t', ';', '|'} {
-		n := 0
-		inQuote := false
-		for _, r := range string(first) {
-			switch {
-			case r == '"':
-				inQuote = !inQuote
-			case r == c && !inQuote:
-				n++
-			}
-		}
-		if n > bestN {
+		if n := countSep(first, c); n > bestN {
 			best, bestN = c, n
 		}
 	}
 	return best
+}
+
+// countSep counts a separator in a line, outside quotes.
+func countSep(line []byte, sep rune) int {
+	n := 0
+	inQuote := false
+	for _, r := range string(line) {
+		switch {
+		case r == '"':
+			inQuote = !inQuote
+		case r == sep && !inQuote:
+			n++
+		}
+	}
+	return n
 }
 
 func parseSep(s string) (rune, error) {
@@ -156,13 +175,25 @@ func parseSep(s string) (rune, error) {
 	return r[0], nil
 }
 
-// decodeCSV reads the whole table and types each column.
+// decodeCSV reads a table as the flags of kx csv say.
 func decodeCSV(in *core.Input, data []byte, name string) (*doc, error) {
-	sep := detectSep(data)
+	var sep rune
 	if s := in.String("sep"); s != "" {
 		var err error
 		if sep, err = parseSep(s); err != nil {
 			return nil, err
+		}
+	}
+	return readCSV(data, name, sep, in.Bool("no-header"))
+}
+
+// readCSV reads the whole table and types each column. Without a separator (0)
+// it detects one.
+func readCSV(data []byte, name string, sep rune, noHeader bool) (*doc, error) {
+	if sep == 0 {
+		sep = detectSep(data)
+		if isTSV(name) && hasTabs(data) {
+			sep = '\t' // whatever else its header holds
 		}
 	}
 	r := csv.NewReader(bytes.NewReader(data))
@@ -181,7 +212,7 @@ func decodeCSV(in *core.Input, data []byte, name string) (*doc, error) {
 	}
 	info := &csvInfo{sep: sep}
 	var names []string
-	if !in.Bool("no-header") && len(records) > 0 {
+	if !noHeader && len(records) > 0 {
 		names = records[0]
 		records = records[1:]
 	}

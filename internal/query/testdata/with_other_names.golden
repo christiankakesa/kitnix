@@ -1,0 +1,7 @@
+$ kx json - '$up, $tsv, $tab, $nd, $log' --with up=UP.CSV --with tsv=t.tsv --with tab=t.tab --with nd=one.ndjson --with log=log
+[{"a":2,"z":1}]
+[{"a":1,"b,c":2}]
+[{"1":3,"2":4}]
+[[1]]
+[{"n":1},{"n":2}]
+[exit 0]

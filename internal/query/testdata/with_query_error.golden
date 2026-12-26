@@ -1,0 +1,5 @@
+$ kx json cart.json '$p.sku' --with p=a=b.csv
+[stderr]
+error: query error: expected an object but got: array ([{"price":1.50,"sku":"007 ...])
+next: check the shape with: kx json cart.json; kx csv a=b.csv
+[exit 7]

@@ -1,0 +1,5 @@
+$ kx json - '$ids, $mixed, $pretty' --with ids=ids.txt --with mixed=mixed.log --with pretty=pretty
+[10,20,30]
+[{"a":1},null]
+[{"a":1},{"a":2}]
+[exit 0]

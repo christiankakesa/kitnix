@@ -17,6 +17,16 @@ import (
 
 func TestGolden(t *testing.T) {
 	dir := testutil.Copy(t, "data")
+	for name, text := range map[string]string{
+		"cart.json": `{"items":[{"sku":"007","n":2},{"sku":"b=1","n":1},{"sku":"none","n":4}]}`, "a=b.csv": "sku,price\n007,1.50\nb=1,20\n",
+		"one.jsonl": `{"n":1}` + "\n", "plain": `{"n":2}`, "table.txt": "a,b\n1,2\n", "semi.csv": "a;b\n1;x\n",
+		"UP.CSV": "z,a\n1,2\n", "t.tsv": "a\tb,c\n1\t2\n", "t.tab": "1\t2\n3\t4\n", "commas.tsv": "a,b\n1,2\n",
+		"quoted.tsv": "\"a\tb\",c\n\"1\t2\",3\n", "trail.tsv": "a,b\t\n1,2\n", "ids.txt": "10\n20\n\n30\n", "mixed.log": "{\"a\":1}\nnull\n", "pretty": "{\n \"a\": 1\n}\n{\n \"a\": 2\n}\n", "one.ndjson": "[1]\n", "numbers.txt": "1 2\n3 4\n", "log": "{\"n\":1}\n{\"n\":2}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	cases := []testutil.Case{
 		// json
 		{Name: "json_outline", Args: []string{"json", "package.json"}},
@@ -26,6 +36,27 @@ func TestGolden(t *testing.T) {
 		{Name: "json_raw", Args: []string{"json", "package.json", ".contributors[].name", "-r"}},
 		{Name: "json_csv", Args: []string{"json", "package.json", ".contributors", "--csv"}},
 		{Name: "json_arg", Args: []string{"json", "events.jsonl", "select(.level == $l) | .msg", "--arg", "l=error"}},
+		{Name: "with_csv", Args: []string{"json", "cart.json", "--with", "p=a=b.csv", "($p | map({(.sku): .price}) | add) as $price | .items[] | {sku, cost: (.n * ($price[.sku] // 0))}"}},
+		{Name: "with_formats", Args: []string{"json", "-", "$json.name, ($yaml | length), ($lines | length), $one, $plain, $rows[0], $s", "--arg", "s=text",
+			"--with", "json=package.json", "--with", "yaml=ci.yml", "--with", "lines=events.jsonl", "--with", "one=one.jsonl", "--with", "$plain=plain", "--with", "rows=semi.csv"}, Stdin: "null"},
+		{Name: "with_other_names", Args: []string{"json", "-", "$up, $tsv, $tab, $nd, $log", "--with", "up=UP.CSV", "--with", "tsv=t.tsv", "--with", "tab=t.tab", "--with", "nd=one.ndjson", "--with", "log=log"}, Stdin: "null"},
+		{Name: "with_columns", Args: []string{"json", "-", "$p", "--csv", "--with", "p=UP.CSV"}, Stdin: "null"},
+		{Name: "with_in_csv", Args: []string{"csv", "-", "--sep", ";", "--no-header", ".[0].c2, $s[0]", "--with", "s=UP.CSV"}, Stdin: "1;y\n"},
+		{Name: "with_slurp", Args: []string{"json", "events.jsonl", "-s", "length, $p", "--with", "p=plain"}},
+		{Name: "with_in_yaml", Args: []string{"yaml", "ci.yml", "select(.jobs) | $c.items | length", "--with", "c=cart.json"}},
+		{Name: "with_no_query", Args: []string{"json", "cart.json", "--with", "p=a=b.csv"}},
+		{Name: "with_no_file", Args: []string{"json", "cart.json", ".", "--with", "p="}},
+		{Name: "with_bad_name", Args: []string{"json", "cart.json", ".", "--with", "a-b=plain"}},
+		{Name: "with_stdin", Args: []string{"json", "cart.json", ".", "--with", "p=-"}},
+		{Name: "with_twice", Args: []string{"json", "cart.json", ".", "--arg", "p=1", "--with", "p=plain"}},
+		{Name: "with_twice_a_file", Args: []string{"json", "cart.json", ".", "--with", "p=plain", "--with", "p=semi.csv"}},
+		{Name: "with_bad_arg", Args: []string{"json", "cart.json", ".", "--arg", "p", "--with", "p=plain"}},
+		{Name: "with_lists", Args: []string{"json", "-", "$ids, $mixed, $pretty", "--with", "ids=ids.txt", "--with", "mixed=mixed.log", "--with", "pretty=pretty"}, Stdin: "null"},
+		{Name: "with_numbers", Args: []string{"json", "cart.json", ".", "--with", "p=numbers.txt"}},
+		{Name: "with_missing", Args: []string{"json", "cart.json", ".", "--with", "p=nope.csv"}},
+		{Name: "with_unknown_format", Args: []string{"json", "cart.json", ".", "--with", "p=table.txt"}},
+		{Name: "with_bad_json", Args: []string{"json", "cart.json", ".", "--with", "p=bad.json"}},
+		{Name: "with_query_error", Args: []string{"json", "cart.json", "$p.sku", "--with", "p=a=b.csv"}},
 		{Name: "json_slurp", Args: []string{"json", "events.jsonl", "-s", "map(.ms) | add"}},
 		{Name: "json_stdin", Args: []string{"json", "-", ".a"}, Stdin: `{"a": [1, 2]}`},
 		{Name: "json_paged", Args: []string{"json", "package.json", "--limit", "3", "--offset", "2"}},
@@ -71,6 +102,11 @@ func TestGolden(t *testing.T) {
 		{Name: "csv_no_header", Args: []string{"csv", "-", "--no-header", ".[0]"}, Stdin: "1,a\n2,b\n"},
 		{Name: "csv_tab", Args: []string{"csv", "-", "--sep", "tab"}, Stdin: "a\tb\n1\tx\n2\ty,z\n"},
 		{Name: "csv_ragged", Args: []string{"csv", "-"}, Stdin: "a,b\n1\n2,3,4\n"},
+		{Name: "csv_tsv_name", Args: []string{"csv", "t.tsv", "."}},
+		{Name: "csv_tsv_sep", Args: []string{"csv", "t.tsv", ".", "--sep", ","}},
+		{Name: "csv_tsv_commas", Args: []string{"csv", "commas.tsv", "."}},
+		{Name: "csv_tsv_quoted_tab", Args: []string{"csv", "quoted.tsv", "."}},
+		{Name: "csv_tsv_stray_tab", Args: []string{"csv", "trail.tsv", "."}},
 		{Name: "csv_bad_sep", Args: []string{"csv", "sales.csv", "--sep", "ab"}},
 		{Name: "csv_dir", Args: []string{"csv", "."}},
 	}

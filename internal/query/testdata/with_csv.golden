@@ -1,0 +1,5 @@
+$ kx json cart.json --with p=a=b.csv '($p | map({(.sku): .price}) | add) as $price | .items[] | {sku, cost: (.n * ($price[.sku] // 0))}'
+{"cost":3,"sku":"007"}
+{"cost":20,"sku":"b=1"}
+{"cost":0,"sku":"none"}
+[exit 0]

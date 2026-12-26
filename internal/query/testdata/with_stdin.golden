@@ -1,0 +1,5 @@
+$ kx json cart.json . --with p=-
+[stderr]
+error: --with does not read stdin
+next: save it to a file first, with .json, .yaml or .csv at the end of its name
+[exit 2]

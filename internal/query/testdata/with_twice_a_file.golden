@@ -1,0 +1,5 @@
+$ kx json cart.json . --with p=plain --with p=semi.csv
+[stderr]
+error: $p is bound twice
+next: give each value a name of its own
+[exit 2]
