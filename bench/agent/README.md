@@ -10,6 +10,10 @@ tasks with each of these:
 
 To compare other instructions, add a line to `variants` in `claude.go`.
 
+Shorter instructions, naming kx only for data, media and running programs, were tested
+on the pilot tasks. The agent solved every task with both versions. Since the shorter
+one showed no meaningful benefit, the instructions remain unchanged.
+
 ## The full set
 
 | Task | What it asks | A run is right when |

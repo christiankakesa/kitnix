@@ -9,7 +9,6 @@ Effort: S is one small pull request, M a few, L more than that.
 | Step | Item | Effort | Needs |
 |---|---|---|---|
 | 1 | [Agent benchmark](#agent-benchmark) | L | |
-| 2 | [Shorter instructions](#shorter-instructions) | S | |
 
 ## Agent benchmark
 
@@ -35,18 +34,3 @@ It runs by hand, never in the normal CI: it costs money and needs a key.
 
 **Done when** one command runs it with any user's own key, and each waste found
 is fixed or has an issue.
-
-## Shorter instructions
-
-**Goal:** use fewer tokens for the instructions in every session.
-`docs/agents/AGENTS.md` is about 3 KB: the rules, which come from real mistakes,
-and a short list of commands.
-
-**Steps:**
-
-1. Measure a variant that names kx only for data, media and running programs.
-   Agents often have good tools for files.
-2. Make the better one the default, and keep the three agent files in step
-   (`TestAgentFilesMatch`).
-
-**Done when** the default uses fewer tokens and solves as many tasks.

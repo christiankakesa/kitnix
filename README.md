@@ -106,6 +106,18 @@ kx eval 'fmt.Println(1 + 1)'      # from a Go script
 `kx help` lists everything, and `kx help <command>` fits in 15 lines. Limits,
 `--json` and exit codes: [output](docs/output.md).
 
+## Speed and research
+
+**Where kx is fast.** It starts, reads, searches and edits faster than a short Python
+script for the same job. It was not compared with dedicated tools such as ripgrep or
+jq. See the [benchmarks](docs/benchmarks.md).
+
+**What we are working on.** kx does not save an agent tokens so far. In our tests
+with one model, the agent solved every task with and without kx, but used more tokens
+with it. We are looking for where they go: see the
+[agent benchmark](https://github.com/christiankakesa/kitnix/blob/main/bench/agent/README.md)
+and the [roadmap](docs/roadmap.md).
+
 ## Safety
 
 kx is not a sandbox: `kx run` runs the command it is given, and `kx edit` changes
