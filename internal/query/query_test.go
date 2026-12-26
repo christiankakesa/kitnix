@@ -21,6 +21,7 @@ func TestGolden(t *testing.T) {
 		// json
 		{Name: "json_outline", Args: []string{"json", "package.json"}},
 		{Name: "json_lines_outline", Args: []string{"json", "events.jsonl"}},
+		{Name: "json_values", Args: []string{"json", "-"}, Stdin: valueRows()},
 		{Name: "json_query", Args: []string{"json", "package.json", ".contributors[] | {name, commits}"}},
 		{Name: "json_raw", Args: []string{"json", "package.json", ".contributors[].name", "-r"}},
 		{Name: "json_csv", Args: []string{"json", "package.json", ".contributors", "--csv"}},
@@ -58,6 +59,7 @@ func TestGolden(t *testing.T) {
 		{Name: "yaml_invalid", Args: []string{"yaml", "-"}, Stdin: "a: [1, 2\nb: c\n"},
 		// csv
 		{Name: "csv_summary", Args: []string{"csv", "sales.csv"}},
+		{Name: "csv_values", Args: []string{"csv", "-"}, Stdin: "id,state,town\n1,paid,Bonn\n2,open,Lyon\n3,void,Metz\n4,sent,Nice\n5,paid,Rome\n"},
 		{Name: "csv_same_names", Args: []string{"csv", "-", ".[0]"}, Stdin: "a,a,a_2,,c4,a\n1,2,3,4,5,6\n"},
 		{Name: "csv_semicolon", Args: []string{"csv", "cities.csv"}},
 		{Name: "csv_query", Args: []string{"csv", "sales.csv", "map(select(.paid and .amount > 50)) | map(.product)"}},
@@ -77,6 +79,20 @@ func TestGolden(t *testing.T) {
 // nested is an object too long for one line, as in the reports: short
 // members stay on one line, and 1.50 and < must come out as written.
 var nested = `{"b":{"id":1.50,"tags":["<a>","é"]},"a":[{"t":"` + strings.Repeat("one ", 40) + `"},{"t":"` + strings.Repeat("two ", 40) + `"}],"e":[],"o":{}}`
+
+// valueRows has a field for each way that an outline shows texts.
+func valueRows() string {
+	var rows []string
+	for i := range 10 {
+		note := "null"
+		if i > 6 {
+			note = `"late"`
+		}
+		rows = append(rows, fmt.Sprintf(`{"id":"A-%d","shop":"main","state":"%s","note":%s,"day":"day %d","long":"%s","mixed":%s,"tab":"%s"}`,
+			i, []string{"paid", "open", ""}[i%3], note, i%9, strings.Repeat("x", 30+i%2), []string{`"a"`, "[]"}[i%2], []string{`a\tb`, `\"q\"`}[i%2]))
+	}
+	return "[" + strings.Join(rows, ",") + "]"
+}
 
 func longText() string {
 	b := make([]byte, 400)

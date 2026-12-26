@@ -107,6 +107,7 @@ type column struct {
 	minF, maxF             float64
 	nums                   int
 	seen                   map[string]bool
+	texts                  few
 }
 
 const maxDistinct = 10_000
@@ -269,6 +270,7 @@ func (c *column) observe(s string) {
 		c.Empty++
 		return
 	}
+	c.texts.add(s)
 	if len(c.seen) <= maxDistinct && !c.seen[s] {
 		c.seen[s] = true
 		if len(c.Samples) < 3 {
@@ -313,6 +315,9 @@ func (c *column) settle() {
 		c.Type = "bool"
 	default:
 		c.Type = "string"
+		if all := c.texts.all(); all != nil {
+			c.Samples = all
+		}
 	}
 	if c.Type == "int" || c.Type == "float" {
 		c.Min = fmtNum(c.minF)

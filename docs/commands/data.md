@@ -14,6 +14,10 @@ kx yaml .github/workflows/ci.yml '.jobs | keys'
 kx yaml k8s.yaml 'select(.kind == "Service") | .metadata.name' -r
 ```
 
+The outline shows one example of a text field: `string "A-1041"`. When its values
+repeat and there are only a few, it shows all of them, so there is no need to ask for
+them with a query: `string, one of "paid", "pending"`, or `string, always "EUR"`.
+
 `-r` prints strings without quotes, `--csv` prints objects as CSV rows, and
 `--arg name=value` binds `$name` in the query.
 
@@ -34,6 +38,9 @@ amount   float   1      5         15.25 .. 300
 kx csv sales.csv 'map(select(.amount > 100)) | length'
 kx csv sales.csv 'group_by(.region) | map({region: .[0].region, n: length})' --csv
 ```
+
+A text column shows three of its values, or all of them when they repeat and there
+are only a few: compare with `distinct`.
 
 A query sees the file as an array of row objects. Numeric and boolean columns
 are typed. The others stay strings, so `007` keeps its zeros. The separator is
@@ -132,6 +139,7 @@ shows them whole.
 
 - Outlines list object keys sorted, not in file order. YAML dates become strings
   (`2026-12-01`).
+- "Only a few" values are at most 8, of up to 30 characters each and 120 together.
 - A query stops after 100,000 results, or at `--timeout` (30 s).
 - `http` only reads (GET and HEAD) and runs no JavaScript: a page built in the
   browser shows little text.

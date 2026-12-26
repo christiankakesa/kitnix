@@ -1,0 +1,13 @@
+$ kx json -
+-: JSON, 1.3 KB
+.: array[10] of object
+.[]: object, 8 keys
+.[].day: string "day 0"
+.[].id: string "A-0"
+.[].long: string "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+.[].mixed: array[0]|string "a"
+.[].note: string|null, one of "late"
+.[].shop: string, always "main"
+.[].state: string, one of "paid", "open", ""
+.[].tab: string, one of "a\tb", "\"q\""
+[exit 0]

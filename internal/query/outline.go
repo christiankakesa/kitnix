@@ -29,6 +29,7 @@ type shape struct {
 	minF   float64
 	maxF   float64
 	sample string
+	texts  few
 }
 
 func newShape() *shape { return &shape{types: map[string]int{}, minLen: -1} }
@@ -79,6 +80,7 @@ func (s *shape) add(v any) {
 			s.elem.add(it)
 		}
 	case string:
+		s.texts.add(x)
 		if s.sample == "" && x != "" {
 			s.sample = strconv.Quote(core.ClipLine(x, 40))
 		}
@@ -141,10 +143,28 @@ func (s *shape) describe() string {
 		b.WriteString(" " + fmtNum(s.minF))
 	case s.nums > 0:
 		b.WriteString(" " + fmtNum(s.minF) + ".." + fmtNum(s.maxF))
+	case s.onlyTexts() && s.texts.all() != nil:
+		vals := s.texts.all()
+		if len(vals) == 1 && s.types["null"] == 0 {
+			b.WriteString(", always ")
+		} else {
+			b.WriteString(", one of ")
+		}
+		for i, v := range vals {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(strconv.Quote(v))
+		}
 	case s.sample != "":
 		b.WriteString(" " + s.sample)
 	}
 	return b.String()
+}
+
+// onlyTexts reports whether every value is a string or null.
+func (s *shape) onlyTexts() bool {
+	return s.types["string"] > 0 && s.types["string"]+s.types["null"] == s.count
 }
 
 var identKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
