@@ -1,5 +1,5 @@
 $ kx json cart.json . --with p=numbers.txt
 [stderr]
-error: numbers.txt has several values on a line, like a table; the end of its name does not tell another format
-next: copy it to a name that does: .yaml, .csv or .tsv (the first row is the header), or .jsonl for JSON values
+error: numbers.txt does not have one JSON value per line; the end of its name does not tell another format
+next: copy it to a name that does: .yaml, or for a table or a list of texts .csv or .tsv, with a header line; .jsonl only if every line is JSON
 [exit 4]

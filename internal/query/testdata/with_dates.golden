@@ -1,0 +1,5 @@
+$ kx json cart.json . --with p=dates.txt
+[stderr]
+error: dates.txt does not have one JSON value per line; the end of its name does not tell another format
+next: copy it to a name that does: .yaml, or for a table or a list of texts .csv or .tsv, with a header line; .jsonl only if every line is JSON
+[exit 4]

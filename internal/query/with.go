@@ -84,13 +84,13 @@ func (w *withFiles) add(in *core.Input, name, file string, data []byte) error {
 	}
 	d, err := dec(in, data, file)
 	if !known && err == nil && looseValues(d.values, data) {
-		err = core.Errf(core.ExitPrecondition, "", "%s has several values on a line, like a table", file)
+		err = core.Errf(core.ExitPrecondition, "", "%s does not have one JSON value per line", file)
 	}
 	if err != nil {
 		var e *core.Error
 		if !known && errors.As(err, &e) {
 			e.Msg += "; the end of its name does not tell another format"
-			e.Next = "copy it to a name that does: .yaml, .csv or .tsv (the first row is the header), or .jsonl for JSON values"
+			e.Next = "copy it to a name that does: .yaml, or for a table or a list of texts .csv or .tsv, with a header line; .jsonl only if every line is JSON"
 		}
 		return err
 	}

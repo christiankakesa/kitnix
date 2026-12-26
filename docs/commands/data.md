@@ -57,7 +57,8 @@ shown; a query returns them as they are, `""` or spaces.
 
 A query sees the file as an array of row objects. Numeric and boolean columns
 are typed. The others stay strings, so `007` keeps its zeros. The separator is
-detected; `--sep` sets it, and `--no-header` names the columns `c1`, `c2`, ….
+detected, and a `.tsv` or `.tab` file with tabs is split at them; `--sep` sets it.
+`--no-header` names the columns `c1`, `c2`, ….
 
 ## http
 
