@@ -21,7 +21,7 @@ func TestGolden(t *testing.T) {
 		"cart.json": `{"items":[{"sku":"007","n":2},{"sku":"b=1","n":1},{"sku":"none","n":4}]}`, "a=b.csv": "sku,price\n007,1.50\nb=1,20\n",
 		"one.jsonl": `{"n":1}` + "\n", "plain": `{"n":2}`, "table.txt": "a,b\n1,2\n", "semi.csv": "a;b\n1;x\n",
 		"UP.CSV": "z,a\n1,2\n", "t.tsv": "a\tb,c\n1\t2\n", "t.tab": "1\t2\n3\t4\n", "commas.tsv": "a,b\n1,2\n",
-		"quoted.tsv": "\"a\tb\",c\n\"1\t2\",3\n", "trail.tsv": "a,b\t\n1,2\n", "ids.txt": "10\n20\n\n30\n", "mixed.log": "{\"a\":1}\nnull\n", "pretty": "{\n \"a\": 1\n}\n{\n \"a\": 2\n}\n", "one.ndjson": "[1]\n", "numbers.txt": "1 2\n3 4\n", "log": "{\"n\":1}\n{\"n\":2}\n",
+		"quoted.tsv": "\"a\tb\",c\n\"1\t2\",3\n", "trail.tsv": "a,b\t\n1,2\n", "quotes.tsv": "\"a\tb\",c\n1\t2,3\n", "header.tsv": "a\tb,c,d\n", "gap.tsv": "a\tb,c,d\n\n1\t2\n", "blank.tsv": "a;b;c\tx\n\n1;2;3\n", "dates.txt": "2026-12-26\n2026-12-27\n", "ids.txt": "10\n20\n\n30\n", "mixed.log": "{\"a\":1}\nnull\n", "pretty": "{\n \"a\": 1\n}\n{\n \"a\": 2\n}\n", "one.ndjson": "[1]\n", "numbers.txt": "1 2\n3 4\n", "log": "{\"n\":1}\n{\"n\":2}\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -107,6 +107,11 @@ func TestGolden(t *testing.T) {
 		{Name: "csv_tsv_commas", Args: []string{"csv", "commas.tsv", "."}},
 		{Name: "csv_tsv_quoted_tab", Args: []string{"csv", "quoted.tsv", "."}},
 		{Name: "csv_tsv_stray_tab", Args: []string{"csv", "trail.tsv", "."}},
+		{Name: "csv_tsv_quoted_header", Args: []string{"csv", "quotes.tsv", "."}},
+		{Name: "csv_tsv_header_only", Args: []string{"csv", "header.tsv"}},
+		{Name: "csv_tsv_blank_line", Args: []string{"csv", "blank.tsv", "."}},
+		{Name: "csv_tsv_blank_line_tabs", Args: []string{"csv", "gap.tsv", "."}},
+		{Name: "with_dates", Args: []string{"json", "cart.json", ".", "--with", "p=dates.txt"}},
 		{Name: "csv_bad_sep", Args: []string{"csv", "sales.csv", "--sep", "ab"}},
 		{Name: "csv_dir", Args: []string{"csv", "."}},
 	}

@@ -126,9 +126,16 @@ func isTSV(name string) bool {
 
 // hasTabs reports whether tabs separate the header and the first row, if any.
 func hasTabs(data []byte) bool {
-	first, rest, _ := bytes.Cut(data, []byte("\n"))
-	second, _, _ := bytes.Cut(rest, []byte("\n"))
-	return countSep(first, '\t') > 0 && (len(bytes.TrimSpace(second)) == 0 || countSep(second, '\t') > 0)
+	header, rest, _ := bytes.Cut(data, []byte("\n"))
+	if countSep(header, '\t') == 0 {
+		return false
+	}
+	for row := range bytes.Lines(rest) {
+		if len(bytes.TrimSpace(row)) > 0 {
+			return countSep(row, '\t') > 0
+		}
+	}
+	return true
 }
 
 func detectSep(data []byte) rune {

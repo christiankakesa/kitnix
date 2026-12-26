@@ -1,0 +1,6 @@
+$ kx csv header.tsv
+header.tsv: CSV, 8 B, 0 rows, 2 columns, sep tab
+column  type   empty  distinct  values
+a       empty  0      0
+b,c,d   empty  0      0
+[exit 0]
