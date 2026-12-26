@@ -222,7 +222,7 @@ func NetErr(u string, timeout time.Duration, err error) error {
 
 func present(ctx context.Context, in *core.Input, r *response, maxSize int64) (*core.Result, error) {
 	ctype := r.header.Get("Content-Type")
-	mediaType, params, _ := mime.ParseMediaType(ctype)
+	mediaType, params := parseType(ctype)
 	status := fmt.Sprintf("%d %s", r.status, r.statusTxt)
 	head := []string{fmt.Sprintf("%s, %s, %s in %s", status, orDash(ctype), fsx.HumanSize(int64(len(r.body))), r.took.Round(time.Millisecond))}
 	if r.final != in.Arg(1) {
@@ -318,7 +318,14 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64) (*
 		}
 		body = splitLines(text)
 	case (mediaType == "text/html" || mediaType == "application/xhtml+xml") && !in.Bool("html"):
+		text = strings.TrimPrefix(text, "\ufeff") // else the parser takes the head for text
 		body = HTMLText(text)
+		if note := noText(text, body); note != "" {
+			data["note"] = note
+			if !in.Bool("quiet") || exit != core.ExitOK {
+				footer = append(footer, note)
+			}
+		}
 	default:
 		body = splitLines(text)
 	}
@@ -329,6 +336,22 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64) (*
 	res.Page = core.OffsetPage("lines", start, end, len(body), len(head))
 	res.Page.Items = "lines"
 	return res, nil
+}
+
+// parseType reads a Content-Type header. Some servers send it twice, joined by a
+// comma: the last one that can be read counts, as in browsers.
+func parseType(s string) (string, map[string]string) {
+	mediaType, params, err := mime.ParseMediaType(s)
+	if err == nil {
+		return mediaType, params
+	}
+	parts := strings.Split(s, ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		if t, p, err := mime.ParseMediaType(parts[i]); err == nil && strings.Contains(t, "/") {
+			return t, p
+		}
+	}
+	return mediaType, params
 }
 
 // fitWidth sets the characters shown per line of res, and says how to see the

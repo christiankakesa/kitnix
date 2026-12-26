@@ -75,6 +75,10 @@ V=$(kx http 'https://go.dev/dl/?mode=json' --jq '.[0].version' -r -q)
 the result alone. When the exit code is not 0, the status is there. `ws` has it too,
 where a `--jq` query that finds nothing, or only `null`, then exits 1.
 
+A page without text says so, and whether a script probably draws it: kx runs no
+scripts, so use the site's API or a browser. Fractions in formulas are written as
+`(a+b)/2`.
+
 Up to 5 redirects are followed. When you give a public address, none may lead to
 your machine or a private network (exit 4): a web page must not choose what kx
 reads there. When you give a private one, such as `http://localhost:3000`, all are

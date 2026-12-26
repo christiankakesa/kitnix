@@ -12,7 +12,8 @@ import (
 // HTMLText renders an HTML page as compact readable text: the title, then
 // the visible text with one line per block, headings marked with #, list
 // items with -, and preformatted blocks kept as they are. Scripts, styles,
-// forms and navigation chrome are dropped.
+// buttons and navigation chrome are dropped. A form is not: some sites put the
+// whole page in one.
 func HTMLText(src string) []string {
 	doc, err := html.Parse(strings.NewReader(src))
 	if err != nil {
@@ -39,7 +40,7 @@ type textWriter struct {
 
 var skip = map[atom.Atom]bool{
 	atom.Script: true, atom.Style: true, atom.Noscript: true, atom.Template: true, atom.Svg: true,
-	atom.Iframe: true, atom.Head: true, atom.Form: true, atom.Button: true, atom.Select: true,
+	atom.Iframe: true, atom.Head: true, atom.Button: true, atom.Select: true,
 	atom.Nav: true, atom.Canvas: true, atom.Object: true,
 }
 
@@ -95,6 +96,9 @@ func (w *textWriter) walk(n *html.Node) {
 		if hidden(n) {
 			return
 		}
+		if n.Data == "mfrac" && w.fraction(n) {
+			return
+		}
 	case html.CommentNode, html.DoctypeNode:
 		return
 	}
@@ -131,6 +135,18 @@ func (w *textWriter) walk(n *html.Node) {
 	if isBlock {
 		w.flush()
 	}
+}
+
+// noText is the note for a page that has no text but its title, or "".
+func noText(src string, lines []string) string {
+	if strings.TrimSpace(src) == "" || len(lines) > 1 || len(lines) == 1 && !strings.HasPrefix(lines[0], "title: ") {
+		return ""
+	}
+	why := ""
+	if doc, err := html.Parse(strings.NewReader(src)); err == nil && find(doc, atom.Script) != nil {
+		why = "; a script probably draws the page, so try another source"
+	}
+	return "no readable text in the page" + why + " (--html shows the source)"
 }
 
 func (w *textWriter) space() {
