@@ -1,0 +1,13 @@
+$ kx csv -
+-: CSV, 58 B, 8 rows, 2 columns, sep ","
+column  type    empty  distinct  values
+id      int     0      8         1 .. 8
+state   string  3      4         "paid", " paid", "open", "void"
+first 5 rows:
+id,state
+1,paid
+2,
+3,"  "
+4," paid"
+5,open
+[exit 0]

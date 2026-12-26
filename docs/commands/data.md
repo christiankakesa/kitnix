@@ -40,7 +40,8 @@ kx csv sales.csv 'group_by(.region) | map({region: .[0].region, n: length})' --c
 ```
 
 A text column shows three of its values, or all of them when they repeat and there
-are only a few: compare with `distinct`.
+are only a few: compare with `distinct`. Blank cells are counted under `empty`, not
+shown; a query returns them as they are, `""` or spaces.
 
 A query sees the file as an array of row objects. Numeric and boolean columns
 are typed. The others stay strings, so `007` keeps its zeros. The separator is

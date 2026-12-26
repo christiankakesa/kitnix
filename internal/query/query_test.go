@@ -60,6 +60,7 @@ func TestGolden(t *testing.T) {
 		// csv
 		{Name: "csv_summary", Args: []string{"csv", "sales.csv"}},
 		{Name: "csv_values", Args: []string{"csv", "-"}, Stdin: "id,state,town\n1,paid,Bonn\n2,open,Lyon\n3,void,Metz\n4,sent,Nice\n5,paid,Rome\n"},
+		{Name: "csv_values_blank", Args: []string{"csv", "-"}, Stdin: "id,state\n1,paid\n2,\n3,\"  \"\n4, paid\n5,open\n6,void\n7,paid\n8,\n"},
 		{Name: "csv_same_names", Args: []string{"csv", "-", ".[0]"}, Stdin: "a,a,a_2,,c4,a\n1,2,3,4,5,6\n"},
 		{Name: "csv_semicolon", Args: []string{"csv", "cities.csv"}},
 		{Name: "csv_query", Args: []string{"csv", "sales.csv", "map(select(.paid and .amount > 50)) | map(.product)"}},
