@@ -5,8 +5,7 @@ These rules apply to Claude Code in this project. Prefer kx over raw shell comma
 tools remain fine for a single known file.
 
 This project uses **kx**, a single-binary toolkit for AI coding agents. Its output
-is bounded, numbered and stable, so it costs fewer tokens and fewer round trips
-than ad hoc scripts.
+is bounded, numbered and stable.
 
 ## Rules
 
