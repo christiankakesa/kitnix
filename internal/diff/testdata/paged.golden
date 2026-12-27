@@ -1,0 +1,9 @@
+$ kx diff a.txt b.txt --limit 4 --offset 3
+differ: -3 +3 lines in 4 places (- a.txt: 30 lines, + b.txt: 30 lines)
+-10	line 10
++10	line ten
+ 11	line 11
+ 12	line 12
+1 changed line differs only in spaces, tabs or invisible characters
+… truncated: lines 4-7 of 21 shown. next: kx diff a.txt b.txt --limit 4 --offset 7
+[exit 1]

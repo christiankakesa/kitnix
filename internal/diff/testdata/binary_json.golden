@@ -1,0 +1,3 @@
+$ kx diff x.bin y.bin --json
+{"ok":true,"exit":1,"data":{"a":{"path":"x.bin","size":5},"b":{"path":"y.bin","size":6},"first_byte":5,"same":false}}
+[exit 1]

@@ -1,0 +1,3 @@
+$ kx diff copy only
+identical: copy and only (1 file)
+[exit 0]

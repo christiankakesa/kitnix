@@ -1,0 +1,5 @@
+$ kx diff a.txt b.txt -C -1
+[stderr]
+error: bad --context -1
+next: use --context 0 or more
+[exit 2]

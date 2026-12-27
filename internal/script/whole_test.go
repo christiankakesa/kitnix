@@ -63,6 +63,7 @@ func TestDataIsWhole(t *testing.T) {
 		{"yaml", `"yaml", "n.yaml", ".[]"`, `"results"`, n},
 		{"csv", `"csv", "n.csv", ".[]"`, `"results"`, n},
 		{"symbols", `"symbols", "p.go"`, `"files", 0, "symbols"`, n},
+		{"diff", `"diff", "a.txt", "` + os.DevNull + `"`, `"lines"`, n + 1},
 		{"more results than a query gives an agent", `"json", "n.json", "range(100001)"`, `"results"`, 100_001},
 		// A page that is asked for stays a page.
 		{"--limit", `"json", "n.json", ".[]", "--limit", "7"`, `"results"`, 7},

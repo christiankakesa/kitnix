@@ -1,0 +1,4 @@
+$ kx diff -q a.txt b.txt
+differ: -3 +3 lines in 4 places (- a.txt: 30 lines, + b.txt: 30 lines)
+1 changed line differs only in spaces, tabs or invisible characters
+[exit 1]

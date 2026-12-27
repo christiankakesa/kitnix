@@ -1,0 +1,7 @@
+$ kx diff - b.txt --limit 2
+differ: -3 +3 lines in 4 places (- stdin: 30 lines, + b.txt: 30 lines)
+@@ -8,8 +8,7 @@
+ 8	line 8
+1 changed line differs only in spaces, tabs or invisible characters
+… truncated: lines 1-2 of 21 shown. next: pipe the same text again to kx diff - b.txt --limit 2 --offset 2
+[exit 1]

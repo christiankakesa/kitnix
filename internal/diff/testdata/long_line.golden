@@ -1,0 +1,7 @@
+$ kx diff one.json two.json --width 60
+differ: -1 +1 lines in 1 place (- one.json: 1 line, + two.json: 1 line)
+@@ -1,1 +1,1 @@
+-1	(1980 chars)…é12345678,é12345678,aé12345678,é12345678,é12345678,é12345678…(+1961 chars)
++1	(1980 chars)…é12345678,é12345678,bé12345678,é12345678,é12345678,é12345678…(+1961 chars)
+long lines are cut around their first difference; --width shows more
+[exit 1]

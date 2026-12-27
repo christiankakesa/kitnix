@@ -95,6 +95,7 @@ func TestSchemaGolden(t *testing.T) {
 func TestExamplesAsCalls(t *testing.T) {
 	shellOnly := map[string]bool{
 		"kx svg render icons/*.svg --width 64 --force": true,
+		"git show HEAD:a.go | kx diff - a.go":          true,
 	}
 	for _, c := range app.Registry().Commands() {
 		if c.Name == "mcp" {
@@ -215,6 +216,8 @@ func TestSameOutputAsCLI(t *testing.T) {
 		{"tree", map[string]any{"path": "util"}, []string{"tree", "util"}},
 		{"tree", map[string]any{"path": []any{"util/deep", "util"}}, []string{"tree", "util/deep", "util"}},
 		{"edit", map[string]any{"file": "main.go", "old": "package main", "new": "package app", "dry_run": true}, []string{"edit", "main.go", "--old", "package main", "--new", "package app", "--dry-run"}},
+		{"diff", map[string]any{"a": "main.go", "b": "package.json", "context": 1}, []string{"diff", "main.go", "package.json", "-C", "1"}},
+		{"diff", map[string]any{"a": "-", "b": "main.go"}, []string{"diff", "-", "main.go"}},
 		{"symbols", map[string]any{"path": []any{"main.go"}}, []string{"symbols", "main.go"}},
 		{"json", map[string]any{"file": "package.json", "query": ".name"}, []string{"json", "package.json", ".name"}},
 		{"yaml", map[string]any{"file": "ci.yml"}, []string{"yaml", "ci.yml"}},

@@ -1,0 +1,11 @@
+$ kx diff both.txt a.txt
+differ: -1 +1 lines in 1 place (- both.txt: 30 lines, + a.txt: 30 lines)
+@@ -1,5 +1,5 @@
+ 1	line 1
+ 2	line 2
+-3	line three
++3	line 3
+ 4	line 4
+ 5	line 5
+line endings: 29 lines with the same text, CRLF in both.txt and LF in a.txt
+[exit 1]

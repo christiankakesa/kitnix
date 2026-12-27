@@ -52,6 +52,11 @@ func ParseArgs(cmd *Command, argv []string) (*Input, error) {
 			}
 			f = cmd.flagByShort(name)
 			if f != nil && f.Kind == Bool && hasVal {
+				if cmd.flagByShort(a[2:3]) != nil { // -xy is -x -y
+					argv = slices.Concat(argv[:i], []string{"-" + name, "-" + a[2:]}, argv[i+1:])
+					i--
+					continue
+				}
 				return nil, UsageErr(helpHint(cmd), "flag -%s takes no value (got %q)", name, a)
 			}
 		}

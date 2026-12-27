@@ -1,0 +1,25 @@
+$ kx diff a.txt b.txt
+differ: -3 +3 lines in 4 places (- a.txt: 30 lines, + b.txt: 30 lines)
+@@ -8,8 +8,7 @@
+ 8	line 8
+ 9	line 9
+-10	line 10
++10	line ten
+ 11	line 11
+ 12	line 12
+-13	line 13
+ 13	line 14
+ 14	line 15
+@@ -23,5 +22,5 @@
+ 22	line 23
+ 23	line 24
+-25	line 25
++24	line 25 
+ 25	line 26
+ 26	line 27
+@@ -29,2 +28,3 @@
+ 28	line 29
+ 29	line 30
++30	more
+1 changed line differs only in spaces, tabs or invisible characters
+[exit 1]

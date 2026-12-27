@@ -6,6 +6,7 @@ package app
 import (
 	"github.com/christiankakesa/kitnix/internal/audio"
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/diff"
 	"github.com/christiankakesa/kitnix/internal/doctor"
 	"github.com/christiankakesa/kitnix/internal/edit"
 	"github.com/christiankakesa/kitnix/internal/httpget"
@@ -30,6 +31,7 @@ func Registry() *core.Registry {
 		search.Command(),
 		tree.Command(),
 		edit.Command(),
+		diff.Command(),
 		symbols.Command(),
 		query.JSONCommand(),
 		query.YAMLCommand(),

@@ -1,0 +1,5 @@
+$ kx diff a.txt sub
+[stderr]
+error: sub is a folder and a.txt is not
+next: kx diff a.txt sub/a.txt
+[exit 2]

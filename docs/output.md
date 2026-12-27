@@ -34,6 +34,8 @@ become the largest number and `null`, as in jq.
 
 ## Flags
 
+Short flags can be written together: `-il` is `-i -l`.
+
 A flag that takes one value is given once. Repeating it
 (`--lines 1:2 --lines 5:6`), or passing a list for it over MCP, is a usage error
 (exit 2), so no value is silently dropped. Flags that collect values, such as
@@ -49,7 +51,7 @@ kept. Folders missing on the way to an output file are made.
 | Code | Meaning |
 |---|---|
 | 0 | success |
-| 1 | nothing found (search, symbols, a query, `read --section`, `http --find`); `img compare`: the images differ |
+| 1 | nothing found (search, symbols, a query, `read --section`, `http --find`); `diff`, `img compare`: the two differ |
 | 2 | usage error: bad flag, argument, regex or range |
 | 3 | input not found or unreadable |
 | 4 | precondition failed (edit: `--old` missing or not unique; invalid JSON, YAML or CSV; binary file or body) |

@@ -1,0 +1,4 @@
+$ kx diff a.txt crlf.txt
+differ, but all lines have the same text: a.txt and crlf.txt (30 lines)
+line endings: 30 lines with the same text, CRLF in crlf.txt and LF in a.txt
+[exit 1]

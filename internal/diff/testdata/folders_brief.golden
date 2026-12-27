@@ -1,0 +1,4 @@
+$ kx diff old new -q
+differ: 6 in both but not the same, 1 only in old, 2 only in new; 2 the same
+left out: 4 ignored or dot files and folders (--no-ignore, --hidden)
+[exit 1]
