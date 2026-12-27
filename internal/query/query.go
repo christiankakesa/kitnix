@@ -259,13 +259,9 @@ func Run(ctx context.Context, values []any, o Options) (*Output, error) { // any
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
-	most := maxMemory
-	if s := os.Getenv("KX_MAX_MEMORY"); s != "" {
-		gb, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(strings.ToUpper(s), "GB")), 64)
-		if err != nil || !(gb > 0 && gb <= 1<<20) {
-			return nil, core.UsageErr("set it to a number of GB, e.g. 8, or unset it", "bad KX_MAX_MEMORY %q", s)
-		}
-		most = uint64(gb * (1 << 30))
+	most, err := memoryLimit()
+	if err != nil {
+		return nil, err
 	}
 	ctx, stop := core.LimitMemory(ctx, most)
 	defer stop()
@@ -297,8 +293,7 @@ loop:
 		}
 	}
 	if errors.Is(context.Cause(ctx), core.ErrMemory) {
-		return nil, core.Errf(core.ExitLimit, "narrow the query: let it print results one by one instead of collecting them in an array; or set KX_MAX_MEMORY to more GB",
-			"the query needs more than %s of memory", fsx.HumanSize(int64(most)))
+		return nil, memoryErr(most)
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, core.Errf(core.ExitTimeout, "narrow the query, or raise --timeout",
@@ -306,6 +301,24 @@ loop:
 	}
 	out.Lines = em.finish()
 	return out, nil
+}
+
+// memoryLimit is how many bytes a query may use.
+func memoryLimit() (uint64, error) {
+	s := os.Getenv("KX_MAX_MEMORY")
+	if s == "" {
+		return maxMemory, nil
+	}
+	gb, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(strings.ToUpper(s), "GB")), 64)
+	if err != nil || !(gb > 0 && gb <= 1<<20) {
+		return 0, core.UsageErr("set it to a number of GB, e.g. 8, or unset it", "bad KX_MAX_MEMORY %q", s)
+	}
+	return uint64(gb * (1 << 30)), nil
+}
+
+func memoryErr(most uint64) error {
+	return core.Errf(core.ExitLimit, "narrow the query: let it print results one by one instead of collecting them in an array; or set KX_MAX_MEMORY to more GB",
+		"the query needs more than %s of memory", fsx.HumanSize(int64(most)))
 }
 
 // Result pages a query output. hint is a command that shows the input shape.

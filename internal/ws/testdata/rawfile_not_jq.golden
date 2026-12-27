@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/echo --rawfile js=check.js -s 'hello there'
+[stderr]
+error: bad query: unexpected token "there"
+next: with --rawfile js=check.js, each --send is a jq expression for one message: -s '{id:1,params:{expression:$js}}', or -s '$js' for the text itself
+[exit 2]

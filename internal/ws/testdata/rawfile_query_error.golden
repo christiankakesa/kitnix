@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/echo --rawfile js=check.js -s '$js|fromjson'
+[stderr]
+error: '$js|fromjson': fromjson cannot be applied to "(() => {\n\treturn \"it' ...": invalid character '(' looking for beginning of value
+next: with --rawfile js=check.js, each --send is a jq expression for one message: -s '{id:1,params:{expression:$js}}', or -s '$js' for the text itself
+[exit 7]

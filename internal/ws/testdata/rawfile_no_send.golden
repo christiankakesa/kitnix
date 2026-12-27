@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/echo --rawfile js=check.js
+[stderr]
+error: --rawfile needs a --send that uses the name
+next: with --rawfile js=check.js, each --send is a jq expression for one message: -s '{id:1,params:{expression:$js}}', or -s '$js' for the text itself
+[exit 2]

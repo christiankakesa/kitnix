@@ -1,0 +1,3 @@
+$ kx ws ws://$HOST/echo --rawfile js=check.js -s '$js' --json
+{"ok":true,"data":{"bytes":37,"messages":["(() => {\n\treturn \"it's\" + `é`;\n})()\n"],"ms":0,"received":1,"sent":1,"stopped":"count"}}
+[exit 0]

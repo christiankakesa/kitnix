@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/echo --rawfile a-b=check.js -s 1
+[stderr]
+error: bad --rawfile "a-b=check.js": $a-b cannot be a name
+next: use a name of letters, digits and _ that does not start with a digit
+[exit 2]
