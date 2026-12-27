@@ -1,0 +1,8 @@
+$ kx http $URL/minified --find 'f\(1\)' --limit 2
+200 OK, text/javascript, 24.4 KB in DUR
+1: f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);…(+24700 chars)
+1: (202 chars)…1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(1);f(…(+24498 chars)
+5000 matches in 1 of 1 line
+hint: long lines are cut around each match; --width shows more (it fetches the URL again)
+… truncated: lines 1-2 of 125 shown. next: kx http get $URL/minified --find 'f\(1\)' --limit 2 --offset 2
+[exit 0]

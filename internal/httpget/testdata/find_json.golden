@@ -1,0 +1,3 @@
+$ kx http $URL/terms --find war -C 1 --json
+{"ok":true,"data":{"bytes":245,"content_type":"text/html; charset=utf-8","found":[{"line":7,"match":false,"text":"It’s “as is”."},{"line":8,"match":true,"text":"No warranty."},{"line":9,"match":false,"text":"Bye."}],"matches":1,"ms":N,"status":200,"total_lines":10,"truncated":false,"url":"$URL/terms"},"page":{"unit":"lines","start":0,"end":3,"total":3}}
+[exit 0]

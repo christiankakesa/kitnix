@@ -44,6 +44,9 @@ func Command() *core.Command {
 			{Name: "header", Short: "H", Kind: core.Strings, Usage: "'Name: value' request header; repeatable"},
 			{Name: "jq", Kind: core.String, Usage: "jq query on a JSON body"},
 			{Name: "raw", Short: "r", Kind: core.Bool, Usage: "with --jq: strings without quotes"},
+			{Name: "find", Kind: core.String, Usage: "only the lines matching this RE2 regex, numbered, with -C N lines around (default 2)"},
+			// Not in the help: --find names it.
+			{Name: "context", Short: "C", Kind: core.Int, Default: "2", Usage: "with --find: lines around", Hidden: true},
 			{Name: "html", Kind: core.Bool, Usage: "show HTML source instead of text"},
 			{Name: "headers", Kind: core.Bool, Usage: "show all response headers"},
 			{Name: "out", Short: "o", Kind: core.String, Usage: "save the body to this file (needed for binary bodies)"},
@@ -52,7 +55,7 @@ func Command() *core.Command {
 			{Name: "max-size", Kind: core.String, Default: "10MB", Usage: "largest body accepted (e.g. 500KB, 50MB)"},
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "30s", Usage: "whole request time limit"},
 		},
-		Examples: []string{"kx http get 'https://go.dev/dl/?mode=json' --jq '.[0].version' -r", "kx http get https://example.com/logo.png -o logo.png"},
+		Examples: []string{"kx http get 'https://go.dev/dl/?mode=json' --jq '.[0].version' -r"},
 		FixArgs:  defaultGet,
 		Run:      run,
 	}
@@ -121,6 +124,10 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if _, err := in.Width(); err != nil {
 		return nil, err
 	}
+	find, err := newFinder(in, method == http.MethodHead)
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
 	if err != nil {
 		return nil, core.UsageErr("", "bad request: %v", err)
@@ -135,7 +142,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := present(ctx, in, resp, maxSize)
+	res, err := present(ctx, in, resp, maxSize, find)
 	if err != nil {
 		return nil, err
 	}
@@ -149,10 +156,11 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 			res.Page.Header -= n
 		}
 	}
-	if resp.query != nil {
+	switch {
+	case resp.query != nil:
 		resp.query.Fit(in, res)
-	} else {
-		fitWidth(in, resp, res)
+	case find == nil || res.Page == nil:
+		fitWidth(in, res)
 	}
 	return res, nil
 }
@@ -220,7 +228,7 @@ func NetErr(u string, timeout time.Duration, err error) error {
 	return core.Errf(core.ExitFailed, "check the URL, the network or a proxy (HTTPS_PROXY)", "%s: %s", u, msg)
 }
 
-func present(ctx context.Context, in *core.Input, r *response, maxSize int64) (*core.Result, error) {
+func present(ctx context.Context, in *core.Input, r *response, maxSize int64, find *finder) (*core.Result, error) {
 	ctype := r.header.Get("Content-Type")
 	mediaType, params := parseType(ctype)
 	status := fmt.Sprintf("%d %s", r.status, r.statusTxt)
@@ -259,7 +267,11 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64) (*
 
 	var footer []string
 	if r.cut {
-		footer = append(footer, fmt.Sprintf("body cut at %s (--max-size); use -o file with a larger --max-size for all of it", fsx.HumanSize(maxSize)))
+		more := "use -o file with a larger --max-size for all of it"
+		if find != nil {
+			more = "the rest was not searched; raise --max-size"
+		}
+		footer = append(footer, fmt.Sprintf("body cut at %s (--max-size); %s", fsx.HumanSize(maxSize), more))
 		exit = max(exit, core.ExitLimit)
 	}
 	isJSON := mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")
@@ -329,6 +341,9 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64) (*
 	default:
 		body = splitLines(text)
 	}
+	if find != nil {
+		return find.show(in, body, head, footer, data, exit), nil
+	}
 	start, end := in.Window(len(body))
 	res := &core.Result{Lines: append(head, body[start:end]...), Footer: footer, Exit: exit}
 	data["lines"] = body[start:end]
@@ -356,14 +371,14 @@ func parseType(s string) (string, map[string]string) {
 
 // fitWidth sets the characters shown per line of res, and says how to see the
 // lines that are clipped.
-func fitWidth(in *core.Input, r *response, res *core.Result) {
+func fitWidth(in *core.Input, res *core.Result) {
 	width, longest, clipped := core.FitWidth(in, res.Lines)
 	res.Width = width
 	switch {
 	case longest > 0:
 		res.Footer = append(res.Footer, core.WidthHint(longest)+" (it fetches the URL again)")
-	case clipped && r.status < 400 && !r.cut && !in.Bool("headers") && !strings.EqualFold(in.Arg(0), "head"): // -o would save it
-		res.Footer = append(res.Footer, "hint: long lines are clipped; save the body with -o FILE and look for a part of it with kx search")
+	case clipped && in.String("find") == "" && !in.Bool("headers") && !strings.EqualFold(in.Arg(0), "head"): // it may be a header
+		res.Footer = append(res.Footer, "hint: long lines are clipped; --find REGEX shows the parts that match (it fetches the URL again)")
 	case clipped:
 		res.Footer = append(res.Footer, "hint: long lines are clipped")
 	}

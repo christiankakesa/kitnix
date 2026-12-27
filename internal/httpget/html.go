@@ -4,6 +4,8 @@ package httpget
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -31,6 +33,10 @@ func HTMLText(src string) []string {
 	w.flush()
 	return w.lines
 }
+
+// invisible drops the characters that only say where a line may be broken. In the
+// middle of a word, they keep a search from finding it.
+var invisible = strings.NewReplacer("\u00ad", "", "\u200b", "", "\u2060", "", "\ufeff", "")
 
 type textWriter struct {
 	lines []string
@@ -74,19 +80,15 @@ func (w *textWriter) walk(n *html.Node) {
 			}
 			return
 		}
-		t := strings.Join(strings.Fields(n.Data), " ")
-		if t == "" {
-			if w.cur.Len() > 0 && strings.ContainsAny(n.Data, " \t\n") {
+		data := invisible.Replace(n.Data)
+		if startsWithSpace(data) {
+			w.space()
+		}
+		if t := words(data); t != "" {
+			w.cur.WriteString(t)
+			if endsWithSpace(data) {
 				w.space()
 			}
-			return
-		}
-		if startsWithSpace(n.Data) {
-			w.space()
-		}
-		w.cur.WriteString(t)
-		if endsWithSpace(n.Data) {
-			w.space()
 		}
 		return
 	case html.ElementNode:
@@ -118,7 +120,7 @@ func (w *textWriter) walk(n *html.Node) {
 			w.cur.WriteString(" | ")
 		}
 	case atom.Img:
-		if alt := attr(n, "alt"); alt != "" {
+		if alt := words(invisible.Replace(attr(n, "alt"))); alt != "" {
 			w.space()
 			w.cur.WriteString("[image: " + alt + "]")
 		}
@@ -156,9 +158,18 @@ func (w *textWriter) space() {
 	}
 }
 
-func startsWithSpace(s string) bool { return s != "" && strings.ContainsAny(s[:1], " \t\n\r") }
+// words joins the words of s with one space. What is a space here is one for
+// startsWithSpace and endsWithSpace, or two words would be joined.
+func words(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func startsWithSpace(s string) bool {
+	r, _ := utf8.DecodeRuneInString(s)
+	return unicode.IsSpace(r)
+}
+
 func endsWithSpace(s string) bool {
-	return s != "" && strings.ContainsAny(s[len(s)-1:], " \t\n\r")
+	r, _ := utf8.DecodeLastRuneInString(s)
+	return unicode.IsSpace(r)
 }
 
 func hidden(n *html.Node) bool {
@@ -203,5 +214,5 @@ func findTitle(doc *html.Node) string {
 	if t == nil || t.FirstChild == nil {
 		return ""
 	}
-	return strings.Join(strings.Fields(t.FirstChild.Data), " ")
+	return words(invisible.Replace(t.FirstChild.Data))
 }

@@ -1,0 +1,5 @@
+$ kx http $URL/html --html --find '<h1>' -C 0
+200 OK, text/html; charset=utf-8, 507 B in DUR
+4: <h1>Welcome</h1>
+1 match in 1 of 12 lines
+[exit 0]

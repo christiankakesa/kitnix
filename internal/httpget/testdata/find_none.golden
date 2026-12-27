@@ -1,0 +1,4 @@
+$ kx http $URL/text --find zzz -q
+200 OK, text/plain, 2.5 KB in DUR
+no matches in 300 lines
+[exit 1]

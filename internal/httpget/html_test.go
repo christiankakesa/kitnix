@@ -41,6 +41,30 @@ func TestHTMLTextFraction(t *testing.T) {
 	}
 }
 
+// Characters that cannot be seen are left out, and never the space beside them.
+func TestHTMLTextSpaces(t *testing.T) {
+	for _, tt := range []struct{ name, html, want string }{
+		{"HTMLText_space_before_an_invisible_character_is_kept", "price &#8203;<b>list</b>", "price list"},
+		{"HTMLText_space_after_an_invisible_character_is_kept", "foo<b>&#8203; bar</b>", "foo bar"},
+		{"HTMLText_only_a_space_and_an_invisible_character_is_a_space", "a<b> &#8203;</b>b", "a b"},
+		{"HTMLText_only_an_invisible_character_is_nothing", "a<b>&#8203;</b>b", "ab"},
+		{"HTMLText_soft_hyphen_in_a_word_is_left_out", "war&shy;ranty", "warranty"},
+		{"HTMLText_no_break_space_at_the_edge_of_an_element_is_kept", "one&nbsp;<b>two</b><i>&nbsp;three</i>", "one two three"},
+		{"HTMLText_only_a_no_break_space_is_a_space", "one<b>&nbsp;</b>two", "one two"},
+		{"HTMLText_words_without_a_space_stay_joined", "one<b>two</b>", "onetwo"},
+		{"HTMLText_alt_text_is_cleaned", `<img alt="war&shy;ranty&nbsp;pic">`, "[image: warranty pic]"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := strings.Join(HTMLText("<p>"+tt.html+"</p>"), "|"); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+	if got := strings.Join(HTMLText("<title>No war&shy;ranty</title>"), "|"); got != "title: No warranty" {
+		t.Errorf("title: %q", got)
+	}
+}
+
 // A page is up to 10 MB by default: its fractions must not each look at all others.
 func TestHTMLTextManyFractions(t *testing.T) {
 	start := time.Now()

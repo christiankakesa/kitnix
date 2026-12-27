@@ -1,0 +1,8 @@
+$ kx http $URL/text --find 'line 1.0' -C 0 --limit 3 --offset 3
+200 OK, text/plain, 2.5 KB in DUR
+130: line 130
+140: line 140
+150: line 150
+10 matches in 10 of 300 lines
+… truncated: lines 4-6 of 10 shown. next: kx http get $URL/text --find 'line 1.0' --context 0 --limit 3 --offset 6
+[exit 0]

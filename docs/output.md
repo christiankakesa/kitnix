@@ -49,7 +49,7 @@ kept. Folders missing on the way to an output file are made.
 | Code | Meaning |
 |---|---|
 | 0 | success |
-| 1 | nothing found (search, symbols, a query, `read --section`); `img compare`: the images differ |
+| 1 | nothing found (search, symbols, a query, `read --section`, `http --find`); `img compare`: the images differ |
 | 2 | usage error: bad flag, argument, regex or range |
 | 3 | input not found or unreadable |
 | 4 | precondition failed (edit: `--old` missing or not unique; invalid JSON, YAML or CSV; binary file or body) |

@@ -1,0 +1,5 @@
+$ kx http $URL/big --find zzz --max-size 1KB
+200 OK, text/plain, 1.0 KB in DUR
+no matches in 103 lines
+body cut at 1.0 KB (--max-size); the rest was not searched; raise --max-size
+[exit 8]

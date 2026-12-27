@@ -1,0 +1,5 @@
+$ kx http $URL/missing --find such
+404 Not Found, text/plain, 14 B in DUR
+1: no such thing
+1 match in 1 of 1 line
+[exit 7]

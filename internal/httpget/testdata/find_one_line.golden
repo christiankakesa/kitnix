@@ -1,0 +1,7 @@
+$ kx http $URL/one-line --find 'first|second' --width 40
+200 OK, text/plain; charset=utf-8, 14.7 KB in DUR
+1: (2489 chars)…éééééééééééfirstaaaaaaaaaaaaaaaaaaaaaaaa…(+4982 chars)
+1: (4994 chars)…aaaaaaaaaaasecond一一一一一一一一一一一一一一一一一一一一一一一…(+2477 chars)
+2 matches in 1 of 1 line
+hint: long lines are cut around each match; --width 7511 shows them whole (it fetches the URL again)
+[exit 0]

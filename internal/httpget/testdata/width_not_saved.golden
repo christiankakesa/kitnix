@@ -1,5 +1,5 @@
 $ kx http get $URL/long-missing
 404 Not Found, text/plain; charset=utf-8, 24.4 KB in DUR
 gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone gone …(+24700 chars)
-hint: long lines are clipped
+hint: long lines are clipped; --find REGEX shows the parts that match (it fetches the URL again)
 [exit 7]
