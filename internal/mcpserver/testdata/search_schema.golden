@@ -67,6 +67,10 @@
       "description": "skip N lines/items",
       "type": "integer"
     },
+    "only_matching": {
+      "description": "the matches, without their lines",
+      "type": "boolean"
+    },
     "path": {
       "anyOf": [
         {

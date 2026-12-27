@@ -1,0 +1,5 @@
+$ kx search x -o -C 1
+[stderr]
+error: --only-matching shows no context lines
+next: leave out -o to see the lines around, or -C, -A and -B
+[exit 2]

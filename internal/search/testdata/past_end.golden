@@ -1,0 +1,4 @@
+$ kx search line big.txt --max-per-file 10 --offset 5000
+250 matches in 1 file (1 file scanned)
+--offset 5000 is past the end; matches to show: 10
+[exit 0]

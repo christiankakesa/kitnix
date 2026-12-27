@@ -46,7 +46,7 @@ func TestWidth(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte(strings.Repeat("漢", 15000)+"NEEDLE\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if o := testutil.Exec(t, app.Registry(), dir, "search", "NEEDLE"); o.Code != core.ExitOK || strings.Contains(o.Stdout, "hint: ") {
+	if o := testutil.Exec(t, app.Registry(), dir, "search", "NEEDLE"); o.Code != core.ExitOK || strings.Contains(o.Stdout, "--width") || !strings.Contains(o.Stdout, "; -o shows the matches alone\n") {
 		t.Errorf("a hint for a line that is never shown whole: %s", o.Stdout)
 	}
 }
@@ -116,6 +116,18 @@ func TestGolden(t *testing.T) {
 		{Name: "ignore_case", Args: []string{"search", "greeter", "-i", "-l"}},
 		{Name: "fixed", Args: []string{"search", "g.Greet()", "-F"}},
 		{Name: "word", Args: []string{"search", "Greet", "-w", "-c"}},
+		{Name: "only", Args: []string{"search", "[a-z]+[.][A-Z][a-z]+", "-o", "main.go", "util"}},
+		{Name: "only_count", Args: []string{"search", "a", "-o", "-c", "-"}, Stdin: "a b a\nb\na\n"},
+		{Name: "only_empty_matches", Args: []string{"search", "x*", "-o", "-"}, Stdin: "axxb x\nab\n"},
+		{Name: "only_none", Args: []string{"search", "x*", "-o", "-"}, Stdin: "ab\n"},
+		{Name: "only_none_in_file", Args: []string{"search", "q*", "-o", "main.go"}},
+		{Name: "only_most_kept", Args: []string{"search", "x", "-o", "-", "--max-per-file", "20000", "--offset", "9998"}, Stdin: strings.Repeat("x", 10_050) + "\n"},
+		{Name: "only_json", Args: []string{"search", "é|b", "-o", "--json", "-"}, Stdin: "aéb\r\n"},
+		{Name: "only_long", Args: []string{"search", "x+", "-o", "-"}, Stdin: "a" + strings.Repeat("x", 400) + "b\n"},
+		{Name: "only_paged", Args: []string{"search", "x", "-o", "--limit", "2", "-"}, Stdin: "xxx\n"},
+		{Name: "only_per_file", Args: []string{"search", "x", "-o", "--max-per-file", "2", "-"}, Stdin: "xxx\n"},
+		{Name: "only_context", Args: []string{"search", "x", "-o", "-C", "1"}},
+		{Name: "past_end", Args: []string{"search", "line", "big.txt", "--max-per-file", "10", "--offset", "5000"}},
 		{Name: "long_line", Args: []string{"search", "NEEDLE"}},
 		{Name: "long_line_width", Args: []string{"search", "NEEDLE", "--width", "40"}},
 		{Name: "width_zero", Args: []string{"search", "NEEDLE", "--width", "0"}},

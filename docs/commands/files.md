@@ -24,6 +24,7 @@ kx search 'func \w+Handler' internal -g '*.go'
 kx search 'TODO' -l -g '!vendor/**'      # file names only, without vendor
 kx search -F 'a.b(c)' -C 2               # literal text, 2 lines around
 kx search 'error' -i -c                  # count per file
+kx search -o 'v\d+\.\d+' app.min.js      # the matches alone, not their lines
 git log | kx search 'fix' -              # the text piped to it
 ```
 
@@ -44,6 +45,9 @@ searched one only: `-g '!**/build/**'` leaves out each build folder in a project
 also when the project itself is stored in `/home/me/build/app`. If no file passes,
 a hint counts the files there by extension and names up to three with a similar
 name. `kx tree --glob` works the same way.
+
+`-o` shows each match alone, after its line number, so a line can be there several
+times. With `-c` it counts the matches, not the lines that have one.
 
 A line over 240 characters is cut around the match. `--width N` shows more, and a
 hint names the N that shows the matching lines whole, up to 16 KB. Without a path,
