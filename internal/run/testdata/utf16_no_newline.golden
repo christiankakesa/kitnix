@@ -1,0 +1,5 @@
+$ kx run $HELPER
+exit 1 in $DUR, 2 lines
+wsl: a proxyFAIL: test 3
+ok
+[exit 7]
