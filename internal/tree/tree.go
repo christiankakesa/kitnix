@@ -4,6 +4,7 @@
 package tree
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
@@ -30,6 +32,7 @@ func Command() *core.Command {
 			{Name: "glob", Short: "g", Kind: core.Strings, Usage: "list matching files, any depth; !glob excludes"},
 			{Name: "hidden", Kind: core.Bool, Usage: "include dot files"},
 			{Name: "no-ignore", Kind: core.Bool, Usage: "include ignored files"},
+			{Name: "times", Kind: core.Bool, Usage: "show last change; with --glob, newest first"},
 		},
 		Examples: []string{"kx tree cmd internal -g '*.test.ts'"},
 		Run: func(_ context.Context, in *core.Input) (*core.Result, error) {
@@ -43,12 +46,15 @@ const MaxWalk = 500_000
 
 // Node is a file or directory with aggregated totals.
 type Node struct {
-	Name     string
-	Dir      bool
-	Link     bool
-	Size     int64 // file size, or total size of the files below a directory
-	Files    int   // files below a directory
-	Dirs     int   // directories below a directory
+	Name string
+	Dir  bool
+	Link bool
+	Size int64 // file size, or total size of the files below a directory
+	// Time is the last change of a file, or of the newest file below a directory.
+	// It is zero for a link and for a directory without files.
+	Time     time.Time
+	Files    int // files below a directory
+	Dirs     int // directories below a directory
 	Children []*Node
 	// Unreadable: a directory whose content could not be listed.
 	Unreadable bool
@@ -78,7 +84,7 @@ func Build(root string, opt fsx.WalkOptions, most int) (n *Node, truncated bool,
 		nd := &Node{Name: e.D.Name(), Dir: e.Dir, Link: e.D.Type()&os.ModeSymlink != 0}
 		if !e.Dir && !nd.Link {
 			if info, err := e.D.Info(); err == nil {
-				nd.Size = info.Size()
+				nd.Size, nd.Time = info.Size(), info.ModTime()
 			}
 		}
 		parent.Children = append(parent.Children, nd)
@@ -105,10 +111,11 @@ func total(n *Node) {
 	if !n.Dir {
 		return
 	}
-	n.Size, n.Files, n.Dirs = 0, 0, 0
+	n.Size, n.Files, n.Dirs, n.Time = 0, 0, 0, time.Time{}
 	for _, c := range n.Children {
 		total(c)
 		n.Size += c.Size
+		n.Time = later(n.Time, c.Time)
 		if c.Dir {
 			n.Dirs += 1 + c.Dirs
 			n.Files += c.Files
@@ -125,6 +132,13 @@ func total(n *Node) {
 	})
 }
 
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
 // Entry is one printed line, also used for JSON.
 type Entry struct {
 	Path  string `json:"path"`
@@ -133,15 +147,33 @@ type Entry struct {
 	Files int    `json:"files,omitempty"`
 	More  int    `json:"more,omitempty"` // entries hidden by --max-entries
 	// Unreadable: a directory whose content could not be listed.
-	Unreadable bool `json:"unreadable,omitempty"`
+	Unreadable bool   `json:"unreadable,omitempty"`
+	Modified   string `json:"modified,omitempty"` // with --times: Node.Time, RFC 3339
+	time       time.Time
 	text       string
 	all        int // with More: the entries of the directory, shown or not
+}
+
+// addTimes shows the last change of each entry that has one.
+func addTimes(entries []Entry) {
+	for i := range entries {
+		if e := &entries[i]; !e.time.IsZero() {
+			e.text += "  " + e.time.Local().Format(time.DateTime)
+			e.Modified = e.time.Local().Format(time.RFC3339)
+		}
+	}
+}
+
+// clock is the time now, to compare the others with, in text and for JSON.
+func clock() (text, data string) {
+	now := time.Now()
+	return now.Format(time.DateTime + " -0700"), now.Format(time.RFC3339)
 }
 
 // Lines flattens the tree to printable entries, expanding depth levels.
 func Lines(root *Node, depth, maxEntries int, dirsOnly bool) []Entry {
 	var out []Entry
-	out = append(out, Entry{Path: ".", Dir: true, Size: root.Size, Files: root.Files,
+	out = append(out, Entry{Path: ".", Dir: true, Size: root.Size, Files: root.Files, time: root.Time,
 		text: ". " + dirSummary(root)})
 	var walk func(n *Node, prefix, indent string, level int)
 	walk = func(n *Node, prefix, indent string, level int) {
@@ -149,6 +181,7 @@ func Lines(root *Node, depth, maxEntries int, dirsOnly bool) []Entry {
 		var hidden struct {
 			dirs, files int
 			size        int64
+			time        time.Time
 		}
 		for _, c := range n.Children {
 			if dirsOnly && !c.Dir {
@@ -161,13 +194,14 @@ func Lines(root *Node, depth, maxEntries int, dirsOnly bool) []Entry {
 					hidden.files++
 				}
 				hidden.size += c.Size
+				hidden.time = later(hidden.time, c.Time)
 				continue
 			}
 			shown++
 			p := prefix + c.Name
 			switch {
 			case c.Dir:
-				out = append(out, Entry{Path: p + "/", Dir: true, Size: c.Size, Files: c.Files, Unreadable: c.Unreadable,
+				out = append(out, Entry{Path: p + "/", Dir: true, Size: c.Size, Files: c.Files, Unreadable: c.Unreadable, time: c.Time,
 					text: indent + c.Name + "/ " + dirSummary(c)})
 				if level < depth && len(c.Children) > 0 {
 					walk(c, p+"/", indent+"  ", level+1)
@@ -175,7 +209,7 @@ func Lines(root *Node, depth, maxEntries int, dirsOnly bool) []Entry {
 			case c.Link:
 				out = append(out, Entry{Path: p, text: indent + c.Name + "@"})
 			default:
-				out = append(out, Entry{Path: p, Size: c.Size, text: indent + c.Name + " " + fsx.HumanSize(c.Size)})
+				out = append(out, Entry{Path: p, Size: c.Size, time: c.Time, text: indent + c.Name + " " + fsx.HumanSize(c.Size)})
 			}
 		}
 		if hidden.dirs+hidden.files > 0 {
@@ -187,7 +221,7 @@ func Lines(root *Node, depth, maxEntries int, dirsOnly bool) []Entry {
 				parts = append(parts, plural(hidden.files, "file"))
 			}
 			more := hidden.dirs + hidden.files
-			out = append(out, Entry{Path: prefix + "…", More: more, Size: hidden.size, all: shown + more,
+			out = append(out, Entry{Path: prefix + "…", More: more, Size: hidden.size, all: shown + more, time: hidden.time,
 				text: fmt.Sprintf("%s… %d more: %s, %s (--max-entries %d shows all)", indent, more,
 					strings.Join(parts, ", "), fsx.HumanSize(hidden.size), shown+more)})
 		}
@@ -384,7 +418,7 @@ func listFiles(in *core.Input, dirs []folder, skipped []string, maxWalk int) (*c
 			f.text = f.Path + "@"
 			if e.D.Type()&os.ModeSymlink == 0 {
 				if info, err := e.D.Info(); err == nil {
-					f.Size = info.Size()
+					f.Size, f.time = info.Size(), info.ModTime()
 				}
 				f.text = f.Path + " " + fsx.HumanSize(f.Size)
 			}
@@ -406,9 +440,20 @@ func listFiles(in *core.Input, dirs []folder, skipped []string, maxWalk int) (*c
 	if len(listed) == 0 {
 		return nil, failed
 	}
+	first := plural(len(files), "file") + ", " + fsx.HumanSize(size)
+	data := map[string]any{"files": len(files), "size": size, "partial": truncated}
+	if in.Bool("times") {
+		slices.SortFunc(files, func(a, b Entry) int {
+			return cmp.Or(b.time.Compare(a.time), strings.Compare(a.Path, b.Path))
+		})
+		addTimes(files)
+		now, rfc := clock()
+		first += "; newest first, now " + now
+		data["now"] = rfc
+	}
 	start, end := in.Window(len(files))
-	res := &core.Result{Lines: []string{plural(len(files), "file") + ", " + fsx.HumanSize(size)}}
-	data := map[string]any{"entries": files[start:end], "files": len(files), "size": size, "partial": truncated}
+	res := &core.Result{Lines: []string{first}}
+	data["entries"] = files[start:end]
 	addRoots(data, in, listed, skipped)
 	if len(files) == 0 {
 		res.Exit, res.Lines = core.ExitNoMatch, []string{"no files"}
@@ -493,6 +538,9 @@ func list(in *core.Input, maxWalk int) (*core.Result, error) {
 	if len(listed) == 0 {
 		return nil, failed
 	}
+	if in.Bool("times") {
+		addTimes(all)
+	}
 	start, end := in.Window(len(all))
 	res := &core.Result{}
 	for _, e := range all[start:end] {
@@ -503,6 +551,11 @@ func list(in *core.Input, maxWalk int) (*core.Result, error) {
 	}
 	res.Footer = append(res.Footer, skippedLines(skipped)...)
 	data := map[string]any{"entries": all[start:end], "files": sum.Files, "dirs": sum.Dirs, "size": sum.Size, "partial": truncated}
+	if in.Bool("times") {
+		now, rfc := clock()
+		res.Footer = append(res.Footer, "last change of each file, and of the newest one in a folder; now "+now)
+		data["now"] = rfc
+	}
 	addRoots(data, in, listed, skipped)
 	if len(vcs) > 0 {
 		res.Footer = append([]string{"not shown: " + vcsSummary(vcs)}, res.Footer...)

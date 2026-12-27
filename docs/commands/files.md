@@ -64,6 +64,21 @@ kx tree                                  # 2 levels, with file counts and sizes
 kx tree internal --depth 3 --dirs
 kx tree cmd internal                     # several folders, one after the other
 kx tree --glob '*.test.ts'               # find files by name, at any depth
+kx tree --glob '*' --times --limit 10    # the 10 files changed last
+```
+
+`--times` shows when each file was last changed, in local time, and the time now to
+compare it with. A folder has the time of its newest file, also when that is not shown.
+With `--glob`, the files are listed newest first. For one file: `kx tree dir -g name
+--times`. A git clone or checkout writes the files anew, so they have its time, not
+that of the commit.
+
+```console
+$ kx tree src --glob '*.go' --times --limit 2
+12 files, 41.2 KB; newest first, now 2026-12-27 14:05:10 +0800
+src/ws.go 21.0 KB  2026-12-27 14:03:22
+src/conn.go 9.5 KB  2026-12-23 20:11:15
+… truncated: files 1-2 of 12 shown. next: kx tree src --glob '*.go' --times --limit 2 --offset 2
 ```
 
 A directory that cannot be read says `not readable` (`unreadable` with `--json`)

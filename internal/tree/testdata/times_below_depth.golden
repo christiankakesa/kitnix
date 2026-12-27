@@ -1,0 +1,6 @@
+$ kx tree --times -d 1 --dirs
+. 6 files, 30 B  2026-03-02 02:30:00
+empty/ empty
+src/ 3 files, 15 B  2026-03-02 02:30:00
+last change of each file, and of the newest one in a folder; now NOW
+[exit 0]

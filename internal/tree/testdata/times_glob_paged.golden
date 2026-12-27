@@ -1,0 +1,6 @@
+$ kx tree --times -g '*.go' --limit 2 --offset 2
+5 files, 25 B; newest first, now NOW
+tie_a.go 5 B  2026-03-02 01:40:00
+tie_b.go 5 B  2026-03-02 01:40:00
+… truncated: files 3-4 of 5 shown. next: kx tree --times --glob '*.go' --limit 2 --offset 4
+[exit 0]

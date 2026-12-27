@@ -33,9 +33,9 @@ func Command() *core.Command {
 		Summary: "run a program with a timeout; output cut to head + tail",
 		Args:    []core.Arg{{Name: "cmd", Usage: "program and its arguments", Required: true, Variadic: true}},
 		Flags: []core.Flag{
-			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "2m", Usage: "kill after this long; 0 = never"},
-			{Name: "head", Kind: core.Int, Usage: "first lines shown (default limit/4)"},
-			{Name: "tail", Kind: core.Int, Usage: "last lines shown"},
+			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "2m", Usage: "kill after; 0 = never"},
+			{Name: "head", Kind: core.Int, Usage: "first lines (default limit/4)"},
+			{Name: "tail", Kind: core.Int, Usage: "last lines"},
 			{Name: "shell", Kind: core.Bool, Usage: "run through sh -c (cmd /C on Windows) for pipes"},
 			{Name: "cwd", Kind: core.String, Usage: "working directory"},
 			{Name: "width", Kind: core.Int, Default: "300", Usage: "characters per line"},

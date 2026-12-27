@@ -1,0 +1,8 @@
+$ kx tree --times -g '*.go'
+5 files, 25 B; newest first, now NOW
+src/new.go 5 B  2026-03-02 02:20:00
+src/deep/x.go 5 B  2026-03-02 01:50:00
+tie_a.go 5 B  2026-03-02 01:40:00
+tie_b.go 5 B  2026-03-02 01:40:00
+old.go 5 B  2026-03-02 01:30:00
+[exit 0]
