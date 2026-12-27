@@ -219,6 +219,9 @@ func TestGlobFromEitherFolder(t *testing.T) {
 		{[]string{"tools", "docs", "-g", "!tools/scenes/**"}, "docs/scenes/c.txt\ntools/a.txt\n"},
 		{[]string{"tools", "docs", "-g", "tools/scenes/**"}, "tools/scenes/12/b.txt\n"},
 		{[]string{"tools", "docs", "-g", "!scenes/**"}, "tools/a.txt\n"},
+		// A folder above the searched one does not count.
+		{[]string{"tools/scenes", "-g", "!**/tools/**"}, "tools/scenes/12/b.txt\n"},
+		{[]string{"tools/scenes", "-g", "**/tools/**"}, "no matches (0 files scanned)\n"},
 	} {
 		out := testutil.Exec(t, app.Registry(), dir, append([]string{"search", "ask", "-l"}, c.args...)...)
 		lines := strings.SplitAfter(out.Stdout, "\n")

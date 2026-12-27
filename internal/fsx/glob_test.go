@@ -35,6 +35,28 @@ func TestGlobsMatch(t *testing.T) {
 		{"Match_include_other_folder_refuses", "tools", "a/x.go", []string{"tools/b/*.go"}, false},
 		// With src/src, a glob for the inner folder fits the outer one, too.
 		{"Match_include_root_name_selects_all", "src", "x.go", []string{"src/**"}, true},
+		// ** does not find its folders above the searched one.
+		{"Match_exclude_above_absolute_selects", "/w/build/app", "src/x.go", []string{"!**/build/**"}, true},
+		{"Match_exclude_above_relative_selects", "build/app", "src/x.go", []string{"!**/build/**"}, true},
+		{"Match_exclude_above_parent_selects", "../build/app", "src/x.go", []string{"!**/build/**"}, true},
+		{"Match_exclude_deep_root_itself_selects", "build", "src/x.go", []string{"!**/build/**"}, true},
+		{"Match_exclude_above_braces_selects", "/w/build/app", "src/x.go", []string{"!{**/build/**,**/dist/**}"}, true},
+		{"Match_exclude_above_after_start_selects", "/w/build/app", "src/x.go", []string{"!/w/**/build/**"}, true},
+		{"Match_exclude_above_after_slash_selects", "/w/build/app", "src/x.go", []string{"!/**/build/**"}, true},
+		{"Match_exclude_deep_below_excludes", "/w/build/app", "src/build/x.go", []string{"!**/build/**"}, false},
+		{"Match_exclude_deep_first_below_excludes", "/w/build/app", "build/x.go", []string{"!**/build/**"}, false},
+		{"Match_exclude_deep_after_start_excludes", "/w/build/app", "src/gen/x.go", []string{"!/w/**/gen/**"}, false},
+		{"Match_exclude_deep_after_slash_excludes", "/w/build/app", "src/gen/x.go", []string{"!/**/gen/**"}, false},
+		{"Match_include_above_absolute_refuses", "/w/build/app", "src/x.go", []string{"**/build/**"}, false},
+		{"Match_include_above_relative_refuses", "build/app", "src/x.go", []string{"**/build/**/*.go"}, false},
+		{"Match_include_deep_below_selects", "/w/build/app", "build/x.go", []string{"**/build/**"}, true},
+		// The start of the printed path can have wildcards, too.
+		{"Match_include_start_above_root_selects", "src/app", "x.go", []string{"src/**"}, true},
+		{"Match_exclude_star_for_root_excludes", "src/app", "old/x.go", []string{"!src/*/old/**"}, false},
+		{"Match_exclude_star_other_folder_selects", "src/app", "x.go", []string{"!src/*/old/**"}, true},
+		{"Match_exclude_deep_from_above_excludes", "src/app", "a/gen/x.go", []string{"!src/**/gen/**"}, false},
+		{"Match_exclude_braces_for_root_excludes", "cmd", "gen/x.go", []string{"!{cmd,internal}/gen/**"}, false},
+		{"Match_include_braces_with_slash_selects", "src/app", "a/x.go", []string{"{src/app,lib}/**"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

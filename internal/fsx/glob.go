@@ -106,7 +106,9 @@ func (g *Globs) included(rel, shown string) bool {
 }
 
 // globMatch matches a glob without "/" against the base name, and others
-// against the whole of either path.
+// against the whole of either path. In the printed one, ** does not reach the
+// folders above the searched one: **/build/** is about a build folder in it, not
+// about the place where the project is stored.
 func globMatch(p, rel, shown string) bool {
 	if !strings.Contains(p, "/") {
 		ok, _ := doublestar.Match(p, path.Base(rel))
@@ -115,8 +117,55 @@ func globMatch(p, rel, shown string) bool {
 	if ok, _ := doublestar.Match(p, rel); ok {
 		return true
 	}
+	start, deep, found := cutDeep(p)
+	if found && start == "" && deep == p {
+		return false // the same below any folder, so rel has settled it
+	}
+	if above := strings.TrimSuffix(shown, rel); found {
+		reached := false // start fits a folder at or above the searched one
+		for i := range len(above) {
+			if above[i] != '/' {
+				continue
+			}
+			if ok, _ := doublestar.Match(start, above[:i]); !ok {
+				continue
+			}
+			if ok, _ := doublestar.Match(deep, rel); ok {
+				return true
+			}
+			reached = true
+		}
+		if reached {
+			return false
+		}
+	}
 	ok, _ := doublestar.Match(p, shown)
 	return ok
+}
+
+// cutDeep cuts a glob before the first part that has a **: src/**/x is src and
+// **/x. A slash in braces does not end a part.
+func cutDeep(p string) (start, deep string, found bool) {
+	slash, depth := -1, 0
+	for i := 0; i < len(p); i++ {
+		switch p[i] {
+		case '\\':
+			i++
+		case '{':
+			depth++
+		case '}':
+			depth--
+		case '/':
+			if depth == 0 {
+				slash = i
+			}
+		case '*':
+			if strings.HasPrefix(p[i:], "**") {
+				return p[:max(slash, 0)], p[slash+1:], true
+			}
+		}
+	}
+	return p, "", false
 }
 
 // stemPairs returns the pairs of neighbouring letters in the literal parts of
