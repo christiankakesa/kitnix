@@ -44,7 +44,9 @@ func TestEachPanics(t *testing.T) {
 	resampling := twoFrames()
 	resampling.setOp(func(image.Image) image.Image { panic("boom") }, 4, 4)
 	composing := twoFrames()
-	composing.anim.Image[1] = nil
+	// Not a nil image: on Windows, a memory fault that is recovered crashes Go
+	// 1.27.5 on some processors (golang.org/issue/81238).
+	composing.anim.Image[1].Pix = nil
 	for name, p := range map[string]*picture{"resampling": resampling, "composing": composing} {
 		done := make(chan error, 1)
 		go func() { done <- p.each(func(int, image.Image) error { return nil }) }()
