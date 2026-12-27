@@ -1,0 +1,3 @@
+$ kx http get $URL/by-script --json
+{"ok":true,"data":{"bytes":76,"content_type":"text/html","lines":["title: App"],"ms":N,"note":"no readable text in the page; a script probably draws the page, so try another source (--html shows the source)","status":200,"truncated":false,"url":"$URL/by-script"},"page":{"unit":"lines","start":0,"end":1,"total":1}}
+[exit 0]

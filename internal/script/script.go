@@ -387,7 +387,11 @@ func kxSymbols(ctx context.Context, reg *core.Registry, dir string) interp.Expor
 			return "", err
 		}
 		if out.Code > core.ExitNoMatch {
-			return out.Stdout, fmt.Errorf("kx %s: exit %d: %s", args[0], out.Code, strings.TrimSpace(out.Stderr+out.Stdout))
+			text := strings.TrimSpace(out.Stderr + out.Stdout)
+			if args[0] == "http" && out.Stderr == "" {
+				text = firstLine(text) // the status; the rest is the page, which is returned too
+			}
+			return out.Stdout, fmt.Errorf("kx %s: exit %d: %s", args[0], out.Code, text)
 		}
 		return out.Stdout, nil
 	}

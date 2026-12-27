@@ -39,9 +39,11 @@ Patterns use Go's RE2 syntax: no lookaround, no backreferences.
 `--glob` can be given several times. One without a `/` is matched against file
 names. One with a `/` is matched against the path as the output shows it, and
 against the path below the searched folder: in `kx search ask tools`,
-`-g '!tools/old/**'` and `-g '!old/**'` do the same. If no file passes, a hint
-counts the files there by extension and names up to three with a similar name.
-`kx tree --glob` works the same way.
+`-g '!tools/old/**'` and `-g '!old/**'` do the same. `**` finds folders below the
+searched one only: `-g '!**/build/**'` leaves out each build folder in a project,
+also when the project itself is stored in `/home/me/build/app`. If no file passes,
+a hint counts the files there by extension and names up to three with a similar
+name. `kx tree --glob` works the same way.
 
 A line over 240 characters is cut around the match. `--width N` shows more, and a
 hint names the N that shows the matching lines whole, up to 16 KB. Without a path,
@@ -66,7 +68,8 @@ instead of its counts; with `--glob`, the last line names it.
 Of several folders, those that cannot be listed are named on a `skipped:` line; the
 call fails only when that is all of them. `--json` then has `roots` instead of
 `root`, `skipped`, and totals over all folders. A folder given twice, or together
-with one that contains it, counts twice there; `--glob` lists each file once.
+with one that contains it, is shown twice but counts once in the totals; `--glob`
+lists each file once.
 
 ## edit
 

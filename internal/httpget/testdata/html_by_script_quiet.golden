@@ -1,0 +1,3 @@
+$ kx http get $URL/by-script -q
+title: App
+[exit 0]

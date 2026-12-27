@@ -1,0 +1,5 @@
+$ kx http get $URL/form
+200 OK, text/html, 101 B in DUR
+title: T
+All of it
+[exit 0]

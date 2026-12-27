@@ -250,6 +250,37 @@ func vcsSummary(vcs map[string]int) string {
 // folder is a directory to list: its path as given, and the one to open.
 type folder struct{ given, osPath string }
 
+// real is the folder's path without links, the same however it was given.
+func (f folder) real() string {
+	p := f.osPath
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	if target, err := filepath.EvalSymlinks(p); err == nil {
+		p = target
+	}
+	return p
+}
+
+// addNew adds what is below n, the folder path, to sum. What is in seen was
+// below a folder before, and is left out. A folder inside another one can have
+// more than that one shows of it, when it is ignored there.
+func addNew(sum, n *Node, path string, seen map[string]bool) {
+	for _, c := range n.Children {
+		p := filepath.Join(path, c.Name)
+		if !seen[p] {
+			seen[p] = true
+			if c.Dir {
+				sum.Dirs++
+			} else {
+				sum.Files++
+				sum.Size += c.Size
+			}
+		}
+		addNew(sum, c, p, seen)
+	}
+}
+
 // folders checks the paths of a call. One bad path among several should not
 // hide the others: it is only an error when all are bad.
 func folders(in *core.Input) (good []folder, skipped []string, err error) {
@@ -330,14 +361,10 @@ func listFiles(in *core.Input, dirs []folder, skipped []string, maxWalk int) (*c
 			skipped = append(skipped, d.given+": not reached")
 			continue
 		}
-		before := count
-		abs, err := filepath.Abs(d.osPath)
-		if err != nil {
-			abs = d.osPath
-		}
+		before, top := count, d.real()
 		opt := fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"),
 			OnUnreadable: func(rel string, _ error) { unreadable = append(unreadable, fsx.Display(d.given, rel)+"/") }}
-		err = fsx.Walk(d.osPath, opt, func(e fsx.Entry) error {
+		err := fsx.Walk(d.osPath, opt, func(e fsx.Entry) error {
 			if count++; count > maxWalk {
 				truncated = true
 				return filepath.SkipAll
@@ -348,7 +375,7 @@ func listFiles(in *core.Input, dirs []folder, skipped []string, maxWalk int) (*c
 			}
 			// Not before the globs: one may fit the file only from a later folder.
 			if len(dirs) > 1 {
-				key := filepath.Join(abs, e.Rel)
+				key := filepath.Join(top, e.Rel)
 				if seen[key] {
 					return nil
 				}
@@ -429,13 +456,14 @@ func list(in *core.Input, maxWalk int) (*core.Result, error) {
 	var all []Entry
 	var listed []folder
 	var failed error
-	sum, truncated := Node{}, false // of all folders
+	sum, walked, truncated := &Node{}, 0, false // of all folders
+	seen := map[string]bool{}                   // what is below two of them counts once
 	for _, d := range dirs {
 		if truncated {
 			skipped = append(skipped, d.given+": not reached")
 			continue
 		}
-		left := maxWalk - sum.Files - sum.Dirs
+		left := maxWalk - walked
 		root, cut, err := Build(d.osPath, opt, left)
 		if err != nil {
 			failed = core.PathErr(d.given, err)
@@ -448,7 +476,12 @@ func list(in *core.Input, maxWalk int) (*core.Result, error) {
 			continue
 		}
 		listed = append(listed, d)
-		sum.Files, sum.Dirs, sum.Size = sum.Files+root.Files, sum.Dirs+root.Dirs, sum.Size+root.Size
+		walked += root.Files + root.Dirs
+		if len(dirs) > 1 {
+			addNew(sum, root, d.real(), seen)
+		} else {
+			sum = root
+		}
 		lines := rootLines(root, d.given, depth, maxEntries, in.Bool("dirs"))
 		if len(in.Args) > 1 { // or the next folder looks like one in this
 			for i := range lines[1:] {

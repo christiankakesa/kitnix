@@ -79,6 +79,24 @@ func server(t *testing.T) *httptest.Server {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, page)
 	})
+	for path, p := range map[string]struct{ ctype, body string }{
+		"/twice":     {"text/html,text/html; charset=utf-8", page},
+		"/form":      {"text/html", "<title>T</title><body><form action=/s><p>All of it</p><input name=q><button>Go</button></form></body>"},
+		"/by-script": {"text/html", "<title>App</title><body><div id=root></div><script src=a.js></script></body>"},
+		"/no-text":   {"text/html", "<body><img src=a.png></body>"},
+		"/empty":     {"text/html", ""},
+		"/bom":       {"text/html; charset=utf-8", "\ufeff<!doctype html><html><head><title>App</title></head><body><script></script></body></html>"},
+	} {
+		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", p.ctype)
+			fmt.Fprint(w, p.body)
+		})
+	}
+	mux.HandleFunc("/bot-check", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, "<title>Just a moment...</title><script></script>")
+	})
 	mux.HandleFunc("/text", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		for i := 1; i <= 300; i++ {
@@ -154,6 +172,16 @@ func TestGolden(t *testing.T) {
 		{Name: "jq_not_json", Args: []string{"http", "get", u + "/html", "--jq", "."}},
 		{Name: "html", Args: []string{"http", "get", u + "/html"}},
 		{Name: "html_source", Args: []string{"http", "get", u + "/html", "--html", "--limit", "3"}},
+		{Name: "html_type_twice", Args: []string{"http", "get", u + "/twice", "--limit", "3"}},
+		{Name: "html_form", Args: []string{"http", "get", u + "/form"}},
+		{Name: "html_by_script", Args: []string{"http", "get", u + "/by-script"}},
+		{Name: "html_by_script_json", Args: []string{"http", "get", u + "/by-script", "--json"}},
+		{Name: "html_by_script_quiet", Args: []string{"http", "get", u + "/by-script", "-q"}},
+		{Name: "html_by_script_source", Args: []string{"http", "get", u + "/by-script", "--html"}},
+		{Name: "html_bot_check_quiet", Args: []string{"http", "get", u + "/bot-check", "-q"}},
+		{Name: "html_no_text", Args: []string{"http", "get", u + "/no-text"}},
+		{Name: "html_empty", Args: []string{"http", "get", u + "/empty"}},
+		{Name: "html_byte_order_mark", Args: []string{"http", "get", u + "/bom"}},
 		{Name: "text_paged", Args: []string{"http", "get", u + "/text", "--limit", "5", "--offset", "10"}},
 		{Name: "max_size", Args: []string{"http", "get", u + "/big", "--max-size", "1KB", "--limit", "2"}},
 		{Name: "max_size_out", Args: []string{"http", "get", u + "/big", "--max-size", "1KB", "-o", "big.txt"}},
@@ -173,7 +201,7 @@ func TestGolden(t *testing.T) {
 	testutil.RunGolden(t, app.Registry(), dir, cases, func(s string) string {
 		s = strings.ReplaceAll(s, u, "$URL")
 		return testutil.Mask(s,
-			` in \d+(\.\d+)?(ms|s|µs)\b`, " in DUR",
+			` in \d+(\.\d+)?(ms|s|µs)\b`, " in DUR", `"ms":\d+`, `"ms":N`,
 			`(?m)^(Date|Content-Length): .*\n`, "",
 		)
 	})

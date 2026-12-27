@@ -26,7 +26,8 @@ func newTurns(send []string) (*turns, error) {
 	t.open.Store(-1)
 	some := false
 	for i, s := range send {
-		t.ids[i] = idOf(message{data: []byte(s)})
+		v, _ := decode(message{data: []byte(s)})
+		t.ids[i] = idOf(v)
 		some = some || t.ids[i] != nil
 	}
 	if !some {
@@ -35,9 +36,8 @@ func newTurns(send []string) (*turns, error) {
 	return t, nil
 }
 
-// idOf returns the id of a message that is a JSON object with one, or nil.
-func idOf(m message) any {
-	v, _ := decode(m)
+// idOf returns the id of a decoded message that is an object with one, or nil.
+func idOf(v any) any {
 	o, _ := v.(map[string]any)
 	switch id := o["id"].(type) {
 	case string, json.Number:
@@ -70,12 +70,16 @@ func (t *turns) wait(i int) bool {
 
 // got looks at a message received, and reports whether the turns end with it:
 // it is the last reply, or an error that the next message must not follow.
-func (t *turns) got(m message) bool {
+// Value decodes m.
+func (t *turns) got(m message, value func() (any, bool)) bool {
 	i := int(t.open.Load())
-	if i < 0 || idOf(m) != t.ids[i] {
+	if i < 0 {
 		return false
 	}
-	v, _ := decode(m)
+	v, _ := value()
+	if idOf(v) != t.ids[i] {
+		return false
+	}
 	o, _ := v.(map[string]any)
 	if _, call := o["method"]; call {
 		return false // a request of the server, which counts its own ids

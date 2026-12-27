@@ -61,7 +61,8 @@ kx eval -f script.go
 
 - A snippet is the body of `main`; a final expression is printed.
 - `kx.Do` runs a kx command and returns its text, up to 200 lines unless you give
-  a `--limit`.
+  a `--limit`. When `http` gets an error page, the error has the status, and the
+  text returned has the page.
 - `kx.Data` returns the `--json` data of a command, all of it. Give no `--limit`
   or `--offset`, unless you want a page (its lines are cut at 1 MiB). If a query
   or a nested script fails on the way, you get the results so far and an error; a

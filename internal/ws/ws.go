@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -220,11 +221,12 @@ func talk(ctx context.Context, c *conn, o options) *session {
 			}
 			s.msgs = append(s.msgs, it.m)
 			s.bytes += int64(len(it.m.data))
-			ended := o.turns != nil && o.turns.got(it.m)
+			value := it.m.decoded()
+			ended := o.turns != nil && o.turns.got(it.m, value)
 			switch {
 			case ended && o.turns.refused != "":
 				s.stop = stopRefused
-			case o.until != nil && matches(ctx, o.until, it.m):
+			case o.until != nil && matches(ctx, o.until, value):
 				s.stop, s.matched = stopUntil, len(s.msgs)-1
 			case o.count > 0 && len(s.msgs) == o.count:
 				s.stop = stopCount
@@ -253,7 +255,7 @@ func talk(ctx context.Context, c *conn, o options) *session {
 					cut, cutErr = stopFor(it.err), it.err
 					break drain
 				}
-				if o.turns != nil && o.turns.got(it.m) && o.turns.refused != "" {
+				if o.turns != nil && o.turns.got(it.m, it.m.decoded()) && o.turns.refused != "" {
 					cut = stopRefused
 					break drain
 				}
@@ -317,9 +319,15 @@ func closeCode(err error) uint16 {
 	return closeNormal
 }
 
-func matches(ctx context.Context, cond func(context.Context, any) bool, m message) bool {
-	v, ok := decode(m)
+func matches(ctx context.Context, cond func(context.Context, any) bool, value func() (any, bool)) bool {
+	v, ok := value()
 	return ok && cond(ctx, v)
+}
+
+// decoded is decode for a message that several may ask for: it is read once,
+// when the first one does.
+func (m message) decoded() func() (any, bool) {
+	return sync.OnceValues(func() (any, bool) { return decode(m) })
 }
 
 // decode reads a message as one JSON value.

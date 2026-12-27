@@ -71,6 +71,12 @@ func helper(mode string) int {
 		}
 		fmt.Println("héllo")
 		return 1
+	case "utf16_no_newline":
+		for _, c := range utf16.Encode([]rune("wsl: a proxy")) {
+			_, _ = os.Stdout.Write([]byte{byte(c), byte(c >> 8)})
+		}
+		fmt.Println("FAIL: test 3\nok")
+		return 1
 	case "silent":
 		return 0
 	}
@@ -101,6 +107,7 @@ func TestGolden(t *testing.T) {
 		{"silent", "silent", []string{"run", self}},
 		{"utf16", "utf16", []string{"run", self}},
 		{"utf16_json", "utf16", []string{"run", "--json", self}},
+		{"utf16_no_newline", "utf16_no_newline", []string{"run", self}},
 		{"timeout", "sleep:20", []string{"run", "--timeout", "300ms", self}},
 		{"not_found", "", []string{"run", "kx-no-such-program"}},
 		{"json", "lines:3", []string{"run", "--json", self}},

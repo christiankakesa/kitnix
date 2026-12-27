@@ -26,6 +26,7 @@ type utf16Reader struct {
 	state lineState
 	after bool // the line before was in UTF-16
 	begun bool // some of the line in UTF-16 is decoded
+	high  byte // the second byte of the last unit decoded
 }
 
 type lineState int
@@ -219,6 +220,10 @@ func isUTF16(t []byte, strict bool, run int) bool {
 			return false
 		}
 		high = c >= 0xd800 && c <= 0xdbff
+		// Three runs are five ASCII characters: fewer can be short names.
+		if e.runs >= 3 && hi != 0 && isPlainFrom(t[n:], t[n-1], false) {
+			return e.enough(t[:n]) // the line ends without a newline
+		}
 		if c == '\n' {
 			if run >= 2 {
 				e.runs++
@@ -261,6 +266,92 @@ func isUTF16(t []byte, strict bool, run int) bool {
 		}
 	}
 	return e.runs > 0 && e.enough(t[:n])
+}
+
+// isPlainFrom reports whether t, the rest of a line in UTF-16, is plain text
+// instead: a program wrote its message without a newline, and another one goes
+// on in UTF-8. Before is the byte before t, and end says that the output ends
+// with t.
+//
+// The bytes of Chinese characters can be ASCII, too, or even look like UTF-8. So
+// all is counted by how much more likely it is in plain text, about as a power
+// of 2, until there is enough. A byte that is not UTF-8 counts against plain
+// text, which can still be in an old code page.
+func isPlainFrom(t []byte, before byte, end bool) bool {
+	const enough = 24
+	atEnd := 0          // the score that is enough at the end
+	score, read := 0, 0 // t[:read] is counted as UTF-8
+	for n := 0; n < len(t); n += 2 {
+		for read < min(n+2, len(t)) {
+			c, size := utf8.DecodeRune(t[read:])
+			switch {
+			case c == 0 || c != '\n' && c < utf8.RuneSelf && isControl(byte(c)):
+				return false
+			case c == utf8.RuneError && size == 1:
+				score -= 6
+			case c >= 0xa0 && c < 0x180, c >= 0x370 && c < 0x500: // Latin, Greek, Cyrillic
+				score += 3
+			case c >= 0x2000 && c < 0xa000: // symbols, kana, Chinese
+				score += 4
+			case size == 2:
+				score -= 2
+			}
+			read += size
+		}
+		if score < -enough/2 {
+			return false
+		}
+		if n+1 == len(t) {
+			return end && score >= 0 // half a character is not how UTF-16 ends
+		}
+		if t[n] == '\r' && t[n+1] == '\n' { // U+0A0D is no character
+			return true
+		}
+		if before == '\n' && t[n+1] == '\n' && isIndic(t[n]) {
+			score -= 4
+			atEnd = enough / 2
+		} else if score += asciiOdds(t[n], t[n+1]); score >= enough {
+			return true
+		}
+		before = t[n+1]
+	}
+	// Nor does UTF-16 end with a newline of one byte.
+	return end && score >= atEnd && before == '\n'
+}
+
+// isIndic reports whether U+0A00 + lo is a usual character of Punjabi or
+// Gujarati. In a word of these, each second byte is a newline. U+0A0A is one, but
+// two newlines of plain text are more usual.
+func isIndic(lo byte) bool {
+	return lo != '\n' && (lo < 0x5f || lo == 0x70 || lo == 0x71 || lo >= 0x80)
+}
+
+// asciiOdds is what the ASCII bytes of a unit count for in isPlainFrom.
+func asciiOdds(lo, hi byte) int {
+	isText := func(c byte) bool { return c == ' ' || c == '\n' || c >= 'a' && c <= 'z' }
+	odds := 0
+	switch {
+	case hi < ' ' && hi != '\n', // Hindi and other scripts
+		hi >= 0x24 && hi <= 0x27,                 // symbols, lines
+		hi == 0x30,                               // kana
+		hi == 0x20 && (lo == 0x22 || lo == 0x26): // • and …
+		return -2
+	case hi == '\n' && lo >= utf8.RuneSelf: // Gujarati
+	case hi < 0x4e: // rare in UTF-16
+		odds = 8
+	case !isText(hi) && hi < utf8.RuneSelf: // much more usual in Chinese
+		odds = -3
+	}
+	switch {
+	case isText(lo):
+		odds += 3
+	case lo >= utf8.RuneSelf:
+	case lo >= '0' && lo <= '9', lo >= 'A' && lo <= 'Z', bytes.IndexByte([]byte(`.,:;-/_()"'=`), lo) >= 0:
+		odds++
+	default:
+		odds -= 2
+	}
+	return odds
 }
 
 // evidence is what the code units of a text say about it.
@@ -327,7 +418,8 @@ func wholeRunes(b []byte) []byte {
 	return b
 }
 
-// decode turns UTF-16LE into UTF-8, up to the end of the line or a few KB.
+// decode turns UTF-16LE into UTF-8, up to the end of the line, to plain text in
+// it, or a few KB.
 func (u *utf16Reader) decode() error {
 	u.out = u.out[:0]
 	for len(u.out) < lookahead {
@@ -340,6 +432,13 @@ func (u *utf16Reader) decode() error {
 			return err
 		}
 		c := rune(b[0]) | rune(b[1])<<8
+		if u.begun && b[0] != 0 && b[1] != 0 {
+			// This Peek can move what b points to.
+			if w, _ := u.br.Peek(lookahead); isPlainFrom(w, u.high, len(w) < lookahead) {
+				u.state, u.after, u.begun = lineStart, false, false
+				return nil
+			}
+		}
 		size := 2
 		if utf16.IsSurrogate(c) {
 			// U+FFFD, with the next unit left alone, unless it completes the pair.
@@ -358,7 +457,7 @@ func (u *utf16Reader) decode() error {
 		if c != 0xfeff || u.begun { // the byte order mark
 			u.out = utf8.AppendRune(u.out, c)
 		}
-		u.begun = c != '\n'
+		u.begun, u.high = c != '\n', byte(c>>8)
 		if c == '\n' {
 			u.state, u.after = lineStart, true
 			return nil

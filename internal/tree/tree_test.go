@@ -3,6 +3,7 @@
 package tree_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -102,6 +103,63 @@ func TestPagesPastMaxEntries(t *testing.T) {
 	}
 }
 
+// The totals over several folders count what is below two of them once.
+func TestTotalsOfSeveral(t *testing.T) {
+	dir := t.TempDir()
+	for f, s := range map[string]string{".gitignore": "out/\n", "a/b/x": "1", "a/b/c/y": "22", "a/z": "333", "d/w": "4444", "out/gen": "55555"} {
+		p := filepath.Join(dir, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name              string
+		args              []string
+		files, dirs, size int
+	}{
+		{"list_separate_folders_adds", []string{"a", "d"}, 4, 2, 10},
+		{"list_inner_folder_after_counts_once", []string{"a", "a/b"}, 3, 2, 6},
+		{"list_inner_folder_before_counts_once", []string{"a/b", "a"}, 3, 2, 6},
+		{"list_same_folder_counts_once", []string{"a", "./a/", filepath.Join(dir, "a")}, 3, 2, 6},
+		{"list_ignored_folder_by_name_adds", []string{".", "out"}, 5, 4, 15},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out := testutil.Exec(t, app.Registry(), dir, append([]string{"tree", "--json", "-d", "1"}, c.args...)...)
+			var got struct {
+				Data struct{ Files, Dirs, Size int }
+			}
+			if err := json.Unmarshal([]byte(out.Stdout), &got); err != nil {
+				t.Fatalf("%v in %s", err, out.Stdout)
+			}
+			if d := got.Data; d.Files != c.files || d.Dirs != c.dirs || d.Size != c.size {
+				t.Errorf("%d files, %d dirs, %d bytes; want %d, %d, %d", d.Files, d.Dirs, d.Size, c.files, c.dirs, c.size)
+			}
+		})
+	}
+}
+
+// A folder given by its name and by a link to it is the same folder.
+func TestLinkedFolder(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "real", "f"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real", filepath.Join(dir, "link")); err != nil {
+		t.Skip("no symbolic links here: ", err)
+	}
+	for _, args := range [][]string{{"tree", "link", "real", "--json"}, {"tree", "link", "real", "--json", "-g", "*"}} {
+		if out := testutil.Exec(t, app.Registry(), dir, args...); !strings.Contains(out.Stdout, `"files":1,"partial":false,"roots":["link","real"],"size":1}`) {
+			t.Errorf("%q: f is not counted once: %s", args, out.Stdout)
+		}
+	}
+}
+
 // The default --max-entries keeps a tree short: no hint leads past it.
 func TestDefaultMaxEntriesEnds(t *testing.T) {
 	dir := t.TempDir()
@@ -144,6 +202,9 @@ func TestGlob(t *testing.T) {
 		// Only from the second folder does the glob fit; the first has the file, too.
 		{[]string{".", "a", "-g", "b/**/*.mjs"}, 0, "1 file, 1 B\na/b/c/deep.mjs 1 B\n"},
 		{[]string{".", "a", "-g", "*.mjs"}, 0, "2 files, 1 B\na/b/c/deep.mjs 1 B\nempty.mjs 0 B\n"},
+		// A folder above the listed one does not count.
+		{[]string{filepath.Join(dir, "a", "b"), "-g", "!**/a/**"}, 0, "1 file, 1 B\n"},
+		{[]string{filepath.Join(dir, "a", "b"), "-g", "**/a/**"}, 1, "files there: .mjs (1)\n"},
 		{[]string{"-g", "[", "a"}, 2, "bad --glob"},
 		{[]string{"-g", "*.go", "--dirs"}, 2, "--limit and --offset: kx tree --glob '*.go'\n"},
 		{[]string{"a", "-g", "*.go", "--max-entries", "50"}, 2, "--limit and --offset: kx tree a --glob '*.go' --limit 50\n"},
