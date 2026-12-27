@@ -156,8 +156,10 @@ func messages(line []byte) []jsonrpc.Message {
 	if len(line) == 0 {
 		return nil
 	}
-	raw := []json.RawMessage{line}
-	if line[0] == '[' && json.Unmarshal(line, &raw) != nil {
+	var raw []json.RawMessage
+	if line[0] != '[' {
+		raw = append(raw, line)
+	} else if json.Unmarshal(line, &raw) != nil {
 		return nil
 	}
 	list := make([]jsonrpc.Message, len(raw))

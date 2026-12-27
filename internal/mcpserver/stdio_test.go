@@ -3,6 +3,7 @@
 package mcpserver
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -137,21 +138,34 @@ func TestLongCallAfterEndOfInput(t *testing.T) {
 }
 
 // A client that closes both ends has left, which is no error. A full disk is one.
+// The answer of "long" comes only after the end of the input is known.
 func TestOutputFailsAfterEndOfInput(t *testing.T) {
 	t.Parallel()
-	in := begin + initialized + call("2", "soon")
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
+	run := func(out io.Writer) error {
+		return serve(context.Background(), ServerWith(testCommands(make(chan struct{}, 1)), nil, 200),
+			io.NopCloser(strings.NewReader(begin+initialized+call("2", "long"))), stdout{out})
 	}
-	defer w.Close()
-	r.Close()
-	if err := serve(context.Background(), ServerWith(testCommands(nil), nil, 200), io.NopCloser(strings.NewReader(in)), stdout{w}); err != nil {
-		t.Errorf("client gone: %v", err)
-	}
-	if err := serve(context.Background(), ServerWith(testCommands(nil), nil, 200), io.NopCloser(strings.NewReader(in)), stdout{&broken{}}); err == nil {
-		t.Error("no error for an output that fails")
-	}
+	t.Run("client_gone", func(t *testing.T) {
+		t.Parallel()
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer w.Close()
+		go func() {
+			_, _ = bufio.NewReader(r).ReadString('\n') // the first answer
+			r.Close()
+		}()
+		if err := run(w); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("full_disk", func(t *testing.T) {
+		t.Parallel()
+		if err := run(&broken{}); err == nil {
+			t.Error("no error")
+		}
+	})
 }
 
 // broken is an output that nobody reads after the first message.
@@ -219,8 +233,13 @@ func TestRequestsRead(t *testing.T) {
 	if got := opened(s); got != `"x" 3 4 9007199254740992` || s.wait(time.Millisecond) {
 		t.Errorf("open: %s", got)
 	}
-	s.answered([]byte(`[{"jsonrpc":"2.0","id":"x","result":{}},{"jsonrpc":"2.0","id":3,"error":{"code":1,"message":"m"}},`+
-		`{"jsonrpc":"2.0","id":4,"result":{}},{"jsonrpc":"2.0","id":9007199254740992,"result":{}}]`+"\n"), nil)
+	list := `[{"jsonrpc":"2.0","id":"x","result":{}},{"jsonrpc":"2.0","id":3,"error":{"code":1,"message":"m"}},` +
+		`{"jsonrpc":"2.0","id":4,"result":{}},{"jsonrpc":"2.0","id":9007199254740992,"result":{}}]` + "\n"
+	b := []byte(list)
+	s.answered(b, nil)
+	if string(b) != list {
+		t.Errorf("it changes what it reads: %s", b)
+	}
 	if got := opened(s); got != "" || !s.wait(time.Millisecond) {
 		t.Errorf("open: %s", got)
 	}
