@@ -47,7 +47,9 @@ func Command() *core.Command {
 			{Name: "find", Kind: core.String, Usage: "only the lines matching this RE2 regex, numbered, with -C N lines around (default 2)"},
 			// Not in the help: --find names it.
 			{Name: "context", Short: "C", Kind: core.Int, Default: "2", Usage: "with --find: lines around", Hidden: true},
-			{Name: "html", Kind: core.Bool, Usage: "show HTML source instead of text"},
+			{Name: "html", Kind: core.Bool, Usage: "show HTML source instead of text; --links: text with the link addresses"},
+			// Not in the help: --html names it.
+			{Name: "links", Kind: core.Bool, Usage: "text with the address after each link", Hidden: true},
 			{Name: "headers", Kind: core.Bool, Usage: "show all response headers"},
 			{Name: "out", Short: "o", Kind: core.String, Usage: "save the body to this file (needed for binary bodies)"},
 			{Name: "quiet", Short: "q", Kind: core.Bool, Usage: "leave out the status line, unless the exit code is not 0"},
@@ -94,6 +96,7 @@ type response struct {
 	status    int
 	statusTxt string
 	final     string
+	page      *url.URL // of final
 	header    http.Header
 	body      []byte
 	cut       bool          // body exceeded --max-size
@@ -127,6 +130,14 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	find, err := newFinder(in, method == http.MethodHead)
 	if err != nil {
 		return nil, err
+	}
+	if in.Bool("links") {
+		switch {
+		case in.Bool("html"):
+			return nil, core.UsageErr("leave --links out: the source has the addresses", "--links and --html cannot be combined")
+		case in.String("jq") != "", in.String("out") != "", method == http.MethodHead:
+			return nil, core.UsageErr("use kx http get <url> --links", "--links is for the text of an HTML page")
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
 	if err != nil {
@@ -187,7 +198,8 @@ func fetch(ctx context.Context, req *http.Request, timeout time.Duration, maxSiz
 	client := g.client(timeout)
 	defer client.CloseIdleConnections()
 	start := time.Now()
-	resp, err := client.Do(req.WithContext(g.watch(ctx, req)))
+	var p progress
+	resp, err := client.Do(req.WithContext(p.watch(g.watch(ctx, req))))
 	if err != nil {
 		var ue *url.Error
 		var pe *privateError
@@ -195,14 +207,22 @@ func fetch(ctx context.Context, req *http.Request, timeout time.Duration, maxSiz
 			return nil, core.Errf(core.ExitPrecondition, "a server chose that address, on this machine or its network; fetch it by its own URL only if you know what it is",
 				"%s: not followed: it redirects to %s, at the private address %s", req.URL, ue.URL, pe.addr)
 		}
+		if isTimeout(err) {
+			what, next := p.explain()
+			return nil, timeoutErr(req.URL.String(), timeout, what, next)
+		}
 		return nil, NetErr(req.URL.String(), timeout, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
+	if isTimeout(err) {
+		return nil, timeoutErr(req.URL.String(), timeout, fmt.Sprintf("%d %s and %s of the body arrived", resp.StatusCode,
+			http.StatusText(resp.StatusCode), fsx.HumanSize(int64(len(body)))), "raise --timeout: the server is slow, or the body has no end")
+	}
 	if err != nil {
 		return nil, NetErr(req.URL.String(), timeout, err)
 	}
-	r := &response{status: resp.StatusCode, statusTxt: http.StatusText(resp.StatusCode), final: resp.Request.URL.String(),
+	r := &response{status: resp.StatusCode, statusTxt: http.StatusText(resp.StatusCode), final: resp.Request.URL.String(), page: resp.Request.URL,
 		header: resp.Header, body: body, took: time.Since(start)}
 	if int64(len(body)) > maxSize {
 		r.body, r.cut = body[:maxSize], true
@@ -212,9 +232,8 @@ func fetch(ctx context.Context, req *http.Request, timeout time.Duration, maxSiz
 
 // NetErr explains a request to u that got no complete response.
 func NetErr(u string, timeout time.Duration, err error) error {
-	var ne net.Error
-	if errors.As(err, &ne) && ne.Timeout() {
-		return core.Errf(core.ExitTimeout, "raise --timeout if the server is just slow", "%s: no complete response after %s", u, timeout)
+	if isTimeout(err) {
+		return timeoutErr(u, timeout, "", "raise --timeout if the server is just slow")
 	}
 	var dns *net.DNSError
 	if errors.As(err, &dns) {
@@ -331,8 +350,12 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64, fi
 		body = splitLines(text)
 	case (mediaType == "text/html" || mediaType == "application/xhtml+xml") && !in.Bool("html"):
 		text = strings.TrimPrefix(text, "\ufeff") // else the parser takes the head for text
-		body = HTMLText(text)
-		if note := noText(text, body); note != "" {
+		var page *url.URL
+		if in.Bool("links") {
+			page = r.page
+		}
+		body = HTMLText(text, page)
+		if note := textNote(r, text, body); note != "" {
 			data["note"] = note
 			if !in.Bool("quiet") || exit != core.ExitOK {
 				footer = append(footer, note)

@@ -1,0 +1,5 @@
+$ kx http get $URL/guide/links --links --html
+[stderr]
+error: --links and --html cannot be combined
+next: leave --links out: the source has the addresses
+[exit 2]

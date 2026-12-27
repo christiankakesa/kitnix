@@ -3,6 +3,7 @@
 package httpget
 
 import (
+	"net/url"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -15,13 +16,19 @@ import (
 // the visible text with one line per block, headings marked with #, list
 // items with -, and preformatted blocks kept as they are. Scripts, styles,
 // buttons and navigation chrome are dropped. A form is not: some sites put the
-// whole page in one.
-func HTMLText(src string) []string {
+// whole page in one. With the address of the page, that of each link follows its
+// text, as in "the terms <https://example.com/terms>".
+func HTMLText(src string, page *url.URL) []string {
 	doc, err := html.Parse(strings.NewReader(src))
 	if err != nil {
 		return splitLines(src)
 	}
-	w := &textWriter{}
+	w := &textWriter{base: page}
+	if b := find(doc, atom.Base); b != nil && page != nil {
+		if u, err := page.Parse(strings.TrimSpace(attr(b, "href"))); err == nil {
+			w.base = u
+		}
+	}
 	if t := findTitle(doc); t != "" {
 		w.lines = append(w.lines, "title: "+t)
 	}
@@ -42,6 +49,8 @@ type textWriter struct {
 	lines []string
 	cur   strings.Builder
 	pre   int
+	texts int      // written so far: a link without one is not shown
+	base  *url.URL // of the links; nil leaves their addresses out
 }
 
 var skip = map[atom.Atom]bool{
@@ -78,6 +87,9 @@ func (w *textWriter) walk(n *html.Node) {
 				}
 				w.cur.WriteString(p)
 			}
+			if strings.TrimSpace(n.Data) != "" {
+				w.texts++
+			}
 			return
 		}
 		data := invisible.Replace(n.Data)
@@ -85,6 +97,7 @@ func (w *textWriter) walk(n *html.Node) {
 			w.space()
 		}
 		if t := words(data); t != "" {
+			w.texts++
 			w.cur.WriteString(t)
 			if endsWithSpace(data) {
 				w.space()
@@ -99,6 +112,7 @@ func (w *textWriter) walk(n *html.Node) {
 			return
 		}
 		if n.Data == "mfrac" && w.fraction(n) {
+			w.texts++
 			return
 		}
 	case html.CommentNode, html.DoctypeNode:
@@ -121,12 +135,17 @@ func (w *textWriter) walk(n *html.Node) {
 		}
 	case atom.Img:
 		if alt := words(invisible.Replace(attr(n, "alt"))); alt != "" {
+			w.texts++
 			w.space()
 			w.cur.WriteString("[image: " + alt + "]")
 		}
 	}
+	texts := w.texts
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		w.walk(c)
+	}
+	if n.DataAtom == atom.A && w.base != nil && w.texts > texts {
+		w.address(attr(n, "href"))
 	}
 	if n.DataAtom == atom.Pre {
 		w.pre--
@@ -139,16 +158,27 @@ func (w *textWriter) walk(n *html.Node) {
 	}
 }
 
-// noText is the note for a page that has no text but its title, or "".
-func noText(src string, lines []string) string {
-	if strings.TrimSpace(src) == "" || len(lines) > 1 || len(lines) == 1 && !strings.HasPrefix(lines[0], "title: ") {
-		return ""
+// address writes where a link leads, after its text: on the line that is being
+// written, or on the last one if the text was in blocks. A place in the same page
+// is no address, and a script neither.
+func (w *textWriter) address(href string) {
+	href = strings.TrimSpace(href)
+	if href == "" || href[0] == '#' {
+		return
 	}
-	why := ""
-	if doc, err := html.Parse(strings.NewReader(src)); err == nil && find(doc, atom.Script) != nil {
-		why = "; a script probably draws the page, so try another source"
+	u, err := w.base.Parse(href)
+	if err != nil || u.Scheme == "javascript" || u.Scheme == "data" {
+		return
 	}
-	return "no readable text in the page" + why + " (--html shows the source)"
+	to := "<" + u.String() + ">"
+	switch s := w.cur.String(); {
+	case strings.TrimLeft(s, " \t") == "" && len(w.lines) > 0:
+		w.lines[len(w.lines)-1] += " " + to
+	case strings.HasSuffix(s, " "):
+		w.cur.WriteString(to + " ")
+	default:
+		w.cur.WriteString(" " + to)
+	}
 }
 
 func (w *textWriter) space() {

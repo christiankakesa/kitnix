@@ -1,5 +1,5 @@
-$ kx http get $URL/slow -t 100ms
+$ kx http get $URL/slow -t 1s
 [stderr]
-error: $URL/slow: no complete response after 100ms
-next: raise --timeout if the server is just slow
+error: $URL/slow: no complete response after 1s: connected, but the server sent nothing
+next: raise --timeout if the server is just slow; it may also ignore programs that are not browsers
 [exit 6]

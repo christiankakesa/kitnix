@@ -99,9 +99,18 @@ $ kx http https://example.com/terms --find '(?i)refund' -C 1
   for the lines around.
 - `--find` cannot be combined with `--jq`, `-o` or `head`.
 
+`--links` writes the address after the text of each link, as in `the full terms
+<https://example.com/terms>`. Menus stay left out; `--html` has them.
+
 A page without text says so, and whether a script probably draws it: kx runs no
-scripts, so use the site's API or a browser. Fractions in formulas are written as
-`(a+b)/2`. Soft hyphens and zero-width spaces, which cannot be seen, are left out.
+scripts, so use the site's API or a browser. A site that wants to check your browser
+first gives a page that is not the one you asked for, and a note says so. Another
+note tells you when many lines are a number alone, as the style sheet may draw their
+labels. Fractions in formulas are written as `(a+b)/2`. Soft hyphens and zero-width
+spaces, which cannot be seen, are left out.
+
+After a timeout (exit 6), the message says how far the request got: no connection,
+connected without an answer, or how much of the body arrived.
 
 Up to 5 redirects are followed. When you give a public address, none may lead to
 your machine or a private network (exit 4): a web page must not choose what kx

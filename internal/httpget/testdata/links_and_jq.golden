@@ -1,0 +1,5 @@
+$ kx http get $URL/json --links --jq .
+[stderr]
+error: --links is for the text of an HTML page
+next: use kx http get <url> --links
+[exit 2]

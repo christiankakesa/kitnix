@@ -1,0 +1,5 @@
+$ kx http get $URL/challenge
+403 Forbidden, text/html, 48 B in DUR
+title: Just a moment...
+bot check instead of the page; kx cannot pass it, so try another source
+[exit 7]

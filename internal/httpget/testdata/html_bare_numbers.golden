@@ -1,0 +1,10 @@
+$ kx http get $URL/frames --limit 5
+200 OK, text/html, 2.0 KB in DUR
+title: Moves
+#### Move 0
+0
+0.0/8.0
+0—10
+many lines are a number alone: the style sheet may draw their labels; --html shows the class names
+… truncated: lines 1-5 of 81 shown. next: kx http get $URL/frames --limit 5 --offset 5
+[exit 0]

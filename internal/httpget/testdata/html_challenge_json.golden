@@ -1,0 +1,3 @@
+$ kx http get $URL/challenge-by-script --json
+{"ok":true,"data":{"bytes":91,"content_type":"text/html","lines":["title: example.com","Disclosure policy"],"ms":N,"note":"probably a bot check instead of the page; kx cannot pass it, so try another source (--html shows the source)","status":203,"truncated":false,"url":"$URL/challenge-by-script"},"page":{"unit":"lines","start":0,"end":2,"total":2}}
+[exit 0]

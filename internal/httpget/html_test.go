@@ -3,6 +3,8 @@
 package httpget
 
 import (
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +36,7 @@ func TestHTMLTextFraction(t *testing.T) {
 		{"HTMLText_fraction_with_one_part_keeps_its_text", "<mfrac><mi>d</mi></mfrac>", "d"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := strings.Join(HTMLText("<p><math>"+tt.math+"</math></p>"), "|"); got != tt.want {
+			if got := strings.Join(HTMLText("<p><math>"+tt.math+"</math></p>", nil), "|"); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})
@@ -55,12 +57,12 @@ func TestHTMLTextSpaces(t *testing.T) {
 		{"HTMLText_alt_text_is_cleaned", `<img alt="war&shy;ranty&nbsp;pic">`, "[image: warranty pic]"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := strings.Join(HTMLText("<p>"+tt.html+"</p>"), "|"); got != tt.want {
+			if got := strings.Join(HTMLText("<p>"+tt.html+"</p>", nil), "|"); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})
 	}
-	if got := strings.Join(HTMLText("<title>No war&shy;ranty</title>"), "|"); got != "title: No warranty" {
+	if got := strings.Join(HTMLText("<title>No war&shy;ranty</title>", nil), "|"); got != "title: No warranty" {
 		t.Errorf("title: %q", got)
 	}
 }
@@ -68,7 +70,7 @@ func TestHTMLTextSpaces(t *testing.T) {
 // A page is up to 10 MB by default: its fractions must not each look at all others.
 func TestHTMLTextManyFractions(t *testing.T) {
 	start := time.Now()
-	HTMLText("<math>" + strings.Repeat("<mfrac><mi>a</mi><mi>b</mi></mfrac>", 100_000) + "</math>")
+	HTMLText("<math>"+strings.Repeat("<mfrac><mi>a</mi><mi>b</mi></mfrac>", 100_000)+"</math>", nil)
 	if d := time.Since(start); d > 20*time.Second {
 		t.Errorf("took %v", d)
 	}
@@ -91,4 +93,113 @@ func TestParseType(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The notes are for the pages they describe, and for no other.
+func TestTextNote(t *testing.T) {
+	t.Parallel()
+	numbers := func(n, others int) string {
+		return strings.Repeat("<div>12.0/8.0</div>", n) + strings.Repeat("<p>text 1</p>", others)
+	}
+	for _, c := range []struct {
+		name   string
+		status int
+		header string
+		html   string
+		want   string // its start
+	}{
+		{"page", 200, "", "<p>text</p>", ""},
+		{"blank", 403, "", " \n", ""},
+		{"aws", 202, "X-Amzn-Waf-Action", "<script></script>", "bot check instead"},
+		{"captcha_by_address", 403, "", "<title>a</title><script src=https://x.example/CAPTCHA.js></script>", "probably a bot check"},
+		{"captcha_in_a_normal_page", 200, "", "<h1>Sign in</h1><script src=captcha.js></script>", ""},
+		{"captcha_in_a_long_error_page", 403, "", strings.Repeat("<p>text</p>", 5) + "<script src=captcha.js></script>", ""},
+		{"error_without_a_check", 404, "", "<h1>Not found</h1><script src=a.js></script>", ""},
+		{"numbers", 200, "", numbers(40, 120), "many lines are a number alone"},
+		{"few_numbers", 200, "", numbers(39, 0), ""},
+		{"numbers_among_text", 200, "", numbers(40, 130), ""},
+		{"table", 200, "", "<table>" + strings.Repeat("<tr><td>1<td>2</tr>", 60) + "</table>", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := &response{status: c.status, header: http.Header{}}
+			if c.header != "" {
+				r.header.Set(c.header, "challenge")
+			}
+			got := textNote(r, c.html, HTMLText(c.html, nil))
+			if !strings.HasPrefix(got, c.want) || (got == "") != (c.want == "") {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// Addresses are relative to the page, or to what it names as its base.
+func TestLinksBase(t *testing.T) {
+	t.Parallel()
+	page, err := url.Parse("https://example.com/a/b.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for base, want := range map[string]string{
+		"":                                "x <https://example.com/a/c>",
+		"<base target=_top>":              "x <https://example.com/a/c>",
+		"<base href='/docs/'>":            "x <https://example.com/docs/c>",
+		"<base href='https://other.org'>": "x <https://other.org/c>",
+	} {
+		if got := strings.Join(HTMLText(base+"<a href=c>x</a>", page), "|"); got != want {
+			t.Errorf("%s: got %q, want %q", base, got, want)
+		}
+	}
+}
+
+// A link with blocks in it has its address after the last of its text.
+func TestLinksWithBlocks(t *testing.T) {
+	t.Parallel()
+	page := &url.URL{Scheme: "https", Host: "a.example"}
+	for src, want := range map[string]string{
+		"long text before <a href=x><p>block</p>c</a> after":             "long text before|block|c <https://a.example/x> after",
+		"before <a href=x><p>block</p></a> after":                        "before|block <https://a.example/x>|after",
+		"before <a href=x><p></p></a> after":                             "before|after",
+		"before <a href=x> <svg></svg></a> after":                        "before after",
+		"<pre>a <a href=x> b\n</a> c</pre>":                              "a  b <https://a.example/x>| c",
+		"<a href=x><math><mfrac>1 2</mfrac></math></a>":                  "1 2 <https://a.example/x>",
+		"<a href=x><math><mfrac><mn>1</mn><mn>2</mn></mfrac></math></a>": "1/2 <https://a.example/x>",
+		"<pre><a href=x>b\n  </a>c</pre>":                                "b <https://a.example/x>|  c",
+		"<a href=x><img alt=logo></a>":                                   "[image: logo] <https://a.example/x>",
+	} {
+		if got := strings.Join(HTMLText(src, page), "|"); got != want {
+			t.Errorf("%s:\n got %q\nwant %q", src, got, want)
+		}
+	}
+}
+
+// Many links on one line do not take long.
+func TestManyLinks(t *testing.T) {
+	t.Parallel()
+	start := time.Now()
+	for _, link := range []string{"<a href=c>x</a>", "<a href=c>x </a>", "<a href=c><p>x</p></a>"} {
+		HTMLText(strings.Repeat(link, 200_000), &url.URL{Scheme: "https", Host: "example.com"})
+	}
+	if d := time.Since(start); d > 30*time.Second {
+		t.Errorf("took %v", d)
+	}
+}
+
+// Whatever the page is, the addresses change no line but by what they add.
+func FuzzLinks(f *testing.F) {
+	f.Add("<p>a <a href=/x>b</a> c<pre><a href=y>d\ne</a></pre><a href=z><div>f</div></a>")
+	f.Add("<li><a href=x> <b>b </b></a>c<a href=#y>d</a><table><a href=e>f<tr><td>g")
+	f.Fuzz(func(t *testing.T, src string) {
+		plain := HTMLText(src, nil)
+		links := HTMLText(src, &url.URL{Scheme: "https", Host: "example.com"})
+		if len(plain) != len(links) {
+			t.Fatalf("%q: %d lines, %d with links", src, len(plain), len(links))
+		}
+		for i := range plain {
+			if len(links[i]) < len(plain[i]) || !strings.HasPrefix(links[i], plain[i]) && !strings.Contains(links[i], "<") {
+				t.Errorf("%q: %q became %q", src, plain[i], links[i])
+			}
+		}
+	})
 }

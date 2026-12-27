@@ -1,0 +1,6 @@
+$ kx http get $URL/challenge-by-script
+203 Non-Authoritative Information, text/html, 91 B in DUR
+title: example.com
+Disclosure policy
+probably a bot check instead of the page; kx cannot pass it, so try another source (--html shows the source)
+[exit 0]
