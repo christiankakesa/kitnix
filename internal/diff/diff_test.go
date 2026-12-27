@@ -5,9 +5,13 @@ package diff_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"maps"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -113,6 +117,132 @@ func TestFolders(t *testing.T) {
 	}, nil)
 }
 
+// What only one folder ignores is a difference, whichever side it is on.
+func TestFoldersIgnoredOnOneSide(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		want  string
+		code  int
+	}{
+		{"in_an_ignored_folder", map[string]string{"a/build/x": "x", "b/build/x": "x", "b/build/extra": "y", "b/.gitignore": "build/"},
+			"differ: 1 only in b; 1 the same\nonly in b: build/extra (1 B)\nleft out: 1 path, ignored or dot files (--no-ignore, --hidden)\n", 1},
+		{"a_file", map[string]string{"a/f": "", "b/f": "", "b/out.log": "x", "b/.gitignore": "*.log"},
+			"differ: 1 only in b; 1 the same\nonly in b: out.log (1 B)\nleft out: 1 path, ignored or dot files (--no-ignore, --hidden)\n", 1},
+		{"both_ignore_it", map[string]string{"a/f": "", "b/f": "", "b/out.log": "x", "b/.gitignore": "*.log", "a/.gitignore": "*.log"},
+			"identical: a and b (1 file)\nleft out: 2 paths, ignored or dot files (--no-ignore, --hidden)\n", 0},
+		{"a_folder_only_there", map[string]string{"a/f": "", "b/f": "", "b/out/x": "x", "b/out/y/z": "x", "b/.gitignore": "out"},
+			"differ: 1 only in b; 1 the same\nonly in b: out/ (2 files)\nleft out: 1 path, ignored or dot files (--no-ignore, --hidden)\n", 1},
+		{"nothing_left", map[string]string{"a/.x": "1", "b/.x": "2"},
+			"error: nothing to compare in a and b; left out: 1 path, ignored or dot files (--no-ignore, --hidden)\nnext: add --no-ignore and --hidden\n", 4},
+		{"version_control", map[string]string{"a/f": "", "b/f": "", "a/.git/HEAD": "1", "b/.git/HEAD": "2"},
+			"identical: a and b (1 file)\nnever compared: .git folders\n", 0},
+		{"version_control_only", map[string]string{"a/.git/HEAD": "1", "b/x/.git/HEAD": "2"},
+			"differ: 1 only in b; 0 the same\nonly in b: x/ (0 files)\nnever compared: .git folders\n", 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, c.files)
+			o := testutil.Exec(t, app.Registry(), dir, "diff", "a", "b")
+			if got := o.Stdout + o.Stderr; got != c.want || o.Code != c.code {
+				t.Errorf("exit %d\n%s\nwant %d\n%s", o.Code, got, c.code, c.want)
+			}
+			// The other way round, it is the same answer.
+			if o := testutil.Exec(t, app.Registry(), dir, "diff", "b", "a"); o.Code != c.code {
+				t.Errorf("b a: exit %d\n%s", o.Code, o.Stdout)
+			}
+		})
+	}
+}
+
+// With everything included, two random folders are the same exactly when they have
+// the same files, and each path that is not the same is listed or below one that is.
+func TestFoldersRandom(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	names := []string{"a", "a.x", "b", "a/a", "a/b", "a/c/a", "a-b/x", "c/a", "c/c/c", ".d", "README", ".gitignore"}
+	for n := range 300 {
+		dir := t.TempDir()
+		var sides [2]map[string]string
+		for i := range sides {
+			sides[i] = map[string]string{}
+			for _, name := range names {
+				if rng.Intn(8) == 0 {
+					continue
+				}
+				if _, isFile := sides[i]["a"]; isFile && strings.HasPrefix(name, "a/") {
+					continue
+				}
+				data := "x\n"
+				if rng.Intn(9) == 0 {
+					data = "y\n"
+				}
+				if name == "a" && rng.Intn(3) > 0 {
+					continue
+				}
+				sides[i][name] = data
+			}
+			for name, data := range sides[i] {
+				write(t, dir, map[string]string{string(rune('1'+i)) + "/" + name: data})
+			}
+			if err := os.MkdirAll(filepath.Join(dir, string(rune('1'+i))), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		o := testutil.Exec(t, app.Registry(), dir, "diff", "1", "2", "--hidden", "--no-ignore", "--json")
+		var r struct {
+			Data struct {
+				Same    bool
+				Entries []struct{ Path string }
+			}
+		}
+		if err := json.Unmarshal([]byte(o.Stdout), &r); err != nil {
+			t.Fatal(err)
+		}
+		if same := maps.Equal(sides[0], sides[1]); r.Data.Same != same || (o.Code == 0) != same {
+			t.Fatalf("%d: %v\n%v\nsame %v, exit %d", n, sides[0], sides[1], r.Data.Same, o.Code)
+		}
+		for _, name := range names {
+			x, inA := sides[0][name]
+			y, inB := sides[1][name]
+			listed := slices.ContainsFunc(r.Data.Entries, func(e struct{ Path string }) bool {
+				return e.Path == name || strings.HasPrefix(name, e.Path+"/")
+			})
+			if differs := inA != inB || x != y; differs && !listed {
+				t.Fatalf("%d: %v\n%v\n%s is not listed: %s", n, sides[0], sides[1], name, o.Stdout)
+			}
+		}
+	}
+}
+
+func TestNotUTF8(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"a": "caf\xe9\n", "b": "caf\xe8\n", "c": "caf\xe9 \n", "-a": "x", "d/-a": "y"})
+	o := testutil.Exec(t, app.Registry(), dir, "diff", "a", "b")
+	if strings.Contains(o.Stdout, "only in spaces") || !strings.Contains(o.Stdout, "not UTF-8: 2 changed lines; different bytes can look the same here\n") {
+		t.Errorf("%s", o.Stdout)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "diff", "a", "c"); !strings.Contains(o.Stdout, "1 changed line differs only in spaces") {
+		t.Errorf("%s", o.Stdout)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "diff", "--", "-a", "d"); !strings.Contains(o.Stderr, "next: kx diff ./-a d/-a\n") {
+		t.Errorf("%s", o.Stderr)
+	}
+}
+
+// /sys gives a size that is not that of the content.
+func TestFoldersSizeNotKnown(t *testing.T) {
+	const sys = "/sys/kernel/mm/transparent_hugepage"
+	data, err := os.ReadFile(sys + "/enabled")
+	if err != nil {
+		t.Skip("nothing of the kind here:", err)
+	}
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"enabled": string(data)})
+	if o := testutil.Exec(t, app.Registry(), dir, "diff", sys, ".", "--limit", "500"); strings.Contains(o.Stdout, "differs: enabled") {
+		t.Errorf("%s", o.Stdout)
+	}
+}
+
 func TestFoldersLinksAndUnreadable(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, map[string]string{"a/f": "1", "b/f": "1", "a/locked/x": "1", "b/locked/x": "2", "b/far": "1"})
@@ -143,9 +273,31 @@ func TestFoldersLinksAndUnreadable(t *testing.T) {
 		_ = os.Remove(filepath.Join(dir, "b", name))
 	}
 	o = testutil.Exec(t, app.Registry(), dir, "diff", "a", "b")
-	want = "no difference found, but 1 not compared; 2 the same\nnot compared: locked (b: permission denied)\n"
+	want = "no difference found, but 1 not compared; 2 the same\nnot compared: locked (b/locked: permission denied)\n"
 	if o.Stdout != want || o.Code != core.ExitNotFound {
 		t.Errorf("exit %d\n%s\nwant\n%s", o.Code, o.Stdout, want)
+	}
+
+	// That the other folder has nothing there, or a file, is a difference all the same.
+	write(t, dir, map[string]string{"c/f": "1", "c/same": "", "d/f": "1", "d/locked": "file"})
+	o = testutil.Exec(t, app.Registry(), dir, "diff", "b", "c")
+	if !strings.Contains(o.Stdout, "only in b: locked/ (0 files, not all of it can be read)\n") || o.Code != core.ExitNoMatch {
+		t.Errorf("exit %d\n%s", o.Code, o.Stdout)
+	}
+	o = testutil.Exec(t, app.Registry(), dir, "diff", "b", "d")
+	if !strings.Contains(o.Stdout, "other type: locked (folder in b, file in d)\n") || o.Code != core.ExitNoMatch {
+		t.Errorf("exit %d\n%s", o.Code, o.Stdout)
+	}
+}
+
+// Names that differ in upper and lower case only are different names.
+func TestFoldersCase(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"a/README": "1", "b/readme": "1", "a/f": "", "b/f": ""})
+	o := testutil.Exec(t, app.Registry(), dir, "diff", "a", "b")
+	want := "differ: 1 only in a, 1 only in b; 1 the same\nonly in a: README (1 B)\nonly in b: readme (1 B)\n"
+	if o.Stdout != want {
+		t.Errorf("%s", o.Stdout)
 	}
 }
 

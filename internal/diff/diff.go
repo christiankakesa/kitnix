@@ -44,6 +44,7 @@ func Command() *core.Command {
 			{Name: "no-ignore", Kind: core.Bool, Usage: "folders: include ignored files"},
 			{Name: "unified", Short: "u", Kind: core.Bool, Usage: "no effect: always so", Hidden: true, NoOp: true},
 			{Name: "recursive", Short: "r", Kind: core.Bool, Usage: "no effect: always so", Hidden: true, NoOp: true},
+			{Name: "new-file", Short: "N", Kind: core.Bool, Usage: "no effect: files that one folder lacks are listed", Hidden: true, NoOp: true},
 		},
 		Examples: []string{"kx diff old.txt new.txt", "kx diff build-1 build-2", "git show HEAD:a.go | kx diff - a.go"},
 		Run:      run,
@@ -86,7 +87,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		next := "compare two files or two folders"
 		if inside := fsx.Display(dir, filepath.Base(file)); file != "-" {
 			if st, err := os.Stat(in.Path(inside)); err == nil && !st.IsDir() {
-				next = "kx diff " + core.Quote(file) + " " + core.Quote(inside)
+				next = "kx diff " + arg(file) + " " + arg(inside)
 			}
 		}
 		return nil, core.UsageErr(next, "%s is a folder and %s is not", dir, file)
@@ -185,7 +186,11 @@ func compare(ctx context.Context, a, b *side) (*comparison, error) {
 }
 
 func (s *side) short() bool {
-	return s.rest == nil && bytes.Count(s.head, []byte("\n")) < maxLines
+	lines := bytes.Count(s.head, []byte("\n"))
+	if !bytes.HasSuffix(s.head, []byte("\n")) {
+		lines++
+	}
+	return s.rest == nil && lines <= maxLines
 }
 
 // bytes finds the first difference, and the size of what was not read yet.
@@ -296,11 +301,18 @@ func (c *comparison) unseen() {
 	if a.unended() != b.unended() && len(a.lines) > 0 && len(b.lines) > 0 {
 		c.notes = append(c.notes, "only "+c.pick(b.unended())+" ends with a newline")
 	}
-	blank := 0
+	blank, invalid := 0, 0
 	for _, h := range c.hunks {
 		for k := 0; k < h.a1-h.a0 && h.a1-h.a0 == h.b1-h.b0; k++ {
-			if visible(a.lines[h.a0+k]) == visible(b.lines[h.b0+k]) {
+			// Where the search for the best answer was given up, two lines beside
+			// each other can be the same.
+			if x, y := a.lines[h.a0+k], b.lines[h.b0+k]; x != y && visible(x) == visible(y) {
 				blank++
+			}
+		}
+		for _, l := range slices.Concat(a.lines[h.a0:h.a1], b.lines[h.b0:h.b1]) {
+			if !utf8.ValidString(l) {
+				invalid++
 			}
 		}
 	}
@@ -311,6 +323,9 @@ func (c *comparison) unseen() {
 		}
 		c.notes = append(c.notes, fmt.Sprintf("%s %s only in spaces, tabs or invisible characters", plural(blank, "changed line"), verb))
 	}
+	if invalid > 0 {
+		c.notes = append(c.notes, "not UTF-8: "+plural(invalid, "changed line")+"; different bytes can look the same here")
+	}
 }
 
 func (c *comparison) pick(first bool) string {
@@ -320,13 +335,26 @@ func (c *comparison) pick(first bool) string {
 	return c.b.name
 }
 
+// visible is s without spaces and characters that take no room. Bytes that are
+// not UTF-8 stay as they are.
 func visible(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) {
-			return -1
+	var b strings.Builder
+	for len(s) > 0 {
+		r, n := utf8.DecodeRuneInString(s)
+		if !unicode.IsSpace(r) && !unicode.Is(unicode.Cf, r) {
+			b.WriteString(s[:n])
 		}
-		return r
-	}, s)
+		s = s[n:]
+	}
+	return b.String()
+}
+
+// arg is a file name for a command line.
+func arg(name string) string {
+	if strings.HasPrefix(name, "-") {
+		name = "./" + name
+	}
+	return core.Quote(name)
 }
 
 // Line is one line of the comparison. A and B are its numbers in the two files,
@@ -460,7 +488,7 @@ func (c *comparison) result(in *core.Input, around, width int) *core.Result {
 		if c.binary {
 			res.Lines = []string{fmt.Sprintf("differ: %s (%s) and %s (%s), binary, first at byte %d", a.name, a.lines(), b.name, b.lines(), c.byteAt)}
 			if isImage(a.head) && isImage(b.head) && !in.Piped {
-				res.Notes = append(res.Notes, "to compare the pixels: kx img compare "+core.Quote(a.name)+" "+core.Quote(b.name))
+				res.Notes = append(res.Notes, "to compare the pixels: kx img compare "+arg(a.name)+" "+arg(b.name))
 			}
 			return res
 		}
@@ -469,7 +497,7 @@ func (c *comparison) result(in *core.Input, around, width int) *core.Result {
 		note := fmt.Sprintf("not compared by line: over %s or %d lines", fsx.HumanSize(maxText), maxLines)
 		if !in.Piped {
 			from := max(1, c.lineAt-int64(around))
-			note += fmt.Sprintf("; to see the place: kx read %s %s --lines %d:+%d", core.Quote(a.name), core.Quote(b.name), from, 2*min(around, maxLines)+1)
+			note += fmt.Sprintf("; to see the place: kx read %s %s --lines %d:+%d", arg(a.name), arg(b.name), from, 2*min(around, maxLines)+1)
 		}
 		res.Notes = append(res.Notes, note)
 		return res

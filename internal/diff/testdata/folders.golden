@@ -9,5 +9,6 @@ only in new: more.txt (1 B)
 differs: out.log (-1 +1 lines)
 differs: s/a.go (-2 +1 lines)
 differs: s.go (-1 +1 lines)
-left out: 4 ignored or dot files and folders (--no-ignore, --hidden)
+left out: 2 paths, ignored or dot files (--no-ignore, --hidden)
+never compared: .git folders
 [exit 1]

@@ -2,6 +2,7 @@ $ kx diff old new --limit 2 --offset 4
 differ: 6 in both but not the same, 1 only in old, 2 only in new; 2 the same
 only in new: more/ (2 files)
 only in new: more.txt (1 B)
-left out: 4 ignored or dot files and folders (--no-ignore, --hidden)
+left out: 2 paths, ignored or dot files (--no-ignore, --hidden)
+never compared: .git folders
 … truncated: entries 5-6 of 9 shown. next: kx diff old new --limit 2 --offset 6
 [exit 1]

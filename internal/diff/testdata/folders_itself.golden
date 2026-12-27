@@ -1,4 +1,4 @@
 $ kx diff new new
 identical: new and new (11 files)
-left out: 2 ignored or dot files and folders (--no-ignore, --hidden)
+left out: 1 path, ignored or dot files (--no-ignore, --hidden)
 [exit 0]

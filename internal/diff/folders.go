@@ -3,9 +3,12 @@
 package diff
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -31,137 +34,121 @@ type Entry struct {
 	Detail  string `json:"detail,omitempty"`  // what else there is to say
 }
 
-// tree is what a walk found in a folder.
-type tree struct {
-	name, root string
-	entries    map[string]fs.DirEntry // by path below root, with "/"
-	unreadable map[string]error
-}
+// folder is one of the two.
+type folder struct{ name, root string }
 
-func scan(ctx context.Context, name, root string, opt fsx.WalkOptions) (*tree, error) {
-	t := &tree{name: name, root: root, entries: map[string]fs.DirEntry{}, unreadable: map[string]error{}}
-	opt.OnUnreadable = func(rel string, err error) { t.unreadable[strings.TrimSuffix(rel, "/")] = err }
-	err := fsx.Walk(root, opt, func(e fsx.Entry) error {
-		t.entries[e.Rel] = e.D
-		return ctx.Err()
-	})
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	if err != nil {
-		return nil, core.PathErr(name, err)
-	}
-	return t, nil
-}
+func (f folder) path(rel string) string { return filepath.Join(f.root, filepath.FromSlash(rel)) }
 
-func (t *tree) path(rel string) string { return filepath.Join(t.root, filepath.FromSlash(rel)) }
-
-// info is what the folder has at a path. A file that this folder ignores and the
-// other does not is there all the same.
-func (t *tree) info(rel string) (fs.FileInfo, error) {
-	if err := t.unreadable[rel]; err != nil {
-		return nil, err
-	}
-	st, err := os.Lstat(t.path(rel))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil //nolint:nilnil // it is not there: that is an answer
-	}
-	return st, err
+// skipped is what a comparison of two folders did not look at.
+type skipped struct {
+	leftOut int      // paths
+	vcs     []string // names of version control folders
 }
 
 func folders(ctx context.Context, in *core.Input, names [2]string) (*core.Result, error) {
-	leftOut := 0
-	opt := fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"), OnLeftOut: func() { leftOut++ }}
-	var trees [2]*tree
-	var paths []string
-	for i, name := range names {
-		t, err := scan(ctx, name, in.Path(name), opt)
-		if err != nil {
-			return nil, err
-		}
-		trees[i] = t
-		for rel := range t.entries {
-			paths = append(paths, rel)
+	dirs := [2]folder{{names[0], in.Path(names[0])}, {names[1], in.Path(names[1])}}
+	for _, d := range dirs {
+		if _, err := os.ReadDir(d.root); err != nil {
+			return nil, core.PathErr(d.name, err)
 		}
 	}
-	// A folder comes right before what it contains.
-	slices.SortFunc(paths, func(x, y string) int {
-		return strings.Compare(strings.ReplaceAll(x, "/", "\x00"), strings.ReplaceAll(y, "/", "\x00"))
-	})
-	paths = slices.Compact(paths)
-
+	var out skipped
 	entries := []Entry{}
 	same := 0
-	skip := "" // the folder whose content needs no lines of its own
-	for _, rel := range paths {
+	whole := "" // the last entry, if it is a folder that only one side has
+	err := fsx.WalkPair([2]string{dirs[0].root, dirs[1].root}, fsx.PairOptions{
+		Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"),
+		OnLeftOut: func() { out.leftOut++ },
+		OnVCS: func(name string) {
+			if !slices.Contains(out.vcs, name) {
+				out.vcs = append(out.vcs, name)
+			}
+		},
+	}, func(p fsx.Pair) error {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
-		if skip != "" && strings.HasPrefix(rel, skip) {
-			if last := &entries[len(entries)-1]; last.Dir && !isDir(trees[0].entries[rel]) && !isDir(trees[1].entries[rel]) {
+		isDir := func(d fs.DirEntry) bool { return d != nil && d.IsDir() }
+		file := !isDir(p.D[0]) && !isDir(p.D[1])
+		if whole != "" && strings.HasPrefix(p.Rel, whole) {
+			last := &entries[len(entries)-1]
+			if file {
 				last.Files++
 			}
-			continue
-		}
-		skip = ""
-		e, err := pair(ctx, trees, rel)
-		if err != nil {
-			return nil, err
-		}
-		if e == nil {
-			if !isDir(trees[0].entries[rel]) && !isDir(trees[1].entries[rel]) {
-				same++
+			if err := cmp.Or(p.Err[0], p.Err[1]); err != nil {
+				last.Detail = "not all of it can be read"
 			}
-			continue
+			return nil
 		}
-		entries = append(entries, *e)
-		if e.Status != "differs" {
-			skip = rel + "/"
+		whole = ""
+		e, err := pair(ctx, dirs, p)
+		switch {
+		case err != nil:
+			return err
+		case e != nil:
+			entries = append(entries, *e)
+			if e.Dir {
+				whole = p.Rel + "/"
+			}
+		case file:
+			same++
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return folderResult(ctx, in, trees, entries, same, leftOut)
+	return folderResult(ctx, in, dirs, entries, same, out)
 }
 
-func isDir(d fs.DirEntry) bool { return d != nil && d.IsDir() }
-
 // pair compares what the two folders have at a path; nil means the same.
-func pair(ctx context.Context, trees [2]*tree, rel string) (*Entry, error) {
-	e := &Entry{Path: rel}
+func pair(ctx context.Context, dirs [2]folder, p fsx.Pair) (*Entry, error) {
+	e := &Entry{Path: p.Rel}
 	var infos [2]fs.FileInfo
-	for i, t := range trees {
-		var err error
-		if infos[i], err = t.info(rel); err != nil {
-			return e.unreadable(t, err), nil
+	var failed [2]error
+	for i, d := range p.D {
+		if d != nil {
+			infos[i], failed[i] = d.Info()
 		}
 	}
-	a, b := infos[0], infos[1]
 	size := func(st fs.FileInfo) int64 {
 		if st == nil || !st.Mode().IsRegular() {
 			return 0
 		}
 		return st.Size()
 	}
-	e.SizeA, e.SizeB = size(a), size(b)
-	switch {
-	case a == nil && b == nil: // gone since
-		return nil, nil //nolint:nilnil // nothing differs
-	case b == nil:
-		e.Status, e.Dir = "only-a", a.IsDir()
+	e.SizeA, e.SizeB = size(infos[0]), size(infos[1])
+	a, b := p.D[0], p.D[1]
+	if a == nil || b == nil {
+		e.Status = "only-a"
+		here := a
+		if a == nil {
+			e.Status, here = "only-b", b
+		}
+		e.Dir = here.IsDir()
+		if e.Dir && cmp.Or(p.Err[0], p.Err[1]) != nil {
+			e.Detail = "not all of it can be read"
+		}
 		return e, nil
-	case a == nil:
-		e.Status, e.Dir = "only-b", b.IsDir()
+	}
+	if a.Type() != b.Type() {
+		e.Status, e.Detail = "type", fmt.Sprintf("%s in %s, %s in %s", kind(a), dirs[0].name, kind(b), dirs[1].name)
 		return e, nil
-	case a.Mode().Type() != b.Mode().Type():
-		e.Status, e.Detail = "type", fmt.Sprintf("%s in %s, %s in %s", kind(a), trees[0].name, kind(b), trees[1].name)
-		return e, nil
-	case a.IsDir():
+	}
+	for i, d := range dirs {
+		if err := cmp.Or(p.Err[i], failed[i]); err != nil {
+			return e.unreadable(d, err), nil
+		}
+	}
+	if a.IsDir() {
 		return nil, nil //nolint:nilnil // its content is compared on its own
-	case a.Mode()&fs.ModeSymlink != 0:
+	}
+	if a.Type()&fs.ModeSymlink != 0 {
 		var to [2]string
-		for i, t := range trees {
+		for i, d := range dirs {
 			var err error
-			if to[i], err = os.Readlink(t.path(rel)); err != nil {
-				return e.unreadable(t, err), nil
+			if to[i], err = os.Readlink(d.path(p.Rel)); err != nil {
+				return e.unreadable(d, err), nil
 			}
 		}
 		if to[0] == to[1] {
@@ -170,79 +157,131 @@ func pair(ctx context.Context, trees [2]*tree, rel string) (*Entry, error) {
 		e.Status, e.Detail = "differs", fmt.Sprintf("links to %s and %s", to[0], to[1])
 		return e, nil
 	}
-	e.Status = "differs"
-	if a.Size() != b.Size() {
-		return e, nil
-	}
-	if os.SameFile(a, b) {
-		return nil, nil //nolint:nilnil // nothing differs
-	}
-	c, bad, err := compareIn(ctx, trees, rel, false)
+	same, bad, err := sameContent(ctx, dirs, p.Rel)
 	switch {
 	case bad != nil:
-		return e.unreadable(bad, err), nil
+		return e.unreadable(*bad, err), nil
 	case err != nil:
 		return nil, err
-	case c.same:
+	case same:
 		return nil, nil //nolint:nilnil // nothing differs
 	}
+	e.Status = "differs"
 	return e, nil
 }
 
-func (e *Entry) unreadable(t *tree, err error) *Entry {
-	reason := core.AsError(core.PathErr(t.name, err)).Msg
+func (e *Entry) unreadable(d folder, err error) *Entry {
+	reason := core.AsError(core.PathErr(fsx.Display(d.name, e.Path), err)).Msg
 	return &Entry{Path: e.Path, Status: "unreadable", Detail: reason}
 }
 
-func kind(st fs.FileInfo) string {
+func kind(d fs.DirEntry) string {
 	switch {
-	case st.IsDir():
+	case d.IsDir():
 		return "folder"
-	case st.Mode()&fs.ModeSymlink != 0:
+	case d.Type()&fs.ModeSymlink != 0:
 		return "link"
-	case st.Mode().IsRegular():
+	case d.Type().IsRegular():
 		return "file"
 	default:
 		return "special file"
 	}
 }
 
-// compareIn compares the files at a path, by line too if asked. bad is the folder
-// whose file could not be read, for the reason err.
-func compareIn(ctx context.Context, trees [2]*tree, rel string, byLine bool) (c *comparison, bad *tree, err error) {
-	var sides [2]*side
-	for i, t := range trees {
-		f, err := fsx.Open(t.path(rel))
-		if err != nil {
-			return nil, t, err
-		}
-		defer f.Close()
-		if sides[i], err = load(t.name, f); err != nil {
-			return nil, t, err
+// open opens the files at a path. bad is the folder whose file could not be
+// opened, for the reason err.
+func open(dirs [2]folder, rel string) (files [2]*os.File, bad *folder, err error) {
+	for i := range dirs {
+		if files[i], err = fsx.Open(dirs[i].path(rel)); err != nil {
+			if i > 0 {
+				_ = files[0].Close() //nolint:errcheck // only read
+			}
+			return files, &dirs[i], err
 		}
 	}
-	if byLine {
-		c, err = compare(ctx, sides[0], sides[1])
-		return c, nil, err
+	return files, nil, nil
+}
+
+// sameContent reports whether the files at a path have the same bytes, and reads
+// no more than it takes to know. bad is as in open.
+func sameContent(ctx context.Context, dirs [2]folder, rel string) (same bool, bad *folder, err error) {
+	files, bad, err := open(dirs, rel)
+	if err != nil {
+		return false, bad, err
 	}
-	c = &comparison{a: sides[0], b: sides[1]}
-	return c, nil, c.bytes(ctx)
+	defer files[0].Close()
+	defer files[1].Close()
+	a, errA := files[0].Stat()
+	b, errB := files[1].Stat()
+	switch {
+	case errA != nil || errB != nil: // reading will tell
+	case os.SameFile(a, b):
+		return true, nil, nil
+	case a.Size() != b.Size() && hasSize(files[0], a.Size()) && hasSize(files[1], b.Size()):
+		return false, nil, nil
+	}
+	bufs := [2][]byte{make([]byte, 64<<10), make([]byte, 64<<10)}
+	for {
+		if err := ctx.Err(); err != nil {
+			return false, nil, err
+		}
+		var n [2]int
+		for i, f := range files {
+			n[i], err = io.ReadFull(f, bufs[i])
+			if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+				return false, &dirs[i], err
+			}
+		}
+		if !bytes.Equal(bufs[0][:n[0]], bufs[1][:n[1]]) {
+			return false, nil, nil
+		}
+		if n[0] < len(bufs[0]) {
+			return true, nil, nil
+		}
+	}
+}
+
+// hasSize reports whether a file ends where the system says it does. In /proc and
+// /sys it does not.
+func hasSize(f *os.File, size int64) bool {
+	var one [1]byte
+	if size > 0 {
+		if n, _ := f.ReadAt(one[:], size-1); n != 1 { //nolint:errcheck // n says it
+			return false
+		}
+	}
+	n, err := f.ReadAt(one[:], size)
+	return n == 0 && errors.Is(err, io.EOF)
 }
 
 // detail says how much two files differ. That takes longer than to find out that
 // they do, so it is for the entries that are shown.
-func (e *Entry) detail(ctx context.Context, trees [2]*tree) error {
+func (e *Entry) detail(ctx context.Context, dirs [2]folder) error {
 	if e.Status != "differs" || e.Detail != "" {
 		return nil
 	}
-	c, bad, err := compareIn(ctx, trees, e.Path, true)
+	files, bad, err := open(dirs, e.Path)
+	if err != nil {
+		e.Detail = e.unreadable(*bad, err).Detail
+		return nil //nolint:nilerr // that they differ is known, and the entry says the rest
+	}
+	defer files[0].Close()
+	defer files[1].Close()
+	var sides [2]*side
+	for i, f := range files {
+		if sides[i], err = load(dirs[i].name, f); err != nil {
+			e.Detail = e.unreadable(dirs[i], err).Detail
+			return nil //nolint:nilerr // the same
+		}
+	}
+	c, err := compare(ctx, sides[0], sides[1])
 	switch {
-	case bad != nil:
-		e.Detail = core.AsError(core.PathErr(bad.name, err)).Msg
 	case err != nil:
 		return err
+	case c.same:
+		e.Detail = "they changed during the comparison, and are the same now"
 	case c.a.text == nil || c.b.text == nil:
-		e.Detail = fsx.HumanSize(e.SizeA) + " and " + fsx.HumanSize(e.SizeB)
+		e.Detail = fsx.HumanSize(c.a.size) + " and " + fsx.HumanSize(c.b.size)
 	case len(c.hunks) == 0:
 		e.Detail = strings.Join(c.notes, "; ")
 	default:
@@ -251,18 +290,22 @@ func (e *Entry) detail(ctx context.Context, trees [2]*tree) error {
 	return nil
 }
 
-func (e *Entry) line(trees [2]*tree) string {
-	only := func(t *tree, size int64) string {
+func (e *Entry) line(dirs [2]folder) string {
+	only := func(d folder, size int64) string {
 		if e.Dir {
-			return fmt.Sprintf("only in %s: %s/ (%s)", t.name, e.Path, plural(e.Files, "file"))
+			files := plural(e.Files, "file")
+			if e.Detail != "" {
+				files += ", " + e.Detail
+			}
+			return fmt.Sprintf("only in %s: %s/ (%s)", d.name, e.Path, files)
 		}
-		return fmt.Sprintf("only in %s: %s (%s)", t.name, e.Path, fsx.HumanSize(size))
+		return fmt.Sprintf("only in %s: %s (%s)", d.name, e.Path, fsx.HumanSize(size))
 	}
 	switch e.Status {
 	case "only-a":
-		return only(trees[0], e.SizeA)
+		return only(dirs[0], e.SizeA)
 	case "only-b":
-		return only(trees[1], e.SizeB)
+		return only(dirs[1], e.SizeB)
 	case "type":
 		return fmt.Sprintf("other type: %s (%s)", e.Path, e.Detail)
 	case "unreadable":
@@ -274,17 +317,28 @@ func (e *Entry) line(trees [2]*tree) string {
 	return fmt.Sprintf("differs: %s (-%d +%d lines)", e.Path, e.Removed, e.Added)
 }
 
-func folderResult(ctx context.Context, in *core.Input, trees [2]*tree, entries []Entry, same, leftOut int) (*core.Result, error) {
+func folderResult(ctx context.Context, in *core.Input, dirs [2]folder, entries []Entry, same int, out skipped) (*core.Result, error) {
 	count := map[string]int{}
 	for _, e := range entries {
 		count[e.Status]++
 	}
-	a, b := trees[0].name, trees[1].name
-	data := map[string]any{"same": len(entries) == 0, "a": a, "b": b, "same_files": same, "left_out": leftOut,
+	a, b := dirs[0].name, dirs[1].name
+	data := map[string]any{"same": len(entries) == 0, "a": a, "b": b, "same_files": same, "left_out": out.leftOut,
 		"differs": count["differs"] + count["type"], "only_a": count["only-a"], "only_b": count["only-b"], "unreadable": count["unreadable"]}
 	res := &core.Result{Data: data}
-	if leftOut > 0 {
-		res.Notes = append(res.Notes, fmt.Sprintf("left out: %d ignored or dot files and folders (--no-ignore, --hidden)", leftOut))
+	if out.leftOut > 0 {
+		res.Notes = append(res.Notes, "left out: "+plural(out.leftOut, "path")+", ignored or dot files (--no-ignore, --hidden)")
+	}
+	if len(out.vcs) > 0 {
+		slices.Sort(out.vcs)
+		res.Notes = append(res.Notes, "never compared: "+strings.Join(out.vcs, ", ")+" folders")
+	}
+	if len(entries)+same == 0 && len(res.Notes) > 0 {
+		next := "add --no-ignore and --hidden"
+		if out.leftOut == 0 {
+			next = "compare the files that are in version control with its own tool, such as git diff"
+		}
+		return nil, core.Errf(core.ExitPrecondition, next, "nothing to compare in %s and %s; %s", a, b, strings.Join(res.Notes, "; "))
 	}
 	var parts []string
 	for _, p := range []struct {
@@ -311,10 +365,10 @@ func folderResult(ctx context.Context, in *core.Input, trees [2]*tree, entries [
 	start, end := in.Window(len(entries))
 	shown := entries[start:end]
 	for i := range shown {
-		if err := shown[i].detail(ctx, trees); err != nil {
+		if err := shown[i].detail(ctx, dirs); err != nil {
 			return nil, err
 		}
-		res.Lines = append(res.Lines, shown[i].line(trees))
+		res.Lines = append(res.Lines, shown[i].line(dirs))
 	}
 	data["entries"] = shown
 	res.Page = core.OffsetPage("entries", start, end, len(entries), 1)

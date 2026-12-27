@@ -17,9 +17,6 @@ type WalkOptions struct {
 	Hidden   bool // visit dot files and dot directories (VCS directories are always skipped)
 	NoIgnore bool // do not read .gitignore, .ignore or .git/info/exclude
 	MaxDepth int  // 0 = unlimited; children of the root have depth 1
-	// OnLeftOut, if set, is called for each entry that Hidden or NoIgnore would
-	// have shown. What is in a folder left out does not count.
-	OnLeftOut func()
 	// OnVCS, if set, is called with the name of each VCS directory left out.
 	OnVCS func(name string)
 	// OnUnreadable, if set, is called for each directory below the root that
@@ -80,11 +77,6 @@ func (w *walker) dir(osPath, rel string, depth int, m *gitignore.Matcher) error 
 		ps = append(ps, gitignore.ParseFile(filepath.Join(osPath, ".ignore"), base)...)
 		m = m.With(ps)
 	}
-	leftOut := func() {
-		if w.opt.OnLeftOut != nil {
-			w.opt.OnLeftOut()
-		}
-	}
 	entries, err := os.ReadDir(osPath)
 	if err != nil {
 		if depth == 0 {
@@ -105,7 +97,6 @@ func (w *walker) dir(osPath, rel string, depth int, m *gitignore.Matcher) error 
 			continue
 		}
 		if !w.opt.Hidden && strings.HasPrefix(name, ".") {
-			leftOut()
 			continue
 		}
 		childRel := name
@@ -113,7 +104,6 @@ func (w *walker) dir(osPath, rel string, depth int, m *gitignore.Matcher) error 
 			childRel = rel + "/" + name
 		}
 		if !w.opt.NoIgnore && m.Ignored(w.prefix+childRel, isDir) {
-			leftOut()
 			continue
 		}
 		e := Entry{Path: filepath.Join(osPath, name), Rel: childRel, Depth: depth + 1, Dir: isDir, D: d}

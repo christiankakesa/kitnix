@@ -1,6 +1,6 @@
-# Files: read, search and change code
+# Files: read, search, compare and change code
 
-`read`, `search`, `tree`, `edit` and `symbols`. Directories are read with their
+`read`, `search`, `tree`, `edit`, `diff` and `symbols`. Directories are read with their
 `.gitignore`; `--no-ignore` and `--hidden` include the rest.
 
 ## read
@@ -173,11 +173,13 @@ spaces only. Of binary files, and of files over 10 MB or 500,000 lines, it says 
 the first difference is.
 
 For folders, it lists what is only in one of them and which files differ, with the
-number of lines. What one folder has whole is one line. Dot files and files ignored by
-both folders are left out, and the last line says how many; `--hidden` and
-`--no-ignore` include them. Version control folders such as `.git` are never compared.
-Links are not followed: two links are the same if they lead to the same path. When
-nothing differs but something could not be read, the exit code is 3.
+number of lines. A folder that only one of them has is one line. Dot files are left out,
+and files that the ignore files of both folders name; the last line says how many, and
+`--hidden` and `--no-ignore` include them. Version control folders such as `.git` are
+never compared. Links are not followed: two links are the same if they lead to the same
+path. Names must be the same to the letter, on Windows and macOS too. When nothing
+differs but something could not be read, the exit code is 3; when everything is left
+out, 4.
 
 For the versions of a file in a git repository, `git diff` stays the tool.
 
