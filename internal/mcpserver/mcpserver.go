@@ -107,17 +107,14 @@ func track(ctx context.Context, srv *mcp.Server) *running {
 			}()
 			select {
 			case a := <-done:
-				return a.res, a.err
+				return because(a.res, a.err, context.Cause(r.ctx))
 			case <-ctx.Done():
 			}
 			late := time.NewTimer(callGrace)
 			defer late.Stop()
 			select {
 			case a := <-done:
-				if why := context.Cause(r.ctx); errors.Is(why, errInputClosed) {
-					return because(a.res, a.err, why)
-				}
-				return a.res, a.err
+				return because(a.res, a.err, context.Cause(r.ctx))
 			case <-late.C:
 				return nil, cmp.Or(context.Cause(r.ctx), ctx.Err())
 			}
@@ -126,12 +123,17 @@ func track(ctx context.Context, srv *mcp.Server) *running {
 	return r
 }
 
-// because adds to the answer of a call that was stopped why it was.
+// because adds to the answer of a call that was told to stop after the end of the
+// input that it was, even if the call reports success: some take it for the end
+// of their time.
 func because(res mcp.Result, err, why error) (mcp.Result, error) {
+	if !errors.Is(why, errInputClosed) {
+		return res, err
+	}
 	if err != nil {
 		return nil, why
 	}
-	if r, ok := res.(*mcp.CallToolResult); ok && r.IsError {
+	if r, ok := res.(*mcp.CallToolResult); ok {
 		r.Content = append(r.Content, &mcp.TextContent{Text: why.Error() + "\n"})
 	}
 	return res, nil

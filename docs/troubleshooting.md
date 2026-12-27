@@ -61,9 +61,9 @@ every 10 seconds to an agent that asks for it.
 
 Up to v0.7.0, a server whose input ended right after the requests ended without
 answering them. Now it answers first. A call that still runs one second after the
-end of the input is stopped, and its answer says so: a client that leaves closes the
-input, too. For longer calls, keep the input open, as in
-`(cat requests.jsonl; sleep 60) | kx mcp`.
+end of the input is told to stop, and its answer says so: a client that leaves
+closes the input, too. For longer calls, keep the input open for as long as they
+need: `(cat requests.jsonl; sleep 60) | kx mcp` always takes that minute.
 
 ## A small or local model loses track
 

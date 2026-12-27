@@ -8,18 +8,22 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"runtime"
 	"sync"
+	"syscall"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // answerGrace is how long calls may go on after the end of the input. That is how
-// a client says goodbye, and it may kill the server 2 seconds later: what the
-// calls run has to be stopped by then.
+// a client says goodbye, and some end the server 2 seconds later: the programs
+// that the calls run should be stopped by then. A client that kills the server
+// (SIGKILL, or any way on Windows) within this time leaves them running.
 const answerGrace = time.Second
 
-var errInputClosed = errors.New("stopped: the input of kx mcp was closed before this call was done; keep it open until the answer is there")
+var errInputClosed = errors.New("the input of kx mcp was closed before this call was done, so it was told to stop: what it says may be incomplete; keep the input open until the answer is there")
 
 // serve runs srv on two streams until the input ends or ctx does, and stops its
 // calls.
@@ -27,13 +31,23 @@ var errInputClosed = errors.New("stopped: the input of kx mcp was closed before 
 // At the end of the input, the SDK cancels the calls it has read and drops their
 // answers (modelcontextprotocol/go-sdk issue 1061): requests from a pipe or a
 // file got none. So the end is held back until they are answered. A call that
-// takes longer than answerGrace is stopped, and its answer says so.
+// takes longer than answerGrace is told to stop, and its answer says so.
 func serve(ctx context.Context, srv *mcp.Server, in io.ReadCloser, out io.WriteCloser) error {
 	calls := track(ctx, srv)
 	defer calls.end()
-	s := &stdio{in: in, out: out, open: map[any]bool{}, changed: make(chan struct{}, 1), closed: make(chan struct{}),
-		stop: func() { calls.cancel(errInputClosed) }}
-	return srv.Run(ctx, &mcp.IOTransport{Reader: s, Writer: writer{s}})
+	s := newStdio(in, out)
+	s.stop = func() { calls.cancel(errInputClosed) }
+	err := srv.Run(ctx, &mcp.IOTransport{Reader: s, Writer: writer{s}})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.left {
+		return nil
+	}
+	return err
+}
+
+func newStdio(in io.ReadCloser, out io.WriteCloser) *stdio {
+	return &stdio{in: in, out: out, stop: func() {}, open: map[jsonrpc.ID]bool{}, changed: make(chan struct{}, 1), closed: make(chan struct{})}
 }
 
 // stdio is the input and the output of a server. It knows which requests were
@@ -47,7 +61,9 @@ type stdio struct {
 	err  error  // of in, once its end is reached
 
 	mu      sync.Mutex
-	open    map[any]bool  // by request id
+	open    map[jsonrpc.ID]bool
+	ended   bool          // the input
+	left    bool          // the client closed both ends, which is no error
 	changed chan struct{} // open did
 
 	closing sync.Once
@@ -59,20 +75,26 @@ func (s *stdio) Read(p []byte) (int, error) {
 	if s.err == nil {
 		n, err := s.in.Read(p)
 		s.note(p[:n])
-		s.err = err
+		if s.err = err; err != nil {
+			s.request(s.line) // a last line without a newline
+			s.mu.Lock()
+			s.ended = true
+			s.mu.Unlock()
+		}
 		if n > 0 || err == nil {
 			return n, nil
 		}
-		s.request(s.line) // a last line without a newline
 	}
 	if !s.wait(answerGrace) {
 		s.stop()
-		s.wait(callGrace)
+		// Every call has an answer after callGrace, which is still to be written.
+		s.wait(callGrace + 500*time.Millisecond)
 	}
 	return 0, s.err
 }
 
-// note keeps the requests in what was read. Each message is one line.
+// note keeps the requests in what was read. Each message is one line, as MCP
+// demands.
 func (s *stdio) note(b []byte) {
 	for len(b) > 0 {
 		line, rest, whole := bytes.Cut(b, []byte("\n"))
@@ -95,22 +117,67 @@ func (s *stdio) request(line []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, m := range messages(line) {
+		r, ok := m.(*jsonrpc.Request)
 		switch {
-		case m.Method == "notifications/cancelled": // its answer may be left out
-			delete(s.open, m.Params.RequestID)
-		case m.Method != "" && m.ID != nil:
-			s.open[m.ID] = true
+		case !ok:
+		case r.IsCall():
+			s.open[r.ID] = true
+		case r.Method == "notifications/cancelled": // its answer may be left out
+			delete(s.open, cancelled(r.Params))
 		}
 	}
 }
 
-// answered takes note of what was written.
-func (s *stdio) answered(b []byte) {
+// cancelled is the request that a cancellation names, or the zero ID.
+func cancelled(params []byte) jsonrpc.ID {
+	var p struct {
+		ID json.RawMessage `json:"requestId"`
+	}
+	if json.Unmarshal(params, &p) != nil || p.ID == nil {
+		return jsonrpc.ID{}
+	}
+	var v any
+	d := json.NewDecoder(bytes.NewReader(p.ID))
+	d.UseNumber() // large ones stay exact
+	if d.Decode(&v) != nil {
+		return jsonrpc.ID{}
+	}
+	id, err := jsonrpc.MakeID(v)
+	if err != nil {
+		return jsonrpc.ID{}
+	}
+	return id
+}
+
+// messages are those of a line as the SDK reads them: one, or a list. It takes
+// none of a list with a wrong one.
+func messages(line []byte) []jsonrpc.Message {
+	line = bytes.TrimSpace(line)
+	if len(line) == 0 {
+		return nil
+	}
+	raw := []json.RawMessage{line}
+	if line[0] == '[' && json.Unmarshal(line, &raw) != nil {
+		return nil
+	}
+	list := make([]jsonrpc.Message, len(raw))
+	for i, b := range raw {
+		var err error
+		if list[i], err = jsonrpc.DecodeMessage(b); err != nil {
+			return nil
+		}
+	}
+	return list
+}
+
+// answered takes note of what was written, or could not be.
+func (s *stdio) answered(b []byte, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.left = s.left || s.ended && noReader(err)
 	for _, m := range messages(b) {
-		if m.Method == "" {
-			delete(s.open, m.ID)
+		if r, ok := m.(*jsonrpc.Response); ok {
+			delete(s.open, r.ID)
 		}
 	}
 	select {
@@ -153,48 +220,16 @@ type writer struct{ s *stdio }
 
 func (w writer) Write(p []byte) (int, error) {
 	n, err := w.s.out.Write(p)
-	w.s.answered(p)
+	w.s.answered(p, err)
 	return n, err
 }
 
 func (w writer) Close() error { return w.s.out.Close() }
 
-// message is what tells requests and answers apart.
-type message struct {
-	ID     any // a string or a number; nil for a notification
-	Method string
-	Params struct{ RequestID any }
-}
-
-// messages are those of a line: one, or a list. What is neither has none.
-func messages(line []byte) []message {
-	line = bytes.TrimSpace(line)
-	if len(line) == 0 {
-		return nil
-	}
-	var list []message
-	if line[0] != '[' {
-		list = make([]message, 1)
-		if json.Unmarshal(line, &list[0]) != nil {
-			return nil
-		}
-	} else if json.Unmarshal(line, &list) != nil {
-		return nil
-	}
-	for i := range list {
-		// The SDK takes these as an id, and a map takes them as a key.
-		switch list[i].ID.(type) {
-		case string, float64:
-		default:
-			list[i].ID = nil
-		}
-		switch list[i].Params.RequestID.(type) {
-		case string, float64:
-		default:
-			list[i].Params.RequestID = nil
-		}
-	}
-	return list
+// noReader says whether a write failed because the other end of the pipe is closed.
+func noReader(err error) bool {
+	return errors.Is(err, syscall.EPIPE) || runtime.GOOS == "windows" &&
+		(errors.Is(err, syscall.Errno(109)) || errors.Is(err, syscall.Errno(232))) // ERROR_BROKEN_PIPE, ERROR_NO_DATA
 }
 
 // stdout is the standard output, which stays open for what kx says at the end.
