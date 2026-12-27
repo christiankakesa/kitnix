@@ -5,6 +5,7 @@ package httpget
 import (
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -15,11 +16,11 @@ import (
 // see there, or "": that it is not the page it asked for, that there is none, or
 // that something is left out.
 func textNote(r *response, src string, lines []string) string {
+	if note := botCheck(r, src, lines); note != "" { // also with an empty body
+		return note
+	}
 	if strings.TrimSpace(src) == "" {
 		return ""
-	}
-	if note := botCheck(r, src, lines); note != "" {
-		return note
 	}
 	if note := noText(src, lines); note != "" {
 		return note
@@ -35,10 +36,15 @@ func botCheck(r *response, src string, lines []string) string {
 	if r.header.Get("Cf-Mitigated") == "challenge" || r.header.Get("X-Amzn-Waf-Action") != "" {
 		return "bot check instead of the page" + next
 	}
-	// Others are known by an unusual status, next to no text, and a script that
-	// deals with a challenge.
+	// Others are known by their status, next to no text, and a script that deals
+	// with a challenge. An error page may have such a script for its search form.
 	const mostLines = 4 // with the title
-	if r.status == http.StatusOK || len(lines) > mostLines {
+	switch r.status {
+	case http.StatusAccepted, http.StatusNonAuthoritativeInfo, http.StatusForbidden, http.StatusTooManyRequests, http.StatusServiceUnavailable:
+	default:
+		return ""
+	}
+	if len(lines) > mostLines {
 		return ""
 	}
 	doc, err := html.Parse(strings.NewReader(src))
@@ -86,14 +92,20 @@ func noText(src string, lines []string) string {
 var bareNumber = regexp.MustCompile(`^[-+−–—0-9.,/()%~ ]*[0-9][-+−–—0-9.,/()%~ ]*$`)
 
 // bareNumbers is the note for a page whose style sheet draws the labels of its
-// numbers, or "". On such a page more than 4 lines in 10 are nothing but a number;
-// on others hardly one in 50, as the cells of a table are on one line.
+// numbers, or "". On such a page a quarter of the lines or more are nothing but a
+// number; on others hardly one in 50, as the cells of a table are on one line.
+// Lists do not count, nor do numbers that count up, as those of the lines of code.
 func bareNumbers(lines []string) string {
-	n := 0
+	n, last := 0, -1
 	for _, l := range lines {
-		if bareNumber.MatchString(l) {
+		v, err := strconv.Atoi(l)
+		if err != nil {
+			v = -1
+		}
+		if !strings.HasPrefix(l, "- ") && bareNumber.MatchString(l) && (v <= 0 || last < 0 || v != last+1) {
 			n++
 		}
+		last = v
 	}
 	if n < 40 || n < len(lines)/4 {
 		return ""

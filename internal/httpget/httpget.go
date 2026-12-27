@@ -199,6 +199,7 @@ func fetch(ctx context.Context, req *http.Request, timeout time.Duration, maxSiz
 	defer client.CloseIdleConnections()
 	start := time.Now()
 	var p progress
+	g.last = req
 	resp, err := client.Do(req.WithContext(p.watch(g.watch(ctx, req))))
 	if err != nil {
 		var ue *url.Error
@@ -208,15 +209,15 @@ func fetch(ctx context.Context, req *http.Request, timeout time.Duration, maxSiz
 				"%s: not followed: it redirects to %s, at the private address %s", req.URL, ue.URL, pe.addr)
 		}
 		if isTimeout(err) {
-			what, next := p.explain()
-			return nil, timeoutErr(req.URL.String(), timeout, what, next)
+			what, next := p.explain(g.proxied(g.last))
+			return nil, timeoutErr(hop(req, g.last), timeout, what, next)
 		}
 		return nil, NetErr(req.URL.String(), timeout, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
 	if isTimeout(err) {
-		return nil, timeoutErr(req.URL.String(), timeout, fmt.Sprintf("%d %s and %s of the body arrived", resp.StatusCode,
+		return nil, timeoutErr(hop(req, g.last), timeout, fmt.Sprintf("%d %s and %s of the body arrived", resp.StatusCode,
 			http.StatusText(resp.StatusCode), fsx.HumanSize(int64(len(body)))), "raise --timeout: the server is slow, or the body has no end")
 	}
 	if err != nil {

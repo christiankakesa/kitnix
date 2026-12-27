@@ -3,6 +3,7 @@
 package httpget
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -98,6 +99,12 @@ func TestParseType(t *testing.T) {
 // The notes are for the pages they describe, and for no other.
 func TestTextNote(t *testing.T) {
 	t.Parallel()
+	pre := func(n int, line string) string { return "<pre>" + strings.Repeat(line+"\n", n) + "</pre>" }
+	var counting, years strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&counting, "%d\n", i+1)
+		fmt.Fprintf(&years, "<li><a href=/%d>%d</a></li>", 1960+i, 1960+i)
+	}
 	numbers := func(n, others int) string {
 		return strings.Repeat("<div>12.0/8.0</div>", n) + strings.Repeat("<p>text 1</p>", others)
 	}
@@ -111,6 +118,12 @@ func TestTextNote(t *testing.T) {
 		{"page", 200, "", "<p>text</p>", ""},
 		{"blank", 403, "", " \n", ""},
 		{"aws", 202, "X-Amzn-Waf-Action", "<script></script>", "bot check instead"},
+		{"aws_without_a_body", 202, "X-Amzn-Waf-Action", "", "bot check instead"},
+		{"captcha_on_a_missing_page", 404, "", "<h1>Page not found</h1><script src=recaptcha/api.js></script>", ""},
+		{"captcha_on_a_broken_page", 500, "", "<h1>Error</h1><script>captchaKey=1</script>", ""},
+		{"numbers_of_code_lines", 200, "", pre(60, "x := 1") + "<pre>" + counting.String() + "</pre>", ""},
+		{"list_of_years", 200, "", "<ul>" + years.String() + "</ul>", ""},
+		{"same_number_again", 200, "", pre(60, "7"), "many lines are a number alone"},
 		{"captcha_by_address", 403, "", "<title>a</title><script src=https://x.example/CAPTCHA.js></script>", "probably a bot check"},
 		{"captcha_in_a_normal_page", 200, "", "<h1>Sign in</h1><script src=captcha.js></script>", ""},
 		{"captcha_in_a_long_error_page", 403, "", strings.Repeat("<p>text</p>", 5) + "<script src=captcha.js></script>", ""},
@@ -146,9 +159,40 @@ func TestLinksBase(t *testing.T) {
 		"<base target=_top>":              "x <https://example.com/a/c>",
 		"<base href='/docs/'>":            "x <https://example.com/docs/c>",
 		"<base href='https://other.org'>": "x <https://other.org/c>",
+
+		"<base target=_top><base href='/docs/'><base href='/b/'>": "x <https://example.com/docs/c>",
+		"<base href='javascript:x'>":                              "x <https://example.com/a/c>",
 	} {
 		if got := strings.Join(HTMLText(base+"<a href=c>x</a>", page), "|"); got != want {
 			t.Errorf("%s: got %q, want %q", base, got, want)
+		}
+	}
+}
+
+// Addresses are read as browsers read them, and written so that kx can use them.
+func TestLinkAddresses(t *testing.T) {
+	t.Parallel()
+	page := &url.URL{Scheme: "https", Host: "a.example", Path: "/d/e", User: url.UserPassword("bob", "secret")}
+	for href, want := range map[string]string{
+		"/a?q=a b":          "https://a.example/a?q=a%20b",
+		"/a?x=<b>&amp;y=1":  "https://a.example/a?x=%3Cb%3E&y=1",
+		"/100%":             "https://a.example/100%25",
+		"/%%%zz%41":         "https://a.example/%25%25%25zz%41",
+		"1:2":               "https://a.example/d/1:2",
+		" /a\n\t/b ":        "https://a.example/a/b",
+		"?p=2":              "https://a.example/d/e?p=2",
+		"//b.example/é":     "https://b.example/%C3%A9",
+		"tel:+331":          "tel:+331",
+		"JavaScript:go()":   "",
+		"java\nscript:go()": "",
+		" #top":             "",
+		"http://[bad":       "",
+	} {
+		if want != "" {
+			want = " <" + want + ">"
+		}
+		if got := strings.Join(HTMLText(`<a href="`+href+`">x</a>`, page), "|"); got != "x"+want {
+			t.Errorf("%q: got %q, want %q", href, got, "x"+want)
 		}
 	}
 }
@@ -158,6 +202,7 @@ func TestLinksWithBlocks(t *testing.T) {
 	t.Parallel()
 	page := &url.URL{Scheme: "https", Host: "a.example"}
 	for src, want := range map[string]string{
+		"<pre><a href=x>b\n </a>\n<a href=y>c</a></pre>":                 "b <https://a.example/x>||c <https://a.example/y>",
 		"long text before <a href=x><p>block</p>c</a> after":             "long text before|block|c <https://a.example/x> after",
 		"before <a href=x><p>block</p></a> after":                        "before|block <https://a.example/x>|after",
 		"before <a href=x><p></p></a> after":                             "before|after",
@@ -178,9 +223,11 @@ func TestLinksWithBlocks(t *testing.T) {
 func TestManyLinks(t *testing.T) {
 	t.Parallel()
 	start := time.Now()
+	page := &url.URL{Scheme: "https", Host: "example.com"}
 	for _, link := range []string{"<a href=c>x</a>", "<a href=c>x </a>", "<a href=c><p>x</p></a>"} {
-		HTMLText(strings.Repeat(link, 200_000), &url.URL{Scheme: "https", Host: "example.com"})
+		HTMLText(strings.Repeat(link, 50_000), page)
 	}
+	HTMLText("<pre>"+strings.Repeat(" ", 2_000_000)+strings.Repeat("<a href=c>x</a>", 100_000), page)
 	if d := time.Since(start); d > 30*time.Second {
 		t.Errorf("took %v", d)
 	}

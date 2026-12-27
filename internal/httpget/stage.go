@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/http/httptrace"
 	"sync/atomic"
 	"time"
@@ -56,11 +57,27 @@ func (p *progress) watch(ctx context.Context) context.Context {
 }
 
 // explain says what a request that ran out of time was waiting for, and what to
-// do about it.
-func (p *progress) explain() (what, next string) {
+// do about it. Behind a proxy, the connection is one to the proxy, and what
+// happens beyond it cannot be seen.
+func (p *progress) explain(proxied bool) (what, next string) {
 	const slow = "raise --timeout if the server is just slow"
 	const down = "check the host and the port; the server may be down, or a firewall in the way"
-	switch stage(p.at.Load()) {
+	const proxy = "check the proxy (HTTP_PROXY, HTTPS_PROXY)"
+	at := stage(p.at.Load())
+	if proxied {
+		switch at {
+		case stageResolving:
+			return "the host name of the proxy is not resolved", proxy
+		case stageDialing:
+			return "no connection to the proxy", proxy
+		case stageDialed:
+			return "connected to the proxy, but not through it to the server", proxy + " and the host"
+		case stageReady:
+			return "connected to the proxy, but no answer came", slow + ", or " + proxy
+		case stageStart, stageAnswering:
+		}
+	}
+	switch at {
 	case stageResolving:
 		return "the host name is not resolved", "check the host name and your network"
 	case stageDialing:
@@ -70,10 +87,19 @@ func (p *progress) explain() (what, next string) {
 	case stageReady:
 		return "connected, but the server sent nothing", slow + "; it may also ignore programs that are not browsers"
 	case stageAnswering:
-		return "the server began to answer, but its headers have no end", slow
+		return "the server began to answer, but did not finish its headers", slow
 	case stageStart:
 	}
 	return "", slow
+}
+
+// hop names the URL that was asked for, and the one it led to if a request for
+// that ran out of time.
+func hop(first, last *http.Request) string {
+	if last == first {
+		return first.URL.String()
+	}
+	return first.URL.String() + " (redirected to " + last.URL.Redacted() + ")"
 }
 
 // isTimeout says whether err is that of a request that ran out of time.

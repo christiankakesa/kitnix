@@ -4,6 +4,7 @@ package httpget
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -23,11 +24,9 @@ func HTMLText(src string, page *url.URL) []string {
 	if err != nil {
 		return splitLines(src)
 	}
-	w := &textWriter{base: page}
-	if b := find(doc, atom.Base); b != nil && page != nil {
-		if u, err := page.Parse(strings.TrimSpace(attr(b, "href"))); err == nil {
-			w.base = u
-		}
+	w := &textWriter{}
+	if page != nil {
+		w.base = baseOf(doc, page)
 	}
 	if t := findTitle(doc); t != "" {
 		w.lines = append(w.lines, "title: "+t)
@@ -49,6 +48,7 @@ type textWriter struct {
 	lines []string
 	cur   strings.Builder
 	pre   int
+	blank int      // leading blanks of cur that address has seen
 	texts int      // written so far: a link without one is not shown
 	base  *url.URL // of the links; nil leaves their addresses out
 }
@@ -68,9 +68,7 @@ var block = map[atom.Atom]bool{
 }
 
 func (w *textWriter) flush() {
-	s := strings.TrimSpace(w.cur.String())
-	w.cur.Reset()
-	if s != "" {
+	if s := strings.TrimSpace(w.take()); s != "" {
 		w.lines = append(w.lines, s)
 	}
 }
@@ -82,8 +80,7 @@ func (w *textWriter) walk(n *html.Node) {
 			parts := strings.Split(n.Data, "\n")
 			for i, p := range parts {
 				if i > 0 {
-					w.lines = append(w.lines, strings.TrimRight(w.cur.String(), " \t"))
-					w.cur.Reset()
+					w.lines = append(w.lines, strings.TrimRight(w.take(), " \t"))
 				}
 				w.cur.WriteString(p)
 			}
@@ -149,8 +146,7 @@ func (w *textWriter) walk(n *html.Node) {
 	}
 	if n.DataAtom == atom.Pre {
 		w.pre--
-		w.lines = append(w.lines, strings.TrimRight(w.cur.String(), " \t"))
-		w.cur.Reset()
+		w.lines = append(w.lines, strings.TrimRight(w.take(), " \t"))
 		return
 	}
 	if isBlock {
@@ -158,21 +154,85 @@ func (w *textWriter) walk(n *html.Node) {
 	}
 }
 
+// take ends the line that is being written, and returns it.
+func (w *textWriter) take() string {
+	s := w.cur.String()
+	w.cur.Reset()
+	w.blank = 0
+	return s
+}
+
+// escapeURL is for what net/url leaves in a query as it is.
+var escapeURL = strings.NewReplacer(" ", "%20", "<", "%3C", ">", "%3E", `"`, "%22")
+
+var (
+	inURL        = strings.NewReplacer("\t", "", "\n", "", "\r", "")
+	loosePercent = regexp.MustCompile(`%([0-9A-Fa-f]?(?:[^0-9A-Fa-f]|$))`)
+	scheme       = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+)
+
+// resolve reads an address as browsers do, which take more than net/url.
+func resolve(base *url.URL, href string) (*url.URL, error) {
+	href = inURL.Replace(strings.TrimSpace(href))
+	u, err := base.Parse(href)
+	if err == nil {
+		return u, nil
+	}
+	for loosePercent.MatchString(href) { // each pass may leave one next to another
+		href = loosePercent.ReplaceAllString(href, "%25$1")
+	}
+	if !scheme.MatchString(href) && !strings.HasPrefix(href, "/") {
+		href = "./" + href // "1:2" is a path
+	}
+	return base.Parse(href)
+}
+
+// baseOf returns what the addresses in a page are relative to: the first <base>
+// with an address that can be one, or the page.
+func baseOf(n *html.Node, page *url.URL) *url.URL {
+	own := *page
+	own.User = nil // a password is not repeated in each link
+	var search func(n *html.Node) *url.URL
+	search = func(n *html.Node) *url.URL {
+		if n.Type == html.ElementNode && n.DataAtom == atom.Base {
+			if href, ok := attrOK(n, "href"); ok {
+				if u, err := resolve(&own, href); err == nil && u.Host != "" {
+					return u
+				}
+				return &own
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if u := search(c); u != nil {
+				return u
+			}
+		}
+		return nil
+	}
+	if u := search(n); u != nil {
+		return u
+	}
+	return &own
+}
+
 // address writes where a link leads, after its text: on the line that is being
 // written, or on the last one if the text was in blocks. A place in the same page
 // is no address, and a script neither.
 func (w *textWriter) address(href string) {
-	href = strings.TrimSpace(href)
-	if href == "" || href[0] == '#' {
+	if strings.HasPrefix(strings.TrimSpace(href), "#") || strings.TrimSpace(href) == "" {
 		return
 	}
-	u, err := w.base.Parse(href)
+	u, err := resolve(w.base, href)
 	if err != nil || u.Scheme == "javascript" || u.Scheme == "data" {
 		return
 	}
-	to := "<" + u.String() + ">"
-	switch s := w.cur.String(); {
-	case strings.TrimLeft(s, " \t") == "" && len(w.lines) > 0:
+	to := "<" + escapeURL.Replace(u.String()) + ">"
+	s := w.cur.String()
+	for w.blank < len(s) && (s[w.blank] == ' ' || s[w.blank] == '\t') {
+		w.blank++
+	}
+	switch {
+	case w.blank == len(s) && len(w.lines) > 0:
 		w.lines[len(w.lines)-1] += " " + to
 	case strings.HasSuffix(s, " "):
 		w.cur.WriteString(to + " ")
