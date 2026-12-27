@@ -1,0 +1,3 @@
+$ kx diff x.bin x.bin
+identical: x.bin and x.bin (5 B)
+[exit 0]

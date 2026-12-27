@@ -42,7 +42,8 @@ is bounded, numbered and stable.
 it, call it together with other work, not in a step of its own.
 
 - Files: `kx read f --lines 40:80`, `kx search 'regex' [paths] -g '*.go'`,
-  `kx tree [dir]`, `kx symbols f` (outline of code), `kx edit f --old 'exact
+  `kx tree [dir]`, `kx diff a b` (files or folders), `kx symbols f` (outline of
+  code), `kx edit f --old 'exact
   text' --new 'text'`. Several edits or files, all or nothing: `kx edit --stdin`
   with whole lines under `@@@ file f`, `@@@ old`, `@@@ new`
 - Data: `kx json f ['jq query']`, the same for `yaml` and `csv`; without a query,

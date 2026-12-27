@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -193,7 +194,7 @@ func (in *Input) Path(p string) string {
 	if p == "" {
 		p = "."
 	}
-	if filepath.IsAbs(p) || in.Dir == "" {
+	if filepath.IsAbs(p) || in.Dir == "" || p == os.DevNull { // on Windows it has no folder
 		return p
 	}
 	return filepath.Join(in.Dir, p)

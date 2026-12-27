@@ -1,0 +1,8 @@
+$ kx diff old/ ./new --hidden --no-ignore --limit 3
+differ: 6 in both but not the same, 2 only in old/, 3 only in ./new; 2 the same
+only in ./new: .env (1 B)
+only in old/: .gitignore (17 B)
+differs: b.bin (2 B and 3 B)
+never compared: .git folders
+… truncated: entries 1-3 of 11 shown. next: kx diff old/ ./new --hidden --no-ignore --limit 3 --offset 3
+[exit 1]

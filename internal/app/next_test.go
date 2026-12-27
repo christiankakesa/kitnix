@@ -62,6 +62,7 @@ func TestNextShowsAll(t *testing.T) {
 		{"search", "item", "a b.txt"}, {"search", "item", "a b.txt", "--limit", "5000"}, {"search", "--limit", "5000", "--", "- item", "a b.txt"},
 		{"search", "item0.*", "a b.txt", "a.go", "--limit", "5000", "--max-per-file", "9999", "-C", "0"},
 		{"symbols", "a.go"}, {"symbols", "a.go", "--limit", "600"},
+		{"diff", os.DevNull, "a b.txt"}, {"diff", "a.go", os.DevNull, "--limit", "5000"},
 		{"json", "list.json", ".[]"}, {"json", "list.json", ".[]", "--limit", "5000"}, {"json", "keys.json", "--limit", "300"},
 	} {
 		for _, asJSON := range []bool{false, true} {
@@ -74,7 +75,7 @@ func TestNextShowsAll(t *testing.T) {
 			pages := 0
 			for ; call != nil && pages < 60; pages++ {
 				o := testutil.Exec(t, app.Registry(), dir, call...)
-				if o.Code != core.ExitOK {
+				if o.Code != core.ExitOK && (args[0] != "diff" || o.Code != core.ExitNoMatch) {
 					t.Fatalf("%q: exit %d: %s%s", call, o.Code, o.Stdout, o.Stderr)
 				}
 				body, next := o.Stdout, ""

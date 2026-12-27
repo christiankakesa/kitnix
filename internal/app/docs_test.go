@@ -164,12 +164,13 @@ func TestAgentFilesMatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		text := strings.ReplaceAll(string(b), "\r\n", "\n") // as git has it, also on Windows
 		// Every session of an agent pays for this text. What an agent needs to
 		// know about one command belongs in kx help.
-		if len(b) > 3500 {
-			t.Errorf("%s: %d bytes, want at most 3500", name, len(b))
+		if len(text) > 3500 {
+			t.Errorf("%s: %d bytes, want at most 3500", name, len(text))
 		}
-		_, body, ok := strings.Cut(strings.ReplaceAll(string(b), "\r\n", "\n"), start)
+		_, body, ok := strings.Cut(text, start)
 		switch {
 		case !ok:
 			t.Errorf("%s: no line with %q", name, start)

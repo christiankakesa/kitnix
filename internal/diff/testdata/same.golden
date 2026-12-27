@@ -1,0 +1,3 @@
+$ kx diff a.txt copy.txt
+identical: a.txt and copy.txt (30 lines, 231 B)
+[exit 0]

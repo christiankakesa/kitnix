@@ -1,0 +1,3 @@
+$ kx diff a.txt -
+identical: a.txt and stdin (30 lines, 231 B)
+[exit 0]

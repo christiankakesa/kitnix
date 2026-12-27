@@ -67,6 +67,20 @@ func TestParseArgs(t *testing.T) {
 	}
 }
 
+// Short flags can be written together, the last one with its value.
+func TestParseArgsGrouped(t *testing.T) {
+	for _, argv := range [][]string{{"A", "-xg*.go"}, {"-xg", "*.go", "A"}, {"-xg=*.go", "A"}} {
+		in, err := core.ParseArgs(testCmd(), argv)
+		if err != nil {
+			t.Errorf("%q: %v", argv, err)
+			continue
+		}
+		if !in.Bool("x") || strings.Join(in.Strings("glob"), ",") != "*.go" || strings.Join(in.Args, ",") != "A" {
+			t.Errorf("%q: x %v, glob %q, args %q", argv, in.Bool("x"), in.Strings("glob"), in.Args)
+		}
+	}
+}
+
 func TestParseArgsErrors(t *testing.T) {
 	cases := map[string][]string{
 		"missing argument <a>": {},
@@ -75,6 +89,8 @@ func TestParseArgsErrors(t *testing.T) {
 		"is not an integer":    {"A", "--n", "x"},
 		"must be positive":     {"A", "--limit", "0"},
 		"takes no value":       {"A", "-xy"},
+		"-x given twice":       {"A", "-xx"},
+		`(got "-xxz")`:         {"A", "-xxz"},
 		// Issue #4: a single-value flag given twice fails instead of keeping the last.
 		"flag --lines given twice (1:2, then 5:6)": {"A", "--lines", "1:2", "--lines", "5:6"},
 		"flag --n given twice (3, then 4)":         {"A", "--n=3", "--n", "4"},

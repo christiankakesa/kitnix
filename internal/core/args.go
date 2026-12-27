@@ -13,6 +13,18 @@ import (
 	"time"
 )
 
+// grouped reports whether s is short flags without a value, of which the last one
+// can be a flag with its value.
+func grouped(cmd *Command, s string) bool {
+	for i := range s {
+		f := cmd.flagByShort(s[i : i+1])
+		if f == nil || f.Kind != Bool {
+			return f != nil
+		}
+	}
+	return true
+}
+
 // ParseArgs parses argv (everything after the command name) for cmd.
 // Flags may appear before, between or after positional arguments.
 // "--" ends flag parsing. For Raw commands, the first positional ends it too.
@@ -52,6 +64,11 @@ func ParseArgs(cmd *Command, argv []string) (*Input, error) {
 			}
 			f = cmd.flagByShort(name)
 			if f != nil && f.Kind == Bool && hasVal {
+				if grouped(cmd, a[2:]) { // -xy is -x -y
+					argv = slices.Concat(argv[:i], []string{"-" + name, "-" + a[2:]}, argv[i+1:])
+					i--
+					continue
+				}
 				return nil, UsageErr(helpHint(cmd), "flag -%s takes no value (got %q)", name, a)
 			}
 		}

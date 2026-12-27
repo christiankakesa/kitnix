@@ -1,0 +1,5 @@
+$ kx diff sub b.txt
+[stderr]
+error: sub is a folder and b.txt is not
+next: compare two files or two folders
+[exit 2]

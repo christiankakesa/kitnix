@@ -1,0 +1,4 @@
+$ kx diff x.png y.png
+differ: x.png (10 B) and y.png (10 B), binary, first at byte 10
+to compare the pixels: kx img compare x.png y.png
+[exit 1]

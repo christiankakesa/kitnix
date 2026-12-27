@@ -8,7 +8,7 @@ in four aspects: Files, Data, Media and Run.
 |---|---|
 | install, update or remove kx | [install.md](install.md) |
 | connect kx to my coding agent | [agents](agents/README.md) |
-| read, search, edit or outline code | [Files](commands/files.md) |
+| read, search, edit, compare or outline code | [Files](commands/files.md) |
 | query JSON, YAML or CSV, or fetch a URL | [Data](commands/data.md) |
 | work with images, video, audio or SVG | [Media](commands/media.md) |
 | run programs, or a small Go script | [Run](commands/run.md) |

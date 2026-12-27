@@ -1,0 +1,5 @@
+$ kx diff - -
+[stderr]
+error: stdin cannot be both sides
+next: name a file for one of the two
+[exit 2]

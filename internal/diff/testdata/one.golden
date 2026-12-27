@@ -1,0 +1,5 @@
+$ kx diff a.txt
+[stderr]
+error: missing argument <b>
+next: kx help diff
+[exit 2]

@@ -1,0 +1,4 @@
+$ kx diff mark.txt a.txt
+differ, but all lines have the same text: mark.txt and a.txt (30 lines)
+only mark.txt starts with a byte order mark
+[exit 1]

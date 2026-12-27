@@ -1,0 +1,5 @@
+$ kx diff old new -q
+differ: 6 in both but not the same, 1 only in old, 2 only in new; 2 the same
+left out: 2 paths, ignored or dot files (--no-ignore, --hidden)
+never compared: .git folders
+[exit 1]

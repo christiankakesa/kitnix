@@ -1,6 +1,6 @@
-# Files: read, search and change code
+# Files: read, search, compare and change code
 
-`read`, `search`, `tree`, `edit` and `symbols`. Directories are read with their
+`read`, `search`, `tree`, `edit`, `diff` and `symbols`. Directories are read with their
 `.gitignore`; `--no-ignore` and `--hidden` include the rest.
 
 ## read
@@ -154,6 +154,51 @@ another checkout than the one you work in: then pass absolute paths.
 
 `--dry-run` checks without writing, and `--show` prints the changed lines. Files
 with Windows line endings keep them, even when the text you pass has none.
+
+## diff
+
+```sh
+kx diff old.txt new.txt
+kx diff build-1 build-2                  # two folders
+git show HEAD:a.go | kx diff - a.go      # - is stdin
+kx diff old.txt new.txt -q               # the first line only
+```
+
+The exit code is 0 when the two are identical, byte for byte, and 1 when they
+differ. The first line says which, and how much:
+
+```console
+$ kx diff a.txt b.txt
+differ: -1 +2 lines in 2 places (- a.txt: 30 lines, + b.txt: 31 lines)
+@@ -8,5 +8,5 @@
+ 8	line 8
+ 9	line 9
+-10	line 10
++10	line ten
+ 11	line 11
+ 12	line 12
+@@ -29,2 +29,3 @@
+ 29	line 29
+ 30	line 30
++31	more
+```
+
+Lines with `-` have their number in the first file, all others in the second. A long
+line is cut around its first difference. A line at the end says what the lines do not
+show: other line endings, a byte order mark, no newline at the end, or changes in
+spaces only. Of binary files, and of files over 10 MB or 500,000 lines, it says where
+the first difference is.
+
+For folders, it lists what is only in one of them and which files differ, with the
+number of lines. A folder that only one of them has is one line. Dot files are left out,
+and files that the ignore files of both folders name; a line at the end says how many, and
+`--hidden` and `--no-ignore` include them. Version control folders such as `.git` are
+never compared. Links are not followed: two links are the same if they lead to the same
+path. Names must be the same to the letter, on Windows and macOS too. When nothing
+differs but something could not be read, the exit code is 3; when everything is left
+out, 4.
+
+For the versions of a file in a git repository, `git diff` stays the tool.
 
 ## symbols
 

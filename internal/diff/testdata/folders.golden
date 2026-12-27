@@ -1,0 +1,14 @@
+$ kx diff old new
+differ: 6 in both but not the same, 1 only in old, 2 only in new; 2 the same
+differs: b.bin (2 B and 3 B)
+differs: crlf (line endings: 30 lines with the same text, CRLF in new and LF in old)
+only in old: gone (1 B)
+other type: lib (folder in old, file in new)
+only in new: more/ (2 files)
+only in new: more.txt (1 B)
+differs: out.log (-1 +1 lines)
+differs: s/a.go (-2 +1 lines)
+differs: s.go (-1 +1 lines)
+left out: 2 paths, ignored or dot files (--no-ignore, --hidden)
+never compared: .git folders
+[exit 1]
