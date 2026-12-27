@@ -26,6 +26,9 @@ func check(t *testing.T, a, b []string, hunks []hunk) int {
 		if n > 0 && h.a0 == i && n < len(hunks) {
 			t.Fatalf("%q\n%q\n%v: place %d touches the one before", a, b, hunks, n)
 		}
+		if n < len(hunks) && h.a1 < len(a) && h.b1 < len(b) && (h.a0 == h.a1 && b[h.b0] == b[h.b1] || h.b0 == h.b1 && a[h.a0] == a[h.a1]) {
+			t.Fatalf("%q\n%q\n%v: place %d can go further down", a, b, hunks, n)
+		}
 		i, j = h.a1, h.b1
 		changed += h.a1 - h.a0 + h.b1 - h.b0
 	}
@@ -94,7 +97,7 @@ func FuzzCompareLines(f *testing.F) {
 // Large texts with the same lines in another order are the worst case.
 func TestCompareLinesLarge(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
-	a := make([]string, 200_000)
+	a := make([]string, 40_000) // far more than maxCost
 	for i := range a {
 		a[i] = fmt.Sprint(i)
 	}

@@ -94,7 +94,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 
 	var sides [2]*side
 	for i, name := range names {
-		var r io.Reader = in.Stdin
+		r := in.Stdin
 		if piped(i) {
 			name = "stdin"
 		} else {
