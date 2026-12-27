@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/steps -s '{"id":2,"method":"click"}' --wait-for 1=
+[stderr]
+error: bad --wait-for 1=
+next: start with the number of the --send, e.g. --wait-for '2=.method == "Page.loadEventFired"'
+[exit 2]

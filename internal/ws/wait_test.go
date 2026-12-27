@@ -43,17 +43,19 @@ func TestWaitFailedWrite(t *testing.T) {
 	for _, c := range []struct {
 		name, second string
 		o            options
+		waitFor      []string
 	}{
-		{"talk_until_met_early_fails", `{"id":2}`, options{until: isOne, untilSrc: ".id == 1"}},
-		{"talk_count_met_early_fails", `{"id":2}`, options{count: 1}},
-		{"talk_last_without_id_fails", `{"method":"n"}`, options{replies: true}},
+		{"talk_until_met_early_fails", `{"id":2}`, options{until: isOne, untilSrc: ".id == 1"}, nil},
+		{"talk_count_met_early_fails", `{"id":2}`, options{count: 1}, nil},
+		{"talk_last_without_id_fails", `{"method":"n"}`, options{replies: true}, nil},
+		{"talk_wait_for_met_fails", `{"method":"n"}`, options{replies: true}, []string{"1=.result == 1"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			o := c.o
 			o.send = []string{`{"id":1}`, c.second}
 			var err error
-			if o.turns, err = newTurns(o.send); err != nil {
+			if o.turns, err = newTurns(o.send, c.waitFor); err != nil {
 				t.Fatal(err)
 			}
 			r, w := io.Pipe()

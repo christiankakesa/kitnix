@@ -154,6 +154,16 @@ it is done. `--wait` sends each message only after the reply to the one before:
 kx ws ws://127.0.0.1:9222/devtools/page/ID --wait -s '{"id":1,"method":"Runtime.evaluate","params":{"expression":"scrollTo(0, 700)"}}' -s '{"id":2,"method":"Page.captureScreenshot"}' --until '.id == 2' --jq .result.data --base64 -o shot.png
 ```
 
+The reply to a click or to `Page.navigate` comes before the new page is there.
+`--wait-for N=COND` also waits, after the `-s` with that number (the first is 1), for a
+message the jq condition is true for. Here a page is measured at the size of a phone,
+then the one its link leads to, then the first again. The size ends with the
+connection, so it takes one call:
+
+```sh
+kx ws ws://127.0.0.1:9222/devtools/page/ID -s '{"id":1,"method":"Page.enable"}' -s '{"id":2,"method":"Emulation.setDeviceMetricsOverride","params":{"width":390,"height":844,"deviceScaleFactor":1,"mobile":true}}' -s '{"id":3,"method":"Runtime.evaluate","params":{"expression":"document.querySelector(\"a\").click()"}}' -s '{"id":4,"method":"Runtime.evaluate","params":{"expression":"document.title + \" \" + innerWidth"}}' -s '{"id":5,"method":"Runtime.evaluate","params":{"expression":"history.back()"}}' -s '{"id":6,"method":"Runtime.evaluate","params":{"expression":"document.title + \" \" + innerWidth"}}' --wait-for '3=.method == "Page.loadEventFired"' --wait-for '5=.method == "Page.loadEventFired" or .params.type == "BackForwardCacheRestore"' --jq 'select(.id == 4 or .id == 6).result.result.value'
+```
+
 `--rawfile name=file` binds `$name` to the text of a file, as in jq. Each `-s` is then
 a jq expression for one message, so a script of several lines needs no escaping:
 
@@ -166,15 +176,25 @@ order mark it may start with.
 
 - With `--wait`, the reply is the JSON message with the same `id` and without a
   `method`, so give each message its own `id`. One without an `id` is not waited for;
-  at least one must have it. If a reply has an `.error`, what comes after it is not
+  without `--wait-for`, at least one must have it. If a reply has an `.error`, what comes after it is not
   sent, and the exit code is 7. An exception in a script is no such error: DevTools
   reports it in `.result.exceptionDetails`.
 - `--wait` alone ends at the last reply, or once all is sent if the last message has
   no `id`. If `--until` or `--count` is met earlier, the rest is still sent in order.
+- `--wait-for` turns `--wait` on. The reply and the message may come in either order.
+  Wait for each event a step causes: one that comes late counts for the next step.
+  After the last `-s` it says when to stop, so it does not go with `--until` or
+  `--count` there, and an error reply is exit code 7.
+- Going back, Chrome may restore the page from its cache. It then sends no
+  `Page.loadEventFired`, but a `Page.frameNavigated` with the type
+  `BackForwardCacheRestore`.
+- DevTools sends page events only once `Page.enable` is done. If it goes out at once
+  with a quick `Page.navigate`, such as to `about:blank`, `Page.loadEventFired` never
+  comes: use `--wait` or `--wait-for`.
 - Without `--until` and `--wait`, each message counts as an answer, events included.
   When events are on, name the answer with `--until`.
 - An error reply is an answer too, with exit code 0: look at its `.error`. Only
-  `--wait` stops at one that is not the last.
+  `--wait` stops at one that is not the last, and `--wait-for` at the last too.
 - Each call is a new connection. Send what belongs together, such as
   `Page.enable` and `Page.reload`, in one call with several `-s`.
 - No `Origin` header is sent, as DevTools refuses unknown ones. For a server that

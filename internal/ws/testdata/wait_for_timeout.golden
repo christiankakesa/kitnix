@@ -1,0 +1,7 @@
+$ kx ws ws://$HOST/steps -s '{"id":1,"method":"slow"}' -s '{"id":9,"method":"shot"}' --wait-for '1=.method == "loaded"' -t 2s
+sent 1, received 2 messages, 61 B in D
+{"id":1,"method":"ping"}
+{"id":1,"error":null,"result":"slow"}
+only 1 of 2 messages were sent
+timeout after 2s, still waiting for a message matching --wait-for '1=.method == "loaded"'. next: check what was sent, or raise --timeout
+[exit 6]

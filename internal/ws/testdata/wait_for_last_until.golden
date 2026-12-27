@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/steps -s '{"id":2,"method":"click"}' --wait-for '1=.method == "loaded"' -u '.id == 2'
+[stderr]
+error: --wait-for 1 is for the last --send, after which --until or --count decides when to stop
+next: leave one of them out
+[exit 2]

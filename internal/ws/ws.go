@@ -40,7 +40,9 @@ func Command() *core.Command {
 			{Name: "send", Short: "s", Kind: core.Strings, Verbatim: true, Usage: "text message to send; repeatable, sent in order, all at once. With --rawfile name=file it is a jq expression, in which $name is the file's text"},
 			// Not in the help: --send names it.
 			{Name: "rawfile", Kind: core.Strings, Usage: "name=file: bind $name to the file's text, for --send", Hidden: true},
-			{Name: "wait", Kind: core.Bool, Usage: "send each message after the reply to the one before, which has the same id; an error reply ends it, exit 7"},
+			{Name: "wait", Kind: core.Bool, Usage: "send each message after the reply to the one before, which has the same id; an error reply ends it, exit 7. --wait-for '2=COND': after --send 2, also wait for a message this jq condition is true for"},
+			// Not in the help: --wait names it.
+			{Name: "wait-for", Kind: core.Strings, Verbatim: true, Usage: "N=COND: as --wait, and after --send N also wait for a message this jq condition is true for; repeatable", Hidden: true},
 			{Name: "until", Short: "u", Kind: core.String, Usage: "stop at the first message this jq condition is true for; use it when events are on"},
 			{Name: "count", Short: "n", Kind: core.Int, Usage: "stop after N messages (default one per --send, events count; with --wait, at the last reply; 0 = listen until --timeout)"},
 			{Name: "jq", Kind: core.String, Usage: "jq query on each message; with --until, on the matching one only. An error reply exits 0: look at its .error"},
@@ -69,7 +71,7 @@ const (
 	stopTimeout = "timeout"
 	stopLimit   = "limit"
 	stopError   = "error"
-	stopReplies = "replies" // --wait: the last reply is there
+	stopReplies = "replies" // --wait: the last message is done
 	stopRefused = "refused" // --wait: a reply was an error
 )
 
@@ -113,14 +115,17 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 			return nil, err
 		}
 	}
-	if in.Bool("wait") {
-		if o.turns, err = newTurns(o.send); err != nil {
+	if in.Bool("wait") || in.IsSet("wait-for") {
+		if o.turns, err = newTurns(o.send, in.Strings("wait-for")); err != nil {
 			return nil, err
 		}
 	} else if !in.IsSet("count") && o.untilSrc == "" {
 		o.count = max(1, len(o.send))
 	}
 	o.replies = o.turns != nil && !in.IsSet("count") && o.untilSrc == ""
+	if n := len(o.send); in.IsSet("wait-for") && !o.replies && o.turns.conds[n-1] != nil {
+		return nil, core.UsageErr("leave one of them out", "--wait-for %d is for the last --send, after which --until or --count decides when to stop", n)
+	}
 	if in.Bool("base64") && (in.String("jq") == "" || in.String("out") == "") {
 		return nil, core.UsageErr("add --jq '.result.data' -o FILE", "--base64 needs --jq and --out")
 	}
@@ -231,8 +236,8 @@ func talk(ctx context.Context, c *conn, o options) *session {
 
 	open := true // no error from the reader yet
 	var allSent chan struct{}
-	if o.replies && o.turns.ids[o.turns.last()] == nil {
-		allSent = sending // there is no reply to the last one
+	if o.replies && !o.turns.awaited(o.turns.last()) {
+		allSent = sending // nothing is to come after the last one
 	}
 	for s.stop == "" {
 		select {
@@ -249,7 +254,7 @@ func talk(ctx context.Context, c *conn, o options) *session {
 			s.msgs = append(s.msgs, it.m)
 			s.bytes += int64(len(it.m.data))
 			value := it.m.decoded()
-			ended := o.turns != nil && o.turns.got(it.m, value)
+			ended := o.turns != nil && o.turns.got(ctx, it.m, value)
 			switch {
 			case ended && o.turns.refused != "":
 				s.stop = stopRefused
@@ -282,7 +287,7 @@ func talk(ctx context.Context, c *conn, o options) *session {
 					cut, cutErr = stopFor(it.err), it.err
 					break drain
 				}
-				if o.turns != nil && o.turns.got(it.m, it.m.decoded()) && o.turns.refused != "" {
+				if o.turns != nil && o.turns.got(ctx, it.m, it.m.decoded()) && o.turns.refused != "" {
 					cut = stopRefused
 					break drain
 				}
