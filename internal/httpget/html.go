@@ -181,10 +181,11 @@ func resolve(base *url.URL, href string) (*url.URL, error) {
 	for loosePercent.MatchString(href) { // each pass may leave one next to another
 		href = loosePercent.ReplaceAllString(href, "%25$1")
 	}
-	if !scheme.MatchString(href) && !strings.HasPrefix(href, "/") {
-		href = "./" + href // "1:2" is a path
+	u, err = base.Parse(href)
+	if err != nil && !scheme.MatchString(href) && !strings.HasPrefix(href, "/") {
+		u, err = base.Parse("./" + href) // "1:2" is a path
 	}
-	return base.Parse(href)
+	return u, err
 }
 
 // baseOf returns what the addresses in a page are relative to: the first <base>

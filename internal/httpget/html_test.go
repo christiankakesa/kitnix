@@ -100,9 +100,10 @@ func TestParseType(t *testing.T) {
 func TestTextNote(t *testing.T) {
 	t.Parallel()
 	pre := func(n int, line string) string { return "<pre>" + strings.Repeat(line+"\n", n) + "</pre>" }
-	var counting, years strings.Builder
+	var counting, padded, years strings.Builder
 	for i := range 60 {
 		fmt.Fprintf(&counting, "%d\n", i+1)
+		fmt.Fprintf(&padded, "%3d\n", i+1)
 		fmt.Fprintf(&years, "<li><a href=/%d>%d</a></li>", 1960+i, 1960+i)
 	}
 	numbers := func(n, others int) string {
@@ -122,6 +123,7 @@ func TestTextNote(t *testing.T) {
 		{"captcha_on_a_missing_page", 404, "", "<h1>Page not found</h1><script src=recaptcha/api.js></script>", ""},
 		{"captcha_on_a_broken_page", 500, "", "<h1>Error</h1><script>captchaKey=1</script>", ""},
 		{"numbers_of_code_lines", 200, "", pre(60, "x := 1") + "<pre>" + counting.String() + "</pre>", ""},
+		{"padded_numbers_of_code_lines", 200, "", pre(60, "x := 1") + "<pre>" + padded.String() + "</pre>", ""},
 		{"list_of_years", 200, "", "<ul>" + years.String() + "</ul>", ""},
 		{"same_number_again", 200, "", pre(60, "7"), "many lines are a number alone"},
 		{"captcha_by_address", 403, "", "<title>a</title><script src=https://x.example/CAPTCHA.js></script>", "probably a bot check"},
@@ -181,6 +183,8 @@ func TestLinkAddresses(t *testing.T) {
 		"1:2":               "https://a.example/d/1:2",
 		" /a\n\t/b ":        "https://a.example/a/b",
 		"?p=2":              "https://a.example/d/e?p=2",
+		"?p=2#100%":         "https://a.example/d/e?p=2#100%25",
+		"1:100%":            "https://a.example/d/1:100%25",
 		"//b.example/é":     "https://b.example/%C3%A9",
 		"tel:+331":          "tel:+331",
 		"JavaScript:go()":   "",

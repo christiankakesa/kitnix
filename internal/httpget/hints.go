@@ -98,7 +98,7 @@ var bareNumber = regexp.MustCompile(`^[-+−–—0-9.,/()%~ ]*[0-9][-+−–—
 func bareNumbers(lines []string) string {
 	n, last := 0, -1
 	for _, l := range lines {
-		v, err := strconv.Atoi(l)
+		v, err := strconv.Atoi(strings.TrimSpace(l)) // line numbers may be padded
 		if err != nil {
 			v = -1
 		}
