@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/testutil"
@@ -35,6 +36,65 @@ func TestGolden(t *testing.T) {
 		{Name: "missing", Args: []string{"tree", "nope"}},
 		{Name: "json", Args: []string{"tree", "util", "--json", "-d", "1"}},
 	}, nil)
+}
+
+// timed makes a folder whose files have known times, in a zone that is not that
+// of the machine. Two of them have the same time, and two the same second.
+func timed(t *testing.T) string {
+	t.Helper()
+	zone := time.Local
+	time.Local = time.FixedZone("", 2*60*60)
+	t.Cleanup(func() { time.Local = zone })
+	dir := t.TempDir()
+	start := time.Date(2026, 3, 1, 23, 30, 0, 0, time.UTC)
+	for name, minutes := range map[string]float64{"z.go": 50.01, "old.go": 0, "tie_b.go": 10, "tie_a.go": 10, "src/new.go": 50, "src/deep/far/newest.txt": 60, "src/deep/x.go": 20} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("text\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		at := start.Add(time.Duration(minutes * float64(time.Minute)))
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestTimes(t *testing.T) {
+	dir := timed(t)
+	testutil.RunGolden(t, app.Registry(), dir, []testutil.Case{
+		{Name: "times", Args: []string{"tree", "--times"}},
+		{Name: "times_below_depth", Args: []string{"tree", "--times", "-d", "1", "--dirs"}},
+		{Name: "times_max_entries", Args: []string{"tree", "--times", "-d", "1", "--max-entries", "1"}},
+		{Name: "times_several", Args: []string{"tree", "src/deep", "empty", "--times"}},
+		{Name: "times_json", Args: []string{"tree", "--times", "-d", "1", "--json"}},
+		{Name: "times_glob", Args: []string{"tree", "--times", "-g", "*.go"}},
+		{Name: "times_glob_paged", Args: []string{"tree", "--times", "-g", "*.go", "--limit", "2", "--offset", "2"}},
+		{Name: "times_glob_json", Args: []string{"tree", "src", "--times", "-g", "*", "--json"}},
+		{Name: "times_glob_none", Args: []string{"tree", "--times", "-g", "*.rs"}},
+	}, func(s string) string {
+		return testutil.Mask(s, `now \d{4}-\d\d-\d\d \d\d:\d\d:\d\d \+0200`, "now NOW", `"now":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?\+02:00"`, `"now":"NOW"`)
+	})
+}
+
+// A link has no time: its own says nothing about the file it leads to.
+func TestTimesLink(t *testing.T) {
+	dir := timed(t)
+	if err := os.Symlink("old.go", filepath.Join(dir, "link.go")); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	for _, args := range [][]string{{"tree", "--times"}, {"tree", "--times", "-g", "*.go"}} {
+		o := testutil.Exec(t, app.Registry(), dir, args...)
+		if !strings.Contains(o.Stdout, "link.go@\n") {
+			t.Errorf("%q: %s", args, o.Stdout)
+		}
+	}
 }
 
 // Version control directories are never walked, and the output must say so,

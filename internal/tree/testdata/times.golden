@@ -1,0 +1,12 @@
+$ kx tree --times
+. 7 files, 35 B  2026-03-02 02:30:00
+empty/ empty
+src/ 3 files, 15 B  2026-03-02 02:30:00
+  deep/ 2 files, 10 B  2026-03-02 02:30:00
+  new.go 5 B  2026-03-02 02:20:00
+old.go 5 B  2026-03-02 01:30:00
+tie_a.go 5 B  2026-03-02 01:40:00
+tie_b.go 5 B  2026-03-02 01:40:00
+z.go 5 B  2026-03-02 02:20:00
+last change of each file, and of the newest one in a folder; now NOW
+[exit 0]

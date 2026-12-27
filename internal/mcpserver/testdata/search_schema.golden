@@ -2,11 +2,11 @@
   "additionalProperties": false,
   "properties": {
     "after": {
-      "description": "lines after matches",
+      "description": "lines after",
       "type": "integer"
     },
     "before": {
-      "description": "lines before matches",
+      "description": "lines before",
       "type": "integer"
     },
     "context": {
@@ -22,7 +22,7 @@
       "type": "boolean"
     },
     "fixed": {
-      "description": "literal text, not a regex",
+      "description": "literal text",
       "type": "boolean"
     },
     "glob": {
@@ -68,7 +68,7 @@
       "type": "integer"
     },
     "only_matching": {
-      "description": "the matches, without their lines",
+      "description": "only the matches",
       "type": "boolean"
     },
     "path": {
@@ -94,7 +94,7 @@
       "type": "integer"
     },
     "word": {
-      "description": "whole words only",
+      "description": "whole words",
       "type": "boolean"
     }
   },

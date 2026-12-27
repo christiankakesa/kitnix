@@ -1,0 +1,8 @@
+$ kx tree src/deep empty --times
+src/deep 2 files, 10 B  2026-03-02 02:30:00
+  far/ 1 file, 5 B  2026-03-02 02:30:00
+    newest.txt 5 B  2026-03-02 02:30:00
+  x.go 5 B  2026-03-02 01:50:00
+empty empty
+last change of each file, and of the newest one in a folder; now NOW
+[exit 0]
