@@ -174,7 +174,7 @@ the first difference is.
 
 For folders, it lists what is only in one of them and which files differ, with the
 number of lines. A folder that only one of them has is one line. Dot files are left out,
-and files that the ignore files of both folders name; the last line says how many, and
+and files that the ignore files of both folders name; a line at the end says how many, and
 `--hidden` and `--no-ignore` include them. Version control folders such as `.git` are
 never compared. Links are not followed: two links are the same if they lead to the same
 path. Names must be the same to the letter, on Windows and macOS too. When nothing

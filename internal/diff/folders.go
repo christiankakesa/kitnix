@@ -128,6 +128,8 @@ func pair(ctx context.Context, dirs [2]folder, p fsx.Pair) (*Entry, error) {
 		e.Dir = here.IsDir()
 		if e.Dir && cmp.Or(p.Err[0], p.Err[1]) != nil {
 			e.Detail = "not all of it can be read"
+		} else if cmp.Or(failed[0], failed[1]) != nil {
+			e.Detail = "it cannot be read"
 		}
 		return e, nil
 	}
@@ -299,7 +301,7 @@ func (e *Entry) line(dirs [2]folder) string {
 			}
 			return fmt.Sprintf("only in %s: %s/ (%s)", d.name, e.Path, files)
 		}
-		return fmt.Sprintf("only in %s: %s (%s)", d.name, e.Path, fsx.HumanSize(size))
+		return fmt.Sprintf("only in %s: %s (%s)", d.name, e.Path, cmp.Or(e.Detail, fsx.HumanSize(size)))
 	}
 	switch e.Status {
 	case "only-a":

@@ -54,7 +54,7 @@ kept. Folders missing on the way to an output file are made.
 | 1 | nothing found (search, symbols, a query, `read --section`, `http --find`); `diff`, `img compare`: the two differ |
 | 2 | usage error: bad flag, argument, regex or range |
 | 3 | input not found or unreadable |
-| 4 | precondition failed (edit: `--old` missing or not unique; invalid JSON, YAML or CSV; binary file or body) |
+| 4 | precondition failed (edit: `--old` missing or not unique; invalid JSON, YAML or CSV; binary file or body; `diff`: all of both folders is left out) |
 | 5 | external tool missing |
 | 6 | timeout |
 | 7 | child process, script or jq query failed; HTTP status 400 or more; WebSocket refused or closed early |

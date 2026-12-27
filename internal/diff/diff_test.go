@@ -127,6 +127,10 @@ func TestFoldersIgnoredOnOneSide(t *testing.T) {
 	}{
 		{"in_an_ignored_folder", map[string]string{"a/build/x": "x", "b/build/x": "x", "b/build/extra": "y", "b/.gitignore": "build/"},
 			"differ: 1 only in b; 1 the same\nonly in b: build/extra (1 B)\nleft out: 1 path, ignored or dot files (--no-ignore, --hidden)\n", 1},
+		{"nested_ignore_file", map[string]string{"a/s/t/f": "", "b/s/t/f": "", "b/s/t/x.log": "x", "b/s/.gitignore": "t/*.log\n!t/keep.log"},
+			"differ: 1 only in b; 1 the same\nonly in b: s/t/x.log (1 B)\nleft out: 1 path, ignored or dot files (--no-ignore, --hidden)\n", 1},
+		{"nested_ignore_files", map[string]string{"a/s/t/f": "", "b/s/t/f": "", "b/s/t/x.log": "x", "b/s/.gitignore": "t/*.log", "a/s/t/.gitignore": "*.log"},
+			"identical: a and b (1 file)\nleft out: 3 paths, ignored or dot files (--no-ignore, --hidden)\n", 0},
 		{"a_file", map[string]string{"a/f": "", "b/f": "", "b/out.log": "x", "b/.gitignore": "*.log"},
 			"differ: 1 only in b; 1 the same\nonly in b: out.log (1 B)\nleft out: 1 path, ignored or dot files (--no-ignore, --hidden)\n", 1},
 		{"both_ignore_it", map[string]string{"a/f": "", "b/f": "", "b/out.log": "x", "b/.gitignore": "*.log", "a/.gitignore": "*.log"},
@@ -276,6 +280,19 @@ func TestFoldersLinksAndUnreadable(t *testing.T) {
 	want = "no difference found, but 1 not compared; 2 the same\nnot compared: locked (b/locked: permission denied)\n"
 	if o.Stdout != want || o.Code != core.ExitNotFound {
 		t.Errorf("exit %d\n%s\nwant\n%s", o.Code, o.Stdout, want)
+	}
+
+	// A folder that can be listed but not entered: the names are known, no sizes.
+	if err := os.Chmod(locked, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, map[string]string{"e/locked/y": "1"})
+	o = testutil.Exec(t, app.Registry(), dir, "diff", "b/locked", "e/locked")
+	if !strings.Contains(o.Stdout, "only in b/locked: x (it cannot be read)\n") || o.Code != core.ExitNoMatch {
+		t.Errorf("exit %d\n%s", o.Code, o.Stdout)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
 	}
 
 	// That the other folder has nothing there, or a file, is a difference all the same.
