@@ -1,0 +1,16 @@
+$ kx http get $URL/moved/links --links
+200 OK, text/html, 558 B in DUR
+final URL: $URL/guide/links
+title: Links
+The full terms <$URL/guide/terms.html?v=2&x=1>, spaced <http://example.com/a%20b> out.
+- up <$URL/up>
+- here
+- go
+- icon
+### Card
+Its text <$URL/card>
+[image: Logo] <$URL/logo>
+see this <$URL/pre>
+next
+Write <mailto:a@example.com> to nobody or a wrong one.
+[exit 0]

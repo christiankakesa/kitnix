@@ -1,0 +1,7 @@
+$ kx http get $URL/guide/links --links --find terms -q
+1- title: Links
+2: The full terms <$URL/guide/terms.html?v=2&x=1>, spaced <http://example.com/a%20b> out.
+3- - up <$URL/up>
+4- - here
+2 matches in 1 of 12 lines
+[exit 0]

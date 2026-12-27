@@ -100,6 +100,32 @@ func server(t *testing.T) *httptest.Server {
 		w.WriteHeader(http.StatusForbidden)
 		fmt.Fprint(w, "<title>Just a moment...</title><script></script>")
 	})
+	mux.HandleFunc("/challenge", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Cf-Mitigated", "challenge")
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, "<title>Just a moment...</title><script></script>")
+	})
+	mux.HandleFunc("/challenge-by-script", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusNonAuthoritativeInfo)
+		fmt.Fprint(w, `<title>example.com</title><script>const challengeId = "x";</script><p>Disclosure policy</p>`)
+	})
+	mux.HandleFunc("/moved/links", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/guide/links", http.StatusFound) })
+	mux.HandleFunc("/guide/links", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<title>Links</title><nav><a href="/">Home</a></nav><p>The <a href="terms.html?v=2&amp;x=1">full terms</a>, <a href="//example.com/a b ">spaced </a>out.</p>`+
+			`<ul><li><a href="../up">up</a></li><li><a href="#here">here</a></li><li><a href="javascript:go()">go</a></li><li><a href="/icon"><svg></svg></a>icon</li></ul>`+
+			`<a href="/card"><h3>Card</h3><p>Its text</p></a><a href="/logo"><img alt="Logo" src="l.png"></a><pre>see <a href="/pre">this</a>
+next</pre><p><a href="mailto:a@example.com">Write</a> to <a>nobody</a> or <a href="http://[bad">a wrong one</a>.</p>`)
+	})
+	mux.HandleFunc("/frames", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "<title>Moves</title>")
+		for i := range 20 {
+			fmt.Fprintf(w, "<h4>Move %d</h4><div class=startup>%d</div><div class=damage>%d.0/8.0</div><div class=lag>%d—10</div>", i, i, i, i)
+		}
+	})
 	mux.HandleFunc("/text", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		for i := 1; i <= 300; i++ {
@@ -182,6 +208,15 @@ func TestGolden(t *testing.T) {
 		{Name: "html_by_script_quiet", Args: []string{"http", "get", u + "/by-script", "-q"}},
 		{Name: "html_by_script_source", Args: []string{"http", "get", u + "/by-script", "--html"}},
 		{Name: "html_bot_check_quiet", Args: []string{"http", "get", u + "/bot-check", "-q"}},
+		{Name: "html_challenge", Args: []string{"http", "get", u + "/challenge"}},
+		{Name: "html_challenge_by_script", Args: []string{"http", "get", u + "/challenge-by-script"}},
+		{Name: "html_challenge_json", Args: []string{"http", "get", u + "/challenge-by-script", "--json"}},
+		{Name: "html_bare_numbers", Args: []string{"http", "get", u + "/frames", "--limit", "5"}},
+		{Name: "links", Args: []string{"http", "get", u + "/moved/links", "--links"}},
+		{Name: "links_find", Args: []string{"http", "get", u + "/guide/links", "--links", "--find", "terms", "-q"}},
+		{Name: "links_and_source", Args: []string{"http", "get", u + "/guide/links", "--links", "--html"}},
+		{Name: "links_and_jq", Args: []string{"http", "get", u + "/json", "--links", "--jq", "."}},
+		{Name: "links_head", Args: []string{"http", "head", u + "/guide/links", "--links"}},
 		{Name: "html_no_text", Args: []string{"http", "get", u + "/no-text"}},
 		{Name: "html_empty", Args: []string{"http", "get", u + "/empty"}},
 		{Name: "html_invisible", Args: []string{"http", "get", u + "/terms"}},
@@ -217,7 +252,7 @@ func TestGolden(t *testing.T) {
 		{Name: "redirect", Args: []string{"http", "get", u + "/redirect"}},
 		{Name: "redirect_loop", Args: []string{"http", "get", u + "/loop"}},
 		{Name: "latin1", Args: []string{"http", "get", u + "/latin1"}},
-		{Name: "timeout", Args: []string{"http", "get", u + "/slow", "-t", "100ms"}},
+		{Name: "timeout", Args: []string{"http", "get", u + "/slow", "-t", "1s"}},
 		{Name: "headers_sent", Args: []string{"http", "get", u + "/echo", "-H", "X-Test: hi", "--jq", "."}},
 		{Name: "head", Args: []string{"http", "head", u + "/head"}},
 		{Name: "bad_method", Args: []string{"http", "post", u + "/json"}},

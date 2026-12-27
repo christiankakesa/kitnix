@@ -3,6 +3,8 @@
 package httpget
 
 import (
+	"net/url"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -15,13 +17,17 @@ import (
 // the visible text with one line per block, headings marked with #, list
 // items with -, and preformatted blocks kept as they are. Scripts, styles,
 // buttons and navigation chrome are dropped. A form is not: some sites put the
-// whole page in one.
-func HTMLText(src string) []string {
+// whole page in one. With the address of the page, that of each link follows its
+// text, as in "the terms <https://example.com/terms>".
+func HTMLText(src string, page *url.URL) []string {
 	doc, err := html.Parse(strings.NewReader(src))
 	if err != nil {
 		return splitLines(src)
 	}
 	w := &textWriter{}
+	if page != nil {
+		w.base = baseOf(doc, page)
+	}
 	if t := findTitle(doc); t != "" {
 		w.lines = append(w.lines, "title: "+t)
 	}
@@ -42,6 +48,9 @@ type textWriter struct {
 	lines []string
 	cur   strings.Builder
 	pre   int
+	blank int      // leading blanks of cur that address has seen
+	texts int      // written so far: a link without one is not shown
+	base  *url.URL // of the links; nil leaves their addresses out
 }
 
 var skip = map[atom.Atom]bool{
@@ -59,9 +68,7 @@ var block = map[atom.Atom]bool{
 }
 
 func (w *textWriter) flush() {
-	s := strings.TrimSpace(w.cur.String())
-	w.cur.Reset()
-	if s != "" {
+	if s := strings.TrimSpace(w.take()); s != "" {
 		w.lines = append(w.lines, s)
 	}
 }
@@ -73,10 +80,12 @@ func (w *textWriter) walk(n *html.Node) {
 			parts := strings.Split(n.Data, "\n")
 			for i, p := range parts {
 				if i > 0 {
-					w.lines = append(w.lines, strings.TrimRight(w.cur.String(), " \t"))
-					w.cur.Reset()
+					w.lines = append(w.lines, strings.TrimRight(w.take(), " \t"))
 				}
 				w.cur.WriteString(p)
+			}
+			if strings.TrimSpace(n.Data) != "" {
+				w.texts++
 			}
 			return
 		}
@@ -85,6 +94,7 @@ func (w *textWriter) walk(n *html.Node) {
 			w.space()
 		}
 		if t := words(data); t != "" {
+			w.texts++
 			w.cur.WriteString(t)
 			if endsWithSpace(data) {
 				w.space()
@@ -99,6 +109,7 @@ func (w *textWriter) walk(n *html.Node) {
 			return
 		}
 		if n.Data == "mfrac" && w.fraction(n) {
+			w.texts++
 			return
 		}
 	case html.CommentNode, html.DoctypeNode:
@@ -121,17 +132,21 @@ func (w *textWriter) walk(n *html.Node) {
 		}
 	case atom.Img:
 		if alt := words(invisible.Replace(attr(n, "alt"))); alt != "" {
+			w.texts++
 			w.space()
 			w.cur.WriteString("[image: " + alt + "]")
 		}
 	}
+	texts := w.texts
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		w.walk(c)
 	}
+	if n.DataAtom == atom.A && w.base != nil && w.texts > texts {
+		w.address(attr(n, "href"))
+	}
 	if n.DataAtom == atom.Pre {
 		w.pre--
-		w.lines = append(w.lines, strings.TrimRight(w.cur.String(), " \t"))
-		w.cur.Reset()
+		w.lines = append(w.lines, strings.TrimRight(w.take(), " \t"))
 		return
 	}
 	if isBlock {
@@ -139,16 +154,92 @@ func (w *textWriter) walk(n *html.Node) {
 	}
 }
 
-// noText is the note for a page that has no text but its title, or "".
-func noText(src string, lines []string) string {
-	if strings.TrimSpace(src) == "" || len(lines) > 1 || len(lines) == 1 && !strings.HasPrefix(lines[0], "title: ") {
-		return ""
+// take ends the line that is being written, and returns it.
+func (w *textWriter) take() string {
+	s := w.cur.String()
+	w.cur.Reset()
+	w.blank = 0
+	return s
+}
+
+// escapeURL is for what net/url leaves in a query as it is.
+var escapeURL = strings.NewReplacer(" ", "%20", "<", "%3C", ">", "%3E", `"`, "%22")
+
+var (
+	inURL        = strings.NewReplacer("\t", "", "\n", "", "\r", "")
+	loosePercent = regexp.MustCompile(`%([0-9A-Fa-f]?(?:[^0-9A-Fa-f]|$))`)
+	scheme       = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+)
+
+// resolve reads an address as browsers do, which take more than net/url.
+func resolve(base *url.URL, href string) (*url.URL, error) {
+	href = inURL.Replace(strings.TrimSpace(href))
+	u, err := base.Parse(href)
+	if err == nil {
+		return u, nil
 	}
-	why := ""
-	if doc, err := html.Parse(strings.NewReader(src)); err == nil && find(doc, atom.Script) != nil {
-		why = "; a script probably draws the page, so try another source"
+	for loosePercent.MatchString(href) { // each pass may leave one next to another
+		href = loosePercent.ReplaceAllString(href, "%25$1")
 	}
-	return "no readable text in the page" + why + " (--html shows the source)"
+	u, err = base.Parse(href)
+	if err != nil && !scheme.MatchString(href) && !strings.HasPrefix(href, "/") {
+		u, err = base.Parse("./" + href) // "1:2" is a path
+	}
+	return u, err
+}
+
+// baseOf returns what the addresses in a page are relative to: the first <base>
+// with an address that can be one, or the page.
+func baseOf(n *html.Node, page *url.URL) *url.URL {
+	own := *page
+	own.User = nil // a password is not repeated in each link
+	var search func(n *html.Node) *url.URL
+	search = func(n *html.Node) *url.URL {
+		if n.Type == html.ElementNode && n.DataAtom == atom.Base {
+			if href, ok := attrOK(n, "href"); ok {
+				if u, err := resolve(&own, href); err == nil && u.Host != "" {
+					return u
+				}
+				return &own
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if u := search(c); u != nil {
+				return u
+			}
+		}
+		return nil
+	}
+	if u := search(n); u != nil {
+		return u
+	}
+	return &own
+}
+
+// address writes where a link leads, after its text: on the line that is being
+// written, or on the last one if the text was in blocks. A place in the same page
+// is no address, and a script neither.
+func (w *textWriter) address(href string) {
+	if strings.HasPrefix(strings.TrimSpace(href), "#") || strings.TrimSpace(href) == "" {
+		return
+	}
+	u, err := resolve(w.base, href)
+	if err != nil || u.Scheme == "javascript" || u.Scheme == "data" {
+		return
+	}
+	to := "<" + escapeURL.Replace(u.String()) + ">"
+	s := w.cur.String()
+	for w.blank < len(s) && (s[w.blank] == ' ' || s[w.blank] == '\t') {
+		w.blank++
+	}
+	switch {
+	case w.blank == len(s) && len(w.lines) > 0:
+		w.lines[len(w.lines)-1] += " " + to
+	case strings.HasSuffix(s, " "):
+		w.cur.WriteString(to + " ")
+	default:
+		w.cur.WriteString(" " + to)
+	}
 }
 
 func (w *textWriter) space() {

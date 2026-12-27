@@ -27,6 +27,8 @@ type guard struct {
 	private func(netip.AddrPort) bool
 	proxy   func(*http.Request) (*url.URL, error)
 
+	last *http.Request // sent, after redirects
+
 	started bool        // the first connection is made
 	public  bool        // and it went to a public address
 	check   atomic.Bool // refuse private addresses; read by dialing goroutines
@@ -103,14 +105,15 @@ func isOwn(a netip.Addr, own []net.Addr) bool {
 // own connections, since one that an earlier call left open would be used
 // without a check: close them after the request.
 func (g *guard) client(timeout time.Duration) *http.Client {
-	d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: g.control}
+	// Every limit is that of the request, or it would end sooner than it says.
+	d := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second, Control: g.control}
 	return &http.Client{
 		Timeout: timeout,
 		Transport: &http.Transport{
 			Proxy:               g.proxy,
 			DialContext:         d.DialContext,
 			ForceAttemptHTTP2:   true, // off by default with a dialer of one's own
-			TLSHandshakeTimeout: 10 * time.Second,
+			TLSHandshakeTimeout: timeout,
 			// Closing the idle connections misses one whose request has just
 			// timed out; it would stay open as long as the server likes.
 			IdleConnTimeout: time.Second,
@@ -151,6 +154,7 @@ func (g *guard) redirect(req *http.Request, via []*http.Request) error {
 	if g.public && proxied && g.privateHost(req.URL) {
 		return &privateError{addr: req.URL.Hostname()}
 	}
+	g.last = req
 	return nil
 }
 
