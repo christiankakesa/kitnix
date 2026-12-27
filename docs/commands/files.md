@@ -68,10 +68,12 @@ kx tree --glob '*' --times --limit 10    # the 10 files changed last
 ```
 
 `--times` shows when each file was last changed, in local time, and the time now to
-compare it with. A folder has the time of its newest file, also when that is not shown.
-With `--glob`, the files are listed newest first. For one file: `kx tree dir -g name
---times`. A git clone or checkout writes the files anew, so they have its time, not
-that of the commit.
+compare it with. A folder has the time of its newest file, also when `--depth` or
+`--max-entries` hides it; dot files and ignored files count only with `--hidden` and
+`--no-ignore`. Links and folders without files have no time. With `--glob`, the files
+are listed newest first. For one file: `kx tree dir -g name --times`. With `--json`,
+the times are `modified` and `now`. A git clone or checkout writes the files anew, so
+they have its time, not that of the commit.
 
 ```console
 $ kx tree src --glob '*.go' --times --limit 2

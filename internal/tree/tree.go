@@ -148,7 +148,7 @@ type Entry struct {
 	More  int    `json:"more,omitempty"` // entries hidden by --max-entries
 	// Unreadable: a directory whose content could not be listed.
 	Unreadable bool   `json:"unreadable,omitempty"`
-	Modified   string `json:"modified,omitempty"` // with --times: Node.Time, RFC 3339
+	Modified   string `json:"modified,omitempty"` // with --times: Node.Time, RFC 3339 with fractions of a second
 	time       time.Time
 	text       string
 	all        int // with More: the entries of the directory, shown or not
@@ -159,7 +159,7 @@ func addTimes(entries []Entry) {
 	for i := range entries {
 		if e := &entries[i]; !e.time.IsZero() {
 			e.text += "  " + e.time.Local().Format(time.DateTime)
-			e.Modified = e.time.Local().Format(time.RFC3339)
+			e.Modified = e.time.Local().Format(time.RFC3339Nano)
 		}
 	}
 }
@@ -167,7 +167,7 @@ func addTimes(entries []Entry) {
 // clock is the time now, to compare the others with, in text and for JSON.
 func clock() (text, data string) {
 	now := time.Now()
-	return now.Format(time.DateTime + " -0700"), now.Format(time.RFC3339)
+	return now.Format(time.DateTime + " -0700"), now.Format(time.RFC3339Nano)
 }
 
 // Lines flattens the tree to printable entries, expanding depth levels.

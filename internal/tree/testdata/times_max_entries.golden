@@ -1,6 +1,6 @@
 $ kx tree --times -d 1 --max-entries 1
-. 6 files, 30 B  2026-03-02 02:30:00
+. 7 files, 35 B  2026-03-02 02:30:00
 empty/ empty
-… 4 more: 1 dir, 3 files, 30 B (--max-entries 5 shows all)  2026-03-02 02:30:00
+… 5 more: 1 dir, 4 files, 35 B (--max-entries 6 shows all)  2026-03-02 02:30:00
 last change of each file, and of the newest one in a folder; now NOW
 [exit 0]

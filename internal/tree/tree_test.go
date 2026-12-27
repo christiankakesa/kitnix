@@ -38,10 +38,8 @@ func TestGolden(t *testing.T) {
 	}, nil)
 }
 
-// Version control directories are never walked, and the output must say so,
-// with --hidden too.
 // timed makes a folder whose files have known times, in a zone that is not that
-// of the machine.
+// of the machine. Two of them have the same time, and two the same second.
 func timed(t *testing.T) string {
 	t.Helper()
 	zone := time.Local
@@ -49,7 +47,7 @@ func timed(t *testing.T) string {
 	t.Cleanup(func() { time.Local = zone })
 	dir := t.TempDir()
 	start := time.Date(2026, 3, 1, 23, 30, 0, 0, time.UTC)
-	for name, minutes := range map[string]int{"old.go": 0, "tie_b.go": 10, "tie_a.go": 10, "src/new.go": 50, "src/deep/far/newest.txt": 60, "src/deep/x.go": 20} {
+	for name, minutes := range map[string]float64{"z.go": 50.01, "old.go": 0, "tie_b.go": 10, "tie_a.go": 10, "src/new.go": 50, "src/deep/far/newest.txt": 60, "src/deep/x.go": 20} {
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
@@ -57,7 +55,7 @@ func timed(t *testing.T) string {
 		if err := os.WriteFile(p, []byte("text\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		at := start.Add(time.Duration(minutes) * time.Minute)
+		at := start.Add(time.Duration(minutes * float64(time.Minute)))
 		if err := os.Chtimes(p, at, at); err != nil {
 			t.Fatal(err)
 		}
@@ -81,7 +79,7 @@ func TestTimes(t *testing.T) {
 		{Name: "times_glob_json", Args: []string{"tree", "src", "--times", "-g", "*", "--json"}},
 		{Name: "times_glob_none", Args: []string{"tree", "--times", "-g", "*.rs"}},
 	}, func(s string) string {
-		return testutil.Mask(s, `now \d{4}-\d\d-\d\d \d\d:\d\d:\d\d \+0200`, "now NOW", `"now":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+02:00"`, `"now":"NOW"`)
+		return testutil.Mask(s, `now \d{4}-\d\d-\d\d \d\d:\d\d:\d\d \+0200`, "now NOW", `"now":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?\+02:00"`, `"now":"NOW"`)
 	})
 }
 
@@ -99,6 +97,8 @@ func TestTimesLink(t *testing.T) {
 	}
 }
 
+// Version control directories are never walked, and the output must say so,
+// with --hidden too.
 func TestVCSReported(t *testing.T) {
 	dir := t.TempDir()
 	for _, d := range []string{".svn", "src/.svn", "src/.git"} {
