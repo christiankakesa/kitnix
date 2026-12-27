@@ -1,0 +1,6 @@
+$ kx audio info sfx
+sfx/broken.mp3: not WAV, MP3, FLAC, Ogg Vorbis or Opus, and ffmpeg (needed for other formats) is not installed
+sfx/hit.WAV: WAV, PCM 16-bit, 16000 Hz, mono, 1.00 s, 31.3 KB
+sfx/ui/click.ogg: Ogg Vorbis, 24 kb/s nominal, 16000 Hz, mono, 1.00 s, 4.4 KB
+1 of 3 files could not be read
+[exit 0]

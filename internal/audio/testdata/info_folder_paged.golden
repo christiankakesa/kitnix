@@ -1,0 +1,4 @@
+$ kx audio info sfx --limit 1 --offset 1
+sfx/hit.WAV: WAV, PCM 16-bit, 16000 Hz, mono, 1.00 s, 31.3 KB
+… truncated: files 2-2 of 3 shown. next: kx audio info sfx --limit 1 --offset 2
+[exit 0]

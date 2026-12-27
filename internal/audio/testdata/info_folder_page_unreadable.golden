@@ -1,0 +1,5 @@
+$ kx audio info . --limit 1
+sfx/broken.mp3: not WAV, MP3, FLAC, Ogg Vorbis or Opus, and ffmpeg (needed for other formats) is not installed
+1 of the 1 files tried could not be read
+… truncated: files 1-1 of 13 shown. next: kx audio info . --limit 1 --offset 1
+[exit 0]

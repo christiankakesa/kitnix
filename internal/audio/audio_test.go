@@ -29,6 +29,21 @@ func TestGolden(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("not audio\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(dir, "sfx", "ui"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "none"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for from, to := range map[string]string{"tone.wav": "sfx/hit.WAV", "tone.ogg": "sfx/ui/click.ogg", "notes.txt": "sfx/broken.mp3", "tone_u8.wav": "sfx/readme.txt"} {
+		b, err := os.ReadFile(filepath.Join(dir, from))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, to), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Setenv("PATH", "") // no ffmpeg: what kx decodes itself
 	t.Setenv("KX_FFMPEG", "")
 	t.Setenv("KX_FFPROBE", "")
@@ -40,6 +55,12 @@ func TestGolden(t *testing.T) {
 		{Name: "info_json", Args: []string{"audio", "info", "tone.mp3", "--json"}},
 		{Name: "info_mixed", Args: []string{"audio", "info", "tone.wav", "gone.wav", "notes.txt"}},
 		{Name: "info_no_ffmpeg", Args: []string{"audio", "info", "notes.txt"}},
+		{Name: "info_folder", Args: []string{"audio", "info", "sfx"}},
+		{Name: "info_folder_and_files", Args: []string{"audio", "info", "tone.flac", "sfx/ui/", "gone.wav"}},
+		{Name: "info_folder_one_json", Args: []string{"audio", "info", "sfx/ui", "--json"}},
+		{Name: "info_folder_paged", Args: []string{"audio", "info", "sfx", "--limit", "1", "--offset", "1"}},
+		{Name: "info_folder_none", Args: []string{"audio", "info", "none"}},
+		{Name: "info_folder_page_unreadable", Args: []string{"audio", "info", ".", "--limit", "1"}},
 		{Name: "silence_default", Args: []string{"audio", "silence", "tone.wav"}},
 		{Name: "silence_none", Args: []string{"audio", "silence", "tone.wav", "--min", "2"}},
 		{Name: "silence_range", Args: []string{"audio", "silence", "tone.flac", "--from", "0.2", "--to", "0.95", "--min", "0.05"}},
