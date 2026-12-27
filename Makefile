@@ -115,9 +115,13 @@ fuzz: ## Run every fuzz target for FUZZTIME (30s) each, one after the other
 	  done; \
 	done
 
+TESTUTIL := github.com/christiankakesa/kitnix/internal/testutil
+
 .PHONY: golden-update
 golden-update: ## Rewrite golden files from current output; review the git diff after
-	go test -count=1 ./... -update
+	@# Only tests that import testutil know -update: the others would fail on it.
+	pkgs=$$(go list -f '{{range .TestImports}}{{if eq . "$(TESTUTIL)"}}{{$$.ImportPath}} {{end}}{{end}}{{range .XTestImports}}{{if eq . "$(TESTUTIL)"}}{{$$.ImportPath}} {{end}}{{end}}' ./...) && \
+	  go test -count=1 $$pkgs -update
 
 .PHONY: vet
 vet: ## Run go vet
