@@ -263,8 +263,33 @@ func TestGolden(t *testing.T) {
 		{Name: "bad_until", Args: []string{"ws", u + "/echo", "-s", "x", "-u", ".id =="}},
 		{Name: "bad_jq", Args: []string{"ws", u + "/echo", "-s", "x", "--jq", ".["}},
 	}
+	dir := t.TempDir()
+	for name, text := range map[string]string{"check.js": "(() => {\n\treturn \"it's\" + `é`;\n})()\n", "call.json": slow, "latin1.txt": "caf\xe9"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	js := []string{"ws", u + "/echo", "--rawfile", "js=check.js"}
+	cases = append(cases,
+		testutil.Case{Name: "rawfile_string", Args: append(js[:4:4], "-s", `{id:1,method:"Runtime.evaluate",params:{expression:$js}}`)},
+		testutil.Case{Name: "rawfile_whole", Args: append(js[:4:4], "-s", "$js", "--json")},
+		testutil.Case{Name: "rawfile_wait", Args: []string{"ws", u + "/steps", "--wait", "--rawfile", "$call=call.json", "-s", "$call", "-s", shot}},
+		testutil.Case{Name: "rawfile_no_send", Args: js},
+		testutil.Case{Name: "rawfile_not_jq", Args: append(js[:4:4], "-s", "hello there")},
+		testutil.Case{Name: "rawfile_other_name", Args: append(js[:4:4], "-s", "{a:$jss}")},
+		testutil.Case{Name: "rawfile_two_values", Args: append(js[:4:4], "-s", "1,2")},
+		testutil.Case{Name: "rawfile_no_value", Args: append(js[:4:4], "-s", "empty")},
+		testutil.Case{Name: "rawfile_query_error", Args: append(js[:4:4], "-s", "$js|fromjson")},
+		testutil.Case{Name: "rawfile_late_error", Args: append(js[:4:4], "-s", `1,error("x")`)},
+		testutil.Case{Name: "rawfile_timeout", Args: append(js[:4:4], "-t", "300ms", "-s", "last(repeat(1))")},
+		testutil.Case{Name: "rawfile_no_file", Args: []string{"ws", u + "/echo", "--rawfile", "js", "-s", "$js"}},
+		testutil.Case{Name: "rawfile_missing", Args: []string{"ws", u + "/echo", "--rawfile", "js=gone.js", "-s", "$js"}},
+		testutil.Case{Name: "rawfile_not_text", Args: []string{"ws", u + "/echo", "--rawfile", "t=latin1.txt", "-s", "$t"}},
+		testutil.Case{Name: "rawfile_twice", Args: append(js[:4:4], "--rawfile", "js=call.json", "-s", "$js")},
+		testutil.Case{Name: "rawfile_bad_name", Args: []string{"ws", u + "/echo", "--rawfile", "a-b=check.js", "-s", "1"}},
+	)
 	host := regexp.QuoteMeta(strings.TrimPrefix(u, "ws://"))
-	testutil.RunGolden(t, app.Registry(), t.TempDir(), cases, func(s string) string {
+	testutil.RunGolden(t, app.Registry(), dir, cases, func(s string) string {
 		return testutil.Mask(s, host, "$$HOST", `in \d[\d.]*(µs|ms|s)`, "in D", `"ms":\d+`, `"ms":0`, `\S*kx-runs\S+\.log'?`, "$$LOG")
 	})
 }

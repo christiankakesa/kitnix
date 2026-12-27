@@ -1,0 +1,6 @@
+$ kx audio info tone.flac sfx/ui/ gone.wav
+tone.flac: FLAC, 24-bit, 16000 Hz, stereo, 1.00 s, 20.8 KB
+sfx/ui/click.ogg: Ogg Vorbis, 24 kb/s nominal, 16000 Hz, mono, 1.00 s, 4.4 KB
+gone.wav: no such file or directory
+1 of 3 files could not be read
+[exit 0]

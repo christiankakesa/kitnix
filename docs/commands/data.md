@@ -121,6 +121,16 @@ it is done. `--wait` sends each message only after the reply to the one before:
 kx ws ws://127.0.0.1:9222/devtools/page/ID --wait -s '{"id":1,"method":"Runtime.evaluate","params":{"expression":"scrollTo(0, 700)"}}' -s '{"id":2,"method":"Page.captureScreenshot"}' --until '.id == 2' --jq .result.data --base64 -o shot.png
 ```
 
+`--rawfile name=file` binds `$name` to the text of a file, as in jq. Each `-s` is then
+a jq expression for one message, so a script of several lines needs no escaping:
+
+```sh
+kx ws ws://127.0.0.1:9222/devtools/page/ID --rawfile js=check.js -s '{id:1,method:"Runtime.evaluate",params:{expression:$js}}' --until '.id == 1' --jq .result.result.value
+```
+
+A text is sent as it is, so `-s '$js'` sends the text of the file, without the byte
+order mark it may start with.
+
 - With `--wait`, the reply is the JSON message with the same `id` and without a
   `method`, so give each message its own `id`. One without an `id` is not waited for;
   at least one must have it. If a reply has an `.error`, what comes after it is not

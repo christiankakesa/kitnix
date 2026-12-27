@@ -1,0 +1,7 @@
+$ kx search x -o - --max-per-file 20000 --offset 9998
+-
+1: x
+1: x
+… 50 more matches in this file (at most 10000 per file are kept: narrow the pattern)
+10050 matches in 1 file (1 file scanned)
+[exit 0]

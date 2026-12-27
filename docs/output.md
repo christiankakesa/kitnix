@@ -12,6 +12,9 @@ to do next. It is a contract, held by golden tests
   and `eval` output are not clipped up to 4 KB in all, unless `--width` is given.
 - When something is cut, the last line says so and gives the next call:
   `… truncated: lines 1-200 of 1843 shown. next: kx read big.log --lines 201:`.
+- An `--offset` after the last line or item is no error: the last line says so, and
+  how many there are to show. Only `read` refuses it, with exit code 2, as it does for
+  `--lines`.
 - Errors are two lines on stderr: `error: …` and `next: …`.
 
 ## JSON

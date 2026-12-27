@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/echo --rawfile t=latin1.txt -s '$t'
+[stderr]
+error: latin1.txt is not UTF-8 text
+next: save it as UTF-8
+[exit 4]

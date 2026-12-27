@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/echo --rawfile js -s '$js'
+[stderr]
+error: bad --rawfile "js": no file
+next: use --rawfile name=file, then $name
+[exit 2]

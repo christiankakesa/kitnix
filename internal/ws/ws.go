@@ -37,7 +37,9 @@ func Command() *core.Command {
 		Summary: "send messages over a WebSocket and show the answers (DevTools protocol, live APIs)",
 		Args:    []core.Arg{{Name: "url", Usage: "ws or wss URL", Required: true}},
 		Flags: []core.Flag{
-			{Name: "send", Short: "s", Kind: core.Strings, Verbatim: true, Usage: "text message to send; repeatable, sent in order, all at once"},
+			{Name: "send", Short: "s", Kind: core.Strings, Verbatim: true, Usage: "text message to send; repeatable, sent in order, all at once. With --rawfile name=file it is a jq expression, in which $name is the file's text"},
+			// Not in the help: --send names it.
+			{Name: "rawfile", Kind: core.Strings, Usage: "name=file: bind $name to the file's text, for --send", Hidden: true},
 			{Name: "wait", Kind: core.Bool, Usage: "send each message after the reply to the one before, which has the same id; an error reply ends it, exit 7"},
 			{Name: "until", Short: "u", Kind: core.String, Usage: "stop at the first message this jq condition is true for; use it when events are on"},
 			{Name: "count", Short: "n", Kind: core.Int, Usage: "stop after N messages (default one per --send, events count; with --wait, at the last reply; 0 = listen until --timeout)"},
@@ -104,6 +106,13 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if o.count < 0 {
 		return nil, core.UsageErr("use --count 0 to listen until --timeout", "--count must not be negative")
 	}
+	session, cancel := context.WithTimeout(ctx, o.timeout)
+	defer cancel()
+	if in.IsSet("rawfile") {
+		if o.send, err = expressions(session, in, o.send); err != nil {
+			return nil, err
+		}
+	}
 	if in.Bool("wait") {
 		if o.turns, err = newTurns(o.send); err != nil {
 			return nil, err
@@ -136,8 +145,6 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		}
 	}
 
-	session, cancel := context.WithTimeout(ctx, o.timeout)
-	defer cancel()
 	start := time.Now()
 	c, err := dial(session, u, in.Strings("header"), o.timeout, maxSize)
 	if err != nil {
@@ -146,6 +153,26 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	s := talk(session, c, o)
 	s.took = time.Since(start)
 	return present(ctx, in, o, s)
+}
+
+// expressions makes the messages of --rawfile, for which each --send is a jq
+// expression.
+func expressions(ctx context.Context, in *core.Input, send []string) ([]string, error) {
+	const next = "with --rawfile js=check.js, each --send is a jq expression for one message: -s '{id:1,params:{expression:$js}}', or -s '$js' for the text itself"
+	if len(send) == 0 {
+		return nil, core.UsageErr(next, "--rawfile needs a --send that uses the name")
+	}
+	vars, err := query.RawFiles(in, in.Strings("rawfile"))
+	if err != nil {
+		return nil, err
+	}
+	sent := make([]string, len(send))
+	for i, src := range send {
+		if sent[i], err = query.Text(ctx, src, vars, next); err != nil {
+			return nil, err
+		}
+	}
+	return sent, nil
 }
 
 func parseURL(raw string) (*url.URL, error) {

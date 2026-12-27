@@ -24,6 +24,17 @@ func TestMemoryLimit(t *testing.T) {
 	}
 }
 
+// So is an expression of kx ws --rawfile.
+func TestTextMemoryLimit(t *testing.T) {
+	defer func(n uint64) { maxMemory = n }(maxMemory)
+	maxMemory = 200 << 20
+	_, err := Text(context.Background(), "[range(1e9)] | length", nil, "")
+	var e *core.Error
+	if !errors.As(err, &e) || e.Code != core.ExitLimit {
+		t.Errorf("error %v", err)
+	}
+}
+
 func TestMemorySetting(t *testing.T) {
 	for v, good := range map[string]bool{"8": true, "8GB": true, "0.5": true, "": true, "lots": false, "0": false, "NaN": false} {
 		t.Setenv("KX_MAX_MEMORY", v)

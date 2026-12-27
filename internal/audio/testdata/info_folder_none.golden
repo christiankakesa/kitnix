@@ -1,0 +1,3 @@
+$ kx audio info none
+no audio files found; those that .gitignore covers are left out
+[exit 1]

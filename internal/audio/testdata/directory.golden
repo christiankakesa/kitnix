@@ -1,5 +1,5 @@
 $ kx audio silence .
 [stderr]
 error: . is a directory
-next: give an audio file
+next: kx audio info . lists its audio files
 [exit 2]

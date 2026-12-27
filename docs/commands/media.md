@@ -146,7 +146,7 @@ time               A       B
 ## audio
 
 ```sh
-kx audio info memo.mp3                           # format, bit rate, duration, size
+kx audio info memo.mp3 sounds/                   # format, bit rate, duration, size
 kx audio silence memo.mp3 --min 0.2
 kx audio wave memo.mp3                           # levels as text
 kx audio wave memo.mp3 -o wave.png               # or as an image
@@ -166,6 +166,8 @@ each mark is 60.4 ms of peak level: ▁ -60 dBFS to █ 0 dBFS, · quieter
 - **Formats:** WAV, MP3, FLAC, Ogg Vorbis and Ogg Opus are decoded by kx. The
   others (AAC, M4A, WMA, audio in video files) go through ffmpeg, and the output
   says so.
+- **info** lists the audio files below a folder by the end of their names, those that
+  need ffmpeg too. Files that `.gitignore` covers are left out: name them one by one.
 - **transcribe** runs whisper.cpp (`whisper-cli`), from any input. kx does not
   download models: pass `--model` or set `KX_WHISPER_MODEL`. For a long
   recording use `--from` and `--to`, because `--offset` runs whisper again.

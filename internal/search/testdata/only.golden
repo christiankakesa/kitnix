@@ -1,0 +1,15 @@
+$ kx search '[a-z]+[.][A-Z][a-z]+' -o main.go util
+main.go
+15: g.Name
+19: strings.To
+24: fmt.Println
+24: g.Greet
+25: fmt.Println
+25: g.Greet
+util/strings.go
+14: strings.To
+15: strings.To
+util/strings_test.go
+7: t.Fatal
+9 matches in 3 files (4 files scanned)
+[exit 0]

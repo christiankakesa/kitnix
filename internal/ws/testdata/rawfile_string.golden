@@ -1,0 +1,4 @@
+$ kx ws ws://$HOST/echo --rawfile js=check.js -s '{id:1,method:"Runtime.evaluate",params:{expression:$js}}'
+sent 1, received 1 message, 106 B in D
+{"id":1,"method":"Runtime.evaluate","params":{"expression":"(() => {\n\treturn \"it's\" + `é`;\n})()\n"}}
+[exit 0]

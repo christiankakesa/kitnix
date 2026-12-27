@@ -30,7 +30,7 @@ func Command() *core.Command {
 		Args: []core.Arg{
 			{Name: "action", Usage: "info, silence, wave, spectro or transcribe", Required: true,
 				Values: []string{"info", "silence", "wave", "spectro", "transcribe"}},
-			{Name: "path", Usage: "audio file (info: one or more)", Required: true, Variadic: true},
+			{Name: "path", Usage: "audio file (info: files or folders)", Required: true, Variadic: true},
 		},
 		Flags: []core.Flag{
 			{Name: "out", Short: "o", Kind: core.String, Usage: "wave, spectro: write an image (.png, .jpg, .webp)"},
@@ -151,9 +151,57 @@ func channels(n int) string {
 	return strconv.Itoa(n) + " channels"
 }
 
-func info(ctx context.Context, in *core.Input, paths []string) (*core.Result, error) {
+// audioExts are the files info picks up when it walks a folder. Some need ffmpeg.
+var audioExts = map[string]bool{".wav": true, ".mp3": true, ".flac": true, ".ogg": true, ".oga": true, ".opus": true,
+	".m4a": true, ".aac": true, ".aif": true, ".aiff": true, ".wma": true}
+
+// expand replaces the folders in paths by the audio files below them. One that
+// cannot be read is in skipped, or the error when there is nothing else.
+func expand(in *core.Input, paths []string) (files, skipped []string, folders bool, err error) {
+	for _, p := range paths {
+		if st, statErr := os.Stat(in.Path(p)); statErr != nil || !st.IsDir() {
+			files = append(files, p) // info says what is wrong with it
+			continue
+		}
+		folders = true
+		opt := fsx.WalkOptions{OnUnreadable: func(rel string, _ error) {
+			skipped = append(skipped, fsx.Display(p, rel)+"/: not readable")
+		}}
+		walkErr := fsx.Walk(in.Path(p), opt, func(e fsx.Entry) error {
+			if !e.Dir && audioExts[strings.ToLower(filepath.Ext(e.Rel))] {
+				files = append(files, fsx.Display(p, e.Rel))
+			}
+			return nil
+		})
+		if walkErr != nil {
+			err = core.PathErr(p, walkErr)
+			skipped = append(skipped, core.AsError(err).Msg)
+		}
+	}
+	if len(files) > 0 || len(paths) > 1 {
+		err = nil
+	}
+	return files, skipped, folders, err
+}
+
+func info(ctx context.Context, in *core.Input, given []string) (*core.Result, error) {
+	paths, skipped, folders, err := expand(in, given)
+	if err != nil {
+		return nil, err
+	}
 	res := &core.Result{}
-	var items []any
+	part := false // of the files
+	if folders {  // of any size; what is named one by one is shown whole
+		start, end := in.Window(len(paths))
+		part = end-start < len(paths)
+		res.Page = core.OffsetPage("files", start, end, len(paths), 0)
+		res.Page.Items = "files"
+		if len(paths) == 0 {
+			res.Lines, res.Exit = []string{"no audio files found; those that .gitignore covers are left out"}, core.ExitNoMatch
+		}
+		paths = paths[start:end]
+	}
+	items := []any{}
 	failed, late := 0, 0
 	for _, p := range paths {
 		s, err := Open(ctx, in.Path(p), p)
@@ -167,7 +215,7 @@ func info(ctx context.Context, in *core.Input, paths []string) (*core.Result, er
 			} // else about right, as the file says
 		}
 		if err != nil {
-			if len(paths) == 1 || errors.Is(ctx.Err(), context.Canceled) {
+			if len(paths) == 1 && !folders || errors.Is(ctx.Err(), context.Canceled) {
 				return nil, err
 			}
 			msg := err.Error()
@@ -196,20 +244,34 @@ func info(ctx context.Context, in *core.Input, paths []string) (*core.Result, er
 			"channels": s.Channels, "duration_s": s.Seconds(), "duration_approx": s.Approx, "bytes": s.Bytes, "decoder": s.Decoder})
 		_ = s.Close()
 	}
-	if len(paths) == 1 {
+	switch {
+	case folders:
+		res.Data = map[string]any{"files": items, "skipped": append([]string{}, skipped...)}
+	case len(paths) == 1:
 		res.Data = items[0]
-	} else {
+	default:
 		res.Data = map[string]any{"files": items}
 	}
 	if failed > 0 {
-		res.Footer = []string{fmt.Sprintf("%d of %d files could not be read", failed, len(paths))}
-		if failed == len(paths) {
+		if part {
+			res.Footer = []string{fmt.Sprintf("%d of the %d files tried could not be read", failed, len(paths))}
+		} else {
+			res.Footer = []string{fmt.Sprintf("%d of %d files could not be read", failed, len(paths))}
+		}
+		if failed == len(paths) && !part {
 			res.Exit = core.ExitPrecondition
 		}
 	}
 	if late > 0 {
 		res.Exit = core.ExitTimeout
-		res.Notes = append(res.Notes, fmt.Sprintf("the time was up for %d of %d files. next: raise --timeout, or give fewer files", late, len(paths)))
+		fewer := "give fewer files"
+		if folders {
+			fewer = "lower --limit"
+		}
+		res.Notes = append(res.Notes, fmt.Sprintf("the time was up for %d of %d files. next: raise --timeout, or %s", late, len(paths), fewer))
+	}
+	for _, s := range skipped {
+		res.Footer = append(res.Footer, "skipped: "+s)
 	}
 	return res, nil
 }

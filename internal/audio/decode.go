@@ -95,7 +95,7 @@ func Open(ctx context.Context, path, display string) (src *Source, err error) {
 	}
 	if st.IsDir() {
 		_ = f.Close()
-		return nil, core.UsageErr("give an audio file", "%s is a directory", display)
+		return nil, core.UsageErr("kx audio info "+core.Quote(display)+" lists its audio files", "%s is a directory", display)
 	}
 	defer func() {
 		if r := recover(); r != nil {

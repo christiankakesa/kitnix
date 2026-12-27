@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/echo --rawfile js=check.js --rawfile js=call.json -s '$js'
+[stderr]
+error: $js is bound twice
+next: give each file a name of its own
+[exit 2]

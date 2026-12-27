@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/echo --rawfile js=check.js -t 300ms -s 'last(repeat(1))'
+[stderr]
+error: 'last(repeat(1))': timed out
+next: narrow the expression, or raise --timeout
+[exit 6]

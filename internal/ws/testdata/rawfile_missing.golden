@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/echo --rawfile js=gone.js -s '$js'
+[stderr]
+error: gone.js: no such file or directory
+next: check the path; kx tree shows what exists
+[exit 3]
