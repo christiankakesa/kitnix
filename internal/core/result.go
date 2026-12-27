@@ -131,7 +131,7 @@ func Render(in *Input, r *Result) string {
 		}
 		fmt.Fprintf(&b, "… output cut at %d KiB, %d more lines%s. next: lower --limit or narrow the request\n", MaxBytes/1024, cut, total)
 	}
-	for _, l := range slices.Concat(r.Footer, r.Notes) {
+	for _, l := range slices.Concat(r.Footer, r.Notes, pastEnd(in, r.Page)) {
 		b.WriteString(ClipLine(l, max(width, MaxLineRunes))) // a narrow --width must not cut a hint
 		b.WriteByte('\n')
 	}
@@ -140,6 +140,17 @@ func Render(in *Input, r *Result) string {
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// pastEnd is the note for a page that starts after the last item, which else
+// reads as an empty result. Total may be less than the command found, as with
+// --max-per-file in search: it is what the pages show. Not for a script: it can
+// read pages until one is empty. Without any item the command says so itself.
+func pastEnd(in *Input, p *Page) []string {
+	if p == nil || in.Offset <= 0 || p.Total == 0 || p.Start < p.Total || in.Mode == ModeScript {
+		return nil
+	}
+	return []string{fmt.Sprintf("--offset %d is past the end; %s to show: %d", in.Offset, p.Unit, p.Total)}
 }
 
 // nextCall is the call for the next page. Without the same text in its standard
@@ -210,6 +221,7 @@ func renderJSON(in *Input, r *Result) string {
 		out.Notes = append(out.Notes, r.Footer...)
 	}
 	out.Notes = append(out.Notes, r.Notes...)
+	out.Notes = append(out.Notes, pastEnd(in, r.Page)...)
 	if r.Page != nil {
 		page := r.Page
 		if cut != "" {

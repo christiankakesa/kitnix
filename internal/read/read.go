@@ -180,7 +180,7 @@ func readFile(osPath, path string, r Range, limit int, room *int) (*File, error)
 	} else {
 		if n > 0 && r.Start > n {
 			return nil, core.UsageErr(fmt.Sprintf("kx read %s --lines %d:%d", core.Quote(path), max(1, n-limit+1), n),
-				"%s has %d lines; --lines starts at %d", path, n, r.Start)
+				"%s has %d lines; line %d is past the end", path, n, r.Start)
 		}
 		out.Start = r.Start
 	}

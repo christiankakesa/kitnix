@@ -166,6 +166,34 @@ func TestExecUnknownCommand(t *testing.T) {
 	}
 }
 
+// A page after the last item says so, but not to a script, which can read pages
+// until one is empty.
+func TestRenderPastEnd(t *testing.T) {
+	const note = "--offset 9 is past the end; lines to show: 2"
+	for _, c := range []struct {
+		name  string
+		mode  core.Mode
+		json  bool
+		start int
+		total int
+		want  bool
+	}{
+		{"Render_page_past_end_notes_it", core.ModeCLI, false, 2, 2, true},
+		{"Render_json_past_end_notes_it", core.ModeCLI, true, 2, 2, true},
+		{"Render_page_with_items_has_no_note", core.ModeCLI, false, 1, 2, false},
+		{"Render_page_of_nothing_has_no_note", core.ModeCLI, false, 0, 0, false},
+		{"Render_script_past_end_has_no_note", core.ModeScript, false, 2, 2, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := &core.Input{Offset: 9, Limit: 5, Mode: c.mode, JSON: c.json}
+			out := core.Render(in, &core.Result{Data: []string{}, Page: core.OffsetPage("lines", c.start, c.total, c.total, 0)})
+			if strings.Contains(out, "past the end") != c.want || c.want && !strings.Contains(out, note) {
+				t.Error(out)
+			}
+		})
+	}
+}
+
 func TestPanicBecomesInternalError(t *testing.T) {
 	c := testCmd()
 	c.Run = func(context.Context, *core.Input) (*core.Result, error) { panic("boom") }
