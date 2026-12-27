@@ -68,7 +68,8 @@ instead of its counts; with `--glob`, the last line names it.
 Of several folders, those that cannot be listed are named on a `skipped:` line; the
 call fails only when that is all of them. `--json` then has `roots` instead of
 `root`, `skipped`, and totals over all folders. A folder given twice, or together
-with one that contains it, counts twice there; `--glob` lists each file once.
+with one that contains it, is shown twice but counts once in the totals; `--glob`
+lists each file once.
 
 ## edit
 

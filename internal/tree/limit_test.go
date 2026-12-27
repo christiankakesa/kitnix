@@ -39,6 +39,7 @@ func TestWalkLimit(t *testing.T) {
 		{"list_limit_at_end_of_first_skips_rest", []string{"a", "b", "c"}, 3, true, "b: not reached, c: not reached"},
 		{"list_empty_folder_at_limit_is_listed", []string{"a", "none"}, 3, false, ""},
 		{"list_one_folder_is_cut", []string{"a"}, 2, true, ""},
+		{"list_same_folder_again_counts_as_walked", []string{"a", "a", "a"}, 6, true, "a: not reached"},
 	}
 	for _, tt := range tests {
 		for _, glob := range []bool{false, true} {
