@@ -1,0 +1,8 @@
+$ kx http $URL/paragraphs --find 'the end' --limit 2
+200 OK, text/html; charset=utf-8, 4.7 KB in DUR
+1: (291 chars)…d word word word word word word word word word word word word word word word word word word word the end.
+2: (291 chars)…d word word word word word word word word word word word word word word word word word word word the end.
+12 matches in 12 of 12 lines
+hint: long lines are cut around each match; --width 396 shows them whole (it fetches the URL again)
+… truncated: lines 1-2 of 12 shown. next: kx http get $URL/paragraphs --find 'the end' --limit 2 --offset 2
+[exit 0]

@@ -1,0 +1,3 @@
+$ kx http $URL/terms --find 'it'\''s' --json
+{"ok":true,"exit":1,"data":{"bytes":245,"content_type":"text/html; charset=utf-8","found":[],"matches":0,"ms":N,"status":200,"total_lines":10,"truncated":false,"url":"$URL/terms"}}
+[exit 1]

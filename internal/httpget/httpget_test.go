@@ -84,8 +84,11 @@ func server(t *testing.T) *httptest.Server {
 		"/form":      {"text/html", "<title>T</title><body><form action=/s><p>All of it</p><input name=q><button>Go</button></form></body>"},
 		"/by-script": {"text/html", "<title>App</title><body><div id=root></div><script src=a.js></script></body>"},
 		"/no-text":   {"text/html", "<body><img src=a.png></body>"},
-		"/empty":     {"text/html", ""},
-		"/bom":       {"text/html; charset=utf-8", "\ufeff<!doctype html><html><head><title>App</title></head><body><script></script></body></html>"},
+		"/terms": {"text/html; charset=utf-8", "<title>Terms</title><ul><li>Home</li><li>About</li></ul><h1>Terms</h1><p>Welcome.</p><p>You may not&nbsp;use the <b>Licensed\n  Material</b> for commercial purposes.</p>" +
+			"<p>It’s “as is”.</p><p>No war&shy;ranty.</p><p>Bye.</p><pre>a\u200bb</pre>"},
+		"/one-line": {"text/plain; charset=utf-8", strings.Repeat("é", 2500) + "first" + strings.Repeat("a", 2500) + "second" + strings.Repeat("一", 2500) + "\n"},
+		"/empty":    {"text/html", ""},
+		"/bom":      {"text/html; charset=utf-8", "\ufeff<!doctype html><html><head><title>App</title></head><body><script></script></body></html>"},
 	} {
 		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", p.ctype)
@@ -181,6 +184,29 @@ func TestGolden(t *testing.T) {
 		{Name: "html_bot_check_quiet", Args: []string{"http", "get", u + "/bot-check", "-q"}},
 		{Name: "html_no_text", Args: []string{"http", "get", u + "/no-text"}},
 		{Name: "html_empty", Args: []string{"http", "get", u + "/empty"}},
+		{Name: "html_invisible", Args: []string{"http", "get", u + "/terms"}},
+		{Name: "find", Args: []string{"http", u + "/terms", "--find", "(?i)commercial|warranty", "-C", "1"}},
+		{Name: "find_default_context", Args: []string{"http", u + "/text", "--find", "^line 1[05]$", "-q"}},
+		{Name: "find_paged", Args: []string{"http", u + "/text", "--find", "line 1.0", "-C", "0", "--limit", "3", "--offset", "3"}},
+		{Name: "find_paged_quiet", Args: []string{"http", u + "/text", "--find", "line 1.0", "-C", "0", "--limit", "3", "-q"}},
+		{Name: "find_past_end", Args: []string{"http", u + "/text", "--find", "line 1.0", "-C", "0", "--offset", "90"}},
+		{Name: "find_json", Args: []string{"http", u + "/terms", "--find", "war", "-C", "1", "--json"}},
+		{Name: "find_one_line", Args: []string{"http", u + "/one-line", "--find", "first|second", "--width", "40"}},
+		{Name: "find_one_line_default", Args: []string{"http", u + "/one-line", "--find", "second"}},
+		{Name: "find_minified", Args: []string{"http", u + "/minified", "--find", `f\(1\)`, "--limit", "2"}},
+		{Name: "find_small_output_whole", Args: []string{"http", u + "/paragraphs", "--find", "Paragraph 3:"}},
+		{Name: "find_long_lines", Args: []string{"http", u + "/paragraphs", "--find", "the end", "--limit", "2"}},
+		{Name: "find_html_source", Args: []string{"http", u + "/html", "--html", "--find", "<h1>", "-C", "0"}},
+		{Name: "find_in_json", Args: []string{"http", u + "/json", "--find", `"n"`, "-C", "1"}},
+		{Name: "find_none", Args: []string{"http", u + "/text", "--find", "zzz", "-q"}},
+		{Name: "find_none_json", Args: []string{"http", u + "/terms", "--find", "it's", "--json"}},
+		{Name: "find_none_empty_match", Args: []string{"http", u + "/text", "--find", "z*"}},
+		{Name: "find_none_typeset", Args: []string{"http", u + "/terms", "--find", `(?i)it's "as is"`}},
+		{Name: "find_none_no_text", Args: []string{"http", u + "/by-script", "--find", "zzz"}},
+		{Name: "find_none_cut_body", Args: []string{"http", u + "/big", "--find", "zzz", "--max-size", "1KB"}},
+		{Name: "find_not_found", Args: []string{"http", u + "/missing", "--find", "such"}},
+		{Name: "find_none_not_found", Args: []string{"http", u + "/missing", "--find", "zzz"}},
+		{Name: "find_binary", Args: []string{"http", u + "/png", "--find", "x"}},
 		{Name: "html_byte_order_mark", Args: []string{"http", "get", u + "/bom"}},
 		{Name: "text_paged", Args: []string{"http", "get", u + "/text", "--limit", "5", "--offset", "10"}},
 		{Name: "max_size", Args: []string{"http", "get", u + "/big", "--max-size", "1KB", "--limit", "2"}},
@@ -214,7 +240,137 @@ func TestGolden(t *testing.T) {
 	}
 }
 
-// The OS error text differs per platform, so only the exit code is checked.
+// What cannot work is refused before anything is fetched.
+func TestFindUsage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("fetched") }))
+	defer srv.Close()
+	for name, args := range map[string][]string{
+		"Find_bad_regex_is_refused":       {"get", srv.URL, "--find", "a("},
+		"Find_with_jq_is_refused":         {"get", srv.URL, "--find", "a", "--jq", "."},
+		"Find_with_out_is_refused":        {"get", srv.URL, "--find", "a", "-o", "f"},
+		"Find_with_head_is_refused":       {"head", srv.URL, "--find", "a"},
+		"Find_negative_lines_are_refused": {"get", srv.URL, "--find", "a", "-C", "-1"},
+		"Context_alone_is_refused":        {"get", srv.URL, "-C", "1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := testutil.Exec(t, app.Registry(), t.TempDir(), append([]string{"http"}, args...)...)
+			if o.Code != core.ExitUsage || !strings.Contains(o.Stderr, "\nnext: ") {
+				t.Errorf("exit %d: %s", o.Code, o.Stderr)
+			}
+		})
+	}
+}
+
+// Following next: shows each line with a match once, whatever cuts the pages.
+func TestFindPagesSkipNothing(t *testing.T) {
+	u := server(t).URL
+	for _, c := range []struct {
+		args []string
+		want int // lines of output
+	}{
+		{[]string{u + "/text", "--find", "[05]$", "--limit", "7", "-C", "0"}, 60},
+		{[]string{u + "/text", "--find", "[05]$", "--limit", "7", "-C", "1", "-q"}, 179},
+		{[]string{u + "/wide", "--find", "。|last", "--width", "9100", "-q"}, 3},
+		{[]string{u + "/minified", "--find", "f", "--width", "2000", "--headers"}, 0},
+	} {
+		offset, lines := "0", 0
+		seen := map[string]bool{}
+		for range 200 {
+			o := testutil.Exec(t, app.Registry(), t.TempDir(), append([]string{"http", "get", "--offset", offset}, c.args...)...)
+			for l := range strings.Lines(o.Stdout) {
+				if !regexp.MustCompile(`^\d+[:-] `).MatchString(l) {
+					continue
+				}
+				if seen[l] {
+					t.Fatalf("%q: twice: %.80s", c.args, l)
+				}
+				seen[l] = true
+				lines++
+			}
+			m := regexp.MustCompile(`next: .*--offset (\d+)`).FindStringSubmatch(o.Stdout)
+			if m == nil {
+				break
+			}
+			if m[1] != strconv.Itoa(lines) {
+				t.Fatalf("%q: next offset %s after %d lines", c.args, m[1], lines)
+			}
+			offset = m[1]
+		}
+		if c.want > 0 && lines != c.want || lines < 3 {
+			t.Errorf("%q: %d lines, want %d", c.args, lines, c.want)
+		}
+	}
+}
+
+// A match is in the output also when the line is larger than an output can be.
+func TestFindShowsTheMatch(t *testing.T) {
+	line := strings.Repeat("一", 40_000) + "TARGET" + strings.Repeat("b", 40_000)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("X-Long", strings.Repeat("h", 1500))
+		fmt.Fprint(w, line)
+	}))
+	defer srv.Close()
+	for _, width := range []string{"10", "300", "9000", "40000", "200000", "9223372036854775807"} {
+		o := testutil.Exec(t, app.Registry(), t.TempDir(), "http", srv.URL, "--find", "TARGET", "--width", width)
+		if o.Code != core.ExitOK || !strings.Contains(o.Stdout, "TARGET") {
+			t.Errorf("--width %s: exit %d, no match in %d bytes", width, o.Code, len(o.Stdout))
+		}
+	}
+	for _, find := range []string{"TARGET", "zzz"} {
+		o := testutil.Exec(t, app.Registry(), t.TempDir(), "http", srv.URL, "--headers", "--find", find, "--width", "2000")
+		if !strings.Contains(o.Stdout, "X-Long: "+strings.Repeat("h", 1500)+"\n") {
+			t.Errorf("--find %s: the header is cut", find)
+		}
+	}
+
+	// A script gets whole lines, with a page of its own too, unless it asks for a width.
+	for name, c := range map[string]struct {
+		more  []string
+		whole bool
+	}{
+		"Find_script_gets_whole_lines":               {nil, true},
+		"Find_script_with_a_limit_gets_whole_lines":  {[]string{"--limit", "5"}, true},
+		"Find_script_with_a_width_gets_shorter_ones": {[]string{"--width", "50"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			args := append([]string{"http", "get", srv.URL, "--json", "--find", "TARGET"}, c.more...)
+			o := core.Exec(t.Context(), app.Registry(), args, core.Env{Dir: t.TempDir(), Mode: core.ModeScript, Whole: true})
+			if strings.Contains(o.Stdout, line) != c.whole || !strings.Contains(o.Stdout, "TARGET") {
+				t.Errorf("exit %d, %d bytes: %.200s", o.Code, len(o.Stdout), o.Stderr)
+			}
+		})
+	}
+}
+
+// Some MCP clients send every optional field, empty.
+func TestFindEmptyValues(t *testing.T) {
+	u := server(t).URL
+	o := testutil.Exec(t, app.Registry(), t.TempDir(), "http", "get", u+"/text", "--find", "line 5$", "--jq", "", "--out", "")
+	if o.Code != core.ExitOK || !strings.Contains(o.Stdout, "5: line 5\n") {
+		t.Errorf("exit %d: %s%s", o.Code, o.Stdout, o.Stderr)
+	}
+	o = testutil.Exec(t, app.Registry(), t.TempDir(), "http", "get", u+"/text", "--find", "", "--context", "0")
+	if o.Code != core.ExitOK || !strings.Contains(o.Stdout, "\nline 1\n") {
+		t.Errorf("without a regex: exit %d: %.200s%s", o.Code, o.Stdout, o.Stderr)
+	}
+}
+
+// No hint names a width when no line is cut.
+func TestFindNoFalseHint(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		for range 20 {
+			fmt.Fprintln(w, "x"+strings.Repeat("a", 327))
+		}
+	}))
+	defer srv.Close()
+	o := testutil.Exec(t, app.Registry(), t.TempDir(), "http", srv.URL, "--find", "x")
+	if strings.Contains(o.Stdout, "chars)") || strings.Contains(o.Stdout, "hint:") {
+		t.Errorf("%.400s", o.Stdout[max(0, len(o.Stdout)-400):])
+	}
+}
+
 // The width a hint names shows the lines of that page whole.
 func TestWidthHintIsTrue(t *testing.T) {
 	u := server(t).URL
@@ -226,6 +382,7 @@ func TestWidthHintIsTrue(t *testing.T) {
 		{u + "/paragraphs", "--headers", "--limit", "11"},
 		{u + "/objects", "--jq", "."},
 		{u + "/objects", "--jq", ".text", "-r", "--offset", "15"},
+		{u + "/paragraphs", "--find", "the end"},
 	} {
 		args = append([]string{"http", "get"}, args...)
 		o := testutil.Exec(t, app.Registry(), t.TempDir(), args...)
@@ -270,6 +427,7 @@ func TestWideLinesArePaged(t *testing.T) {
 	}
 }
 
+// The OS error text differs per platform, so only the exit code is checked.
 func TestRefused(t *testing.T) {
 	o := testutil.Exec(t, app.Registry(), t.TempDir(), "http", "get", "http://127.0.0.1:1/x")
 	if o.Code != 7 || !strings.Contains(o.Stderr, "127.0.0.1:1") {

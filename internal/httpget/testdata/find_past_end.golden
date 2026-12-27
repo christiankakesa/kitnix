@@ -1,0 +1,5 @@
+$ kx http $URL/text --find 'line 1.0' -C 0 --offset 90
+200 OK, text/plain, 2.5 KB in DUR
+10 matches in 10 of 300 lines
+--offset 90 is past the end; lines to show: 10
+[exit 0]

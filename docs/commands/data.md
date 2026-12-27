@@ -64,6 +64,7 @@ detected, and a `.tsv` or `.tab` file with tabs is split at them; `--sep` sets i
 
 ```sh
 kx http https://example.com                      # HTML as text
+kx http https://example.com/terms --find '(?i)refund|cancel'   # only the lines that match
 kx http 'https://go.dev/dl/?mode=json' --jq '.[0].version' -r
 kx http https://example.com/logo.png -o logo.png
 kx http head https://example.com                 # the headers only
@@ -75,9 +76,32 @@ V=$(kx http 'https://go.dev/dl/?mode=json' --jq '.[0].version' -r -q)
 the result alone. When the exit code is not 0, the status is there. `ws` has it too,
 where a `--jq` query that finds nothing, or only `null`, then exits 1.
 
+`--find` looks for a regex (RE2) in what kx would show: the text of a page, its source
+with `--html`, or indented JSON. It fetches the page once and shows each line that
+matches with the 2 lines before and after it; `-C N` sets how many.
+
+```console
+$ kx http https://example.com/terms --find '(?i)refund' -C 1
+200 OK, text/html; charset=utf-8, 48.2 KB in 85ms
+211- 7. Cancellation
+212: You may ask for a refund within 14 days of the purchase.
+213- The request must be made in writing.
+1 match in 1 of 562 lines
+```
+
+- The numbers are those of the whole page: `--offset 200` without `--find` reads on from
+  line 201. With `--find`, `--offset` skips lines of its output.
+- A long line is cut around each match, so a page on one line shows them all. `--width`
+  shows more.
+- No match gives exit code 1. When the page has typeset quotes, hyphens or spaces where
+  the regex has plain ones, a hint says so.
+- With `--json`, `found` has the `line`, `text` and `match` of each line; `match` is false
+  for the lines around.
+- `--find` cannot be combined with `--jq`, `-o` or `head`.
+
 A page without text says so, and whether a script probably draws it: kx runs no
 scripts, so use the site's API or a browser. Fractions in formulas are written as
-`(a+b)/2`.
+`(a+b)/2`. Soft hyphens and zero-width spaces, which cannot be seen, are left out.
 
 Up to 5 redirects are followed. When you give a public address, none may lead to
 your machine or a private network (exit 4): a web page must not choose what kx

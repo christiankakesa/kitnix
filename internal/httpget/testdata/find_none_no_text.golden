@@ -1,0 +1,5 @@
+$ kx http $URL/by-script --find zzz
+200 OK, text/html, 76 B in DUR
+no matches in 1 line
+no readable text in the page; a script probably draws the page, so try another source (--html shows the source)
+[exit 1]

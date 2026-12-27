@@ -1,0 +1,7 @@
+$ kx http $URL/json --find '"n"' -C 1
+200 OK, application/json, 36 B in DUR
+6-  ],
+7:  "n": 3
+8- }
+1 match in 1 of 8 lines
+[exit 0]

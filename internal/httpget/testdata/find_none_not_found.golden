@@ -1,0 +1,4 @@
+$ kx http $URL/missing --find zzz
+404 Not Found, text/plain, 14 B in DUR
+no matches in 1 line
+[exit 7]

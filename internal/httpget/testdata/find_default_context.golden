@@ -1,0 +1,13 @@
+$ kx http $URL/text --find '^line 1[05]$' -q
+8- line 8
+9- line 9
+10: line 10
+11- line 11
+12- line 12
+13- line 13
+14- line 14
+15: line 15
+16- line 16
+17- line 17
+2 matches in 2 of 300 lines
+[exit 0]
