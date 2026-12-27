@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/christiankakesa/kitnix/internal/core"
 )
 
@@ -45,14 +43,12 @@ func TestServerEndsWithCallsRunning(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			srv := ServerWith(reg, nil, 200)
-			calls := track(ctx, srv)
 			in, client := io.Pipe()
 			defer client.Close()
 			ended := make(chan struct{})
 			go func() {
 				defer close(ended)
-				_ = srv.Run(ctx, &mcp.IOTransport{Reader: in, Writer: discard{}})
-				calls.end()
+				_ = serve(ctx, srv, in, stdout{io.Discard})
 			}()
 			if _, err := io.WriteString(client, strings.Join([]string{
 				`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`,
@@ -72,7 +68,7 @@ func TestServerEndsWithCallsRunning(t *testing.T) {
 			}
 			select {
 			case <-ended:
-			case <-time.After(callGrace + 5*time.Second):
+			case <-time.After(answerGrace + callGrace + 5*time.Second):
 				t.Fatal("the server does not end")
 			}
 			if tt.listens {
@@ -85,8 +81,3 @@ func TestServerEndsWithCallsRunning(t *testing.T) {
 		})
 	}
 }
-
-type discard struct{}
-
-func (discard) Write(p []byte) (int, error) { return len(p), nil }
-func (discard) Close() error                { return nil }

@@ -57,6 +57,14 @@ Others, such as Claude Code, give up a call that sends nothing for long (30
 minutes). kx up to v0.6.6 was silent until its answer; newer ones report progress
 every 10 seconds to an agent that asks for it.
 
+## Requests piped to `kx mcp` get no answer
+
+Up to v0.7.0, a server whose input ended right after the requests ended without
+answering them. Now it answers first. A call that still runs one second after the
+end of the input is told to stop, and its answer says so: a client that leaves
+closes the input, too. For longer calls, keep the input open for as long as they
+need: `(cat requests.jsonl; sleep 60) | kx mcp` always takes that minute.
+
 ## A small or local model loses track
 
 All 17 tools take 6,000 to 7,000 tokens of descriptions. Serve fewer, with

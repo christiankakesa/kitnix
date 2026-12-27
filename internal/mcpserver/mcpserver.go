@@ -6,8 +6,10 @@ package mcpserver
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -51,10 +53,7 @@ func Command(reg *core.Registry) *core.Command {
 			broken := make(chan os.Signal, 1)
 			signal.Notify(broken, syscall.SIGPIPE)
 			defer signal.Stop(broken)
-			srv := ServerWith(reg, set, in.Limit)
-			calls := track(ctx, srv)
-			err = srv.Run(ctx, &mcp.StdioTransport{})
-			calls.end()
+			err = serve(ctx, ServerWith(reg, set, in.Limit), os.Stdin, stdout{os.Stdout})
 			if err != nil && ctx.Err() == nil {
 				return nil, core.Errf(core.ExitInternal, "check that the client speaks MCP over stdio", "mcp server stopped: %v", err)
 			}
@@ -67,7 +66,7 @@ func Command(reg *core.Registry) *core.Command {
 // the server's own context does, and the programs they started would live on.
 type running struct {
 	ctx    context.Context // ends the calls, whose own context is the SDK's
-	cancel context.CancelFunc
+	cancel context.CancelCauseFunc
 	mu     sync.Mutex
 	n      sync.WaitGroup
 }
@@ -81,14 +80,14 @@ const callGrace = 2500 * time.Millisecond
 // be interrupted, and the SDK waits for all calls before it ends.
 func track(ctx context.Context, srv *mcp.Server) *running {
 	r := &running{}
-	r.ctx, r.cancel = context.WithCancel(ctx)
+	r.ctx, r.cancel = context.WithCancelCause(ctx)
 	//nolint:contextcheck // a call has the context of its request; this ties it to ctx, too
 	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			r.mu.Lock()
-			if err := r.ctx.Err(); err != nil {
+			if r.ctx.Err() != nil {
 				r.mu.Unlock()
-				return nil, err
+				return nil, context.Cause(r.ctx)
 			}
 			r.n.Add(1)
 			r.mu.Unlock()
@@ -108,25 +107,41 @@ func track(ctx context.Context, srv *mcp.Server) *running {
 			}()
 			select {
 			case a := <-done:
-				return a.res, a.err
+				return because(a.res, a.err, context.Cause(r.ctx))
 			case <-ctx.Done():
 			}
 			late := time.NewTimer(callGrace)
 			defer late.Stop()
 			select {
 			case a := <-done:
-				return a.res, a.err
+				return because(a.res, a.err, context.Cause(r.ctx))
 			case <-late.C:
-				return nil, ctx.Err()
+				return nil, cmp.Or(context.Cause(r.ctx), ctx.Err())
 			}
 		}
 	})
 	return r
 }
 
+// because adds to the answer of a call that was told to stop after the end of the
+// input that it was, even if the call reports success: some take it for the end
+// of their time.
+func because(res mcp.Result, err, why error) (mcp.Result, error) {
+	if !errors.Is(why, errInputClosed) {
+		return res, err
+	}
+	if err != nil {
+		return nil, why
+	}
+	if r, ok := res.(*mcp.CallToolResult); ok {
+		r.Content = append(r.Content, &mcp.TextContent{Text: why.Error() + "\n"})
+	}
+	return res, nil
+}
+
 // end stops the calls and waits for them, which takes callGrace at most.
 func (r *running) end() {
-	r.cancel()
+	r.cancel(nil)
 	r.mu.Lock() // no call begins from here on
 	defer r.mu.Unlock()
 	r.n.Wait()
