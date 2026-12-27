@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/steps -s '{"id":1,"method":"bad"}' --wait-for '1=.method == "loaded"'
+sent 1, received 1 message, 45 B in D
+{"id":1,"error":{"message":"no such method"}}
+the reply to --send 1 (id 1) is an error: {"id":1,"error":{"message":"no such method"}}
+[exit 7]

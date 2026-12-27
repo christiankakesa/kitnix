@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/steps -s '{"id":2,"method":"click"}' -s '{"id":9,"method":"shot"}' --wait-for '1=.method == "loaded"' --wait-for 1=.x
+[stderr]
+error: --send 1 has two --wait-for
+next: give one for each --send; jq has and, or
+[exit 2]

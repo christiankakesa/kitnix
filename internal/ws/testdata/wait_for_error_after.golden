@@ -1,0 +1,6 @@
+$ kx ws ws://$HOST/steps -s '{"id":1,"method":"crash"}' --wait-for '1=.method == "loaded"'
+sent 1, received 2 messages, 57 B in D
+{"method":"loaded"}
+{"id":1,"error":{"message":"crashed"}}
+the reply to --send 1 (id 1) is an error: {"id":1,"error":{"message":"crashed"}}
+[exit 7]

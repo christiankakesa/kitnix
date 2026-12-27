@@ -132,6 +132,22 @@ func server(t *testing.T) string {
 			case "bad":
 				reply(`"error":{"message":"no such method"}`)
 			case "never":
+			// The page is loaded some time after the reply, or before it.
+			case "click":
+				reply(`"result":{}`)
+				time.AfterFunc(300*time.Millisecond, func() {
+					mu.Lock()
+					defer mu.Unlock()
+					done = append(done, "loaded")
+					_, _ = io.WriteString(c, `{"method":"loaded"}`)
+				})
+			case "reload":
+				done = append(done, "loaded")
+				_, _ = io.WriteString(c, `{"method":"loaded"}`)
+				reply(`"result":{}`)
+			case "crash":
+				_, _ = io.WriteString(c, `{"method":"loaded"}`)
+				reply(`"error":{"message":"crashed"}`)
 			case "bye":
 				mu.Unlock()
 				return
@@ -202,6 +218,7 @@ func TestGolden(t *testing.T) {
 	u := server(t)
 	call := `{"id":1,"method":"Runtime.evaluate"}`
 	slow, shot := `{"id":1,"method":"slow"}`, `{"id":9,"method":"shot"}`
+	click, loaded := `{"id":2,"method":"click"}`, `=.method == "loaded"`
 	cases := []testutil.Case{
 		{Name: "wait", Args: []string{"ws", u + "/steps", "--wait", "-s", slow, "-s", shot}},
 		{Name: "wait_until_jq", Args: []string{"ws", u + "/steps", "--wait", "-s", slow, "-s", shot, "-u", ".id == 9", "--jq", ".result", "-q"}},
@@ -222,6 +239,26 @@ func TestGolden(t *testing.T) {
 		{Name: "wait_closed", Args: []string{"ws", u + "/steps", "--wait", "-s", `{"id":4,"method":"bye"}`, "-s", shot}},
 		{Name: "wait_no_id", Args: []string{"ws", u + "/steps", "--wait", "-s", "hello"}},
 		{Name: "wait_no_send", Args: []string{"ws", u + "/steps", "--wait"}},
+		{Name: "wait_for", Args: []string{"ws", u + "/steps", "-s", click, "-s", shot, "--wait-for", "1" + loaded}},
+		{Name: "wait_for_before_reply", Args: []string{"ws", u + "/steps", "-s", `{"id":2,"method":"reload"}`, "-s", shot, "--wait-for", "1" + loaded}},
+		// The event of the first click is not taken for that of the second.
+		{Name: "wait_for_twice", Args: []string{"ws", u + "/steps", "-s", click, "-s", `{"id":3,"method":"click"}`, "-s", shot, "--wait-for", "1" + loaded, "--wait-for", "2" + loaded, "--jq", "select(.id == 9).result"}},
+		{Name: "wait_for_until", Args: []string{"ws", u + "/steps", "-s", click, "-s", shot, "--wait-for", "1" + loaded, "-u", ".id == 9", "--jq", ".result"}},
+		{Name: "wait_for_until_early", Args: []string{"ws", u + "/steps", "-s", click, "-s", shot, "--wait-for", "1" + loaded, "-u", ".id == 2"}},
+		{Name: "wait_for_without_id", Args: []string{"ws", u + "/steps", "-s", `{"method":"click"}`, "-s", shot, "--wait-for", "1" + loaded}},
+		{Name: "wait_for_last", Args: []string{"ws", u + "/steps", "--wait", "-s", shot, "-s", click, "--wait-for", "2" + loaded}},
+		{Name: "wait_for_error", Args: []string{"ws", u + "/steps", "-s", `{"id":1,"method":"bad"}`, "-s", shot, "--wait-for", "1" + loaded}},
+		{Name: "wait_for_error_last", Args: []string{"ws", u + "/steps", "-s", `{"id":1,"method":"bad"}`, "--wait-for", "1" + loaded}},
+		{Name: "wait_for_error_after", Args: []string{"ws", u + "/steps", "-s", `{"id":1,"method":"crash"}`, "--wait-for", "1" + loaded}},
+		{Name: "wait_for_timeout", Args: []string{"ws", u + "/steps", "-s", slow, "-s", shot, "--wait-for", "1" + loaded, "-t", "2s"}},
+		{Name: "wait_for_timeout_both", Args: []string{"ws", u + "/steps", "-s", `{"id":4,"method":"never"}`, "-s", shot, "--wait-for", "1" + loaded, "-t", "2s"}},
+		{Name: "wait_for_last_until", Args: []string{"ws", u + "/steps", "-s", click, "--wait-for", "1" + loaded, "-u", ".id == 2"}},
+		{Name: "wait_for_no_number", Args: []string{"ws", u + "/steps", "-s", click, "--wait-for", `.method == "loaded"`}},
+		{Name: "wait_for_no_condition", Args: []string{"ws", u + "/steps", "-s", click, "--wait-for", "1="}},
+		{Name: "wait_for_no_such_send", Args: []string{"ws", u + "/steps", "-s", click, "--wait-for", "2" + loaded}},
+		{Name: "wait_for_no_send", Args: []string{"ws", u + "/steps", "--wait-for", "1" + loaded, "-n", "1"}},
+		{Name: "wait_for_same_send", Args: []string{"ws", u + "/steps", "-s", click, "-s", shot, "--wait-for", "1" + loaded, "--wait-for", "1=.x"}},
+		{Name: "wait_for_bad_jq", Args: []string{"ws", u + "/steps", "-s", click, "--wait-for", "1=.method =="}},
 		{Name: "answer", Args: []string{"ws", u + "/echo", "-s", "hello"}},
 		{Name: "answers", Args: []string{"ws", u + "/echo", "-s", "one", "-s", "two\nlines"}},
 		{Name: "until", Args: []string{"ws", u + "/devtools/page/1", "-s", call, "-u", ".id == 1"}},
@@ -298,8 +335,8 @@ func TestGolden(t *testing.T) {
 func TestBadQueryDoesNotConnect(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("connected") }))
 	defer srv.Close()
-	for _, f := range []string{"--jq", "--until"} {
-		if o := testutil.Exec(t, app.Registry(), t.TempDir(), "ws", strings.Replace(srv.URL, "http", "ws", 1), "-s", "x", f, ".["); o.Code != core.ExitUsage {
+	for f, q := range map[string]string{"--jq": ".[", "--until": ".[", "--wait-for": "1=.["} {
+		if o := testutil.Exec(t, app.Registry(), t.TempDir(), "ws", strings.Replace(srv.URL, "http", "ws", 1), "-s", "x", f, q); o.Code != core.ExitUsage {
 			t.Errorf("%s: exit %d", f, o.Code)
 		}
 	}

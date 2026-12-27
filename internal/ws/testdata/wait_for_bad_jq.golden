@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/steps -s '{"id":2,"method":"click"}' --wait-for '1=.method =='
+[stderr]
+error: bad query: unexpected EOF
+next: check the jq syntax; quote the query in single quotes
+[exit 2]

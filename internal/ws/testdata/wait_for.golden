@@ -1,0 +1,6 @@
+$ kx ws ws://$HOST/steps -s '{"id":2,"method":"click"}' -s '{"id":9,"method":"shot"}' --wait-for '1=.method == "loaded"'
+sent 2, received 3 messages, 67 B in D
+{"id":2,"result":{}}
+{"method":"loaded"}
+{"id":9,"result":["loaded"]}
+[exit 0]

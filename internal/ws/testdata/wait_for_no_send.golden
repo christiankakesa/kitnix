@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/steps --wait-for '1=.method == "loaded"' -n 1
+[stderr]
+error: --wait-for '1=.method == "loaded"': there is no --send 1
+next: the first --send is number 1
+[exit 2]

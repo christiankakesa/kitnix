@@ -1,0 +1,5 @@
+$ kx ws ws://$HOST/steps -s '{"id":2,"method":"click"}' --wait-for '2=.method == "loaded"'
+[stderr]
+error: --wait-for '2=.method == "loaded"': there is no --send 2
+next: the first --send is number 1
+[exit 2]
