@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --guide guide.txt -o parts --preview parts/head.png --force
+[stderr]
+error: parts/head.png would be written twice: two names here are one file
+next: nothing was written; choose another name, or another --preview
+[exit 2]

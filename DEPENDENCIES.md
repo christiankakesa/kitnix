@@ -130,6 +130,8 @@ gotreesitter's `THIRD_PARTY_NOTICES`. The tags queries in
 - **PSD** (`internal/psd/psdfile`): layers, groups, RLE pixels and merging, from
   Adobe's specification; the reasons are in
   [ADR 0001](docs/adrs/0001-psd.md). The parser is fuzzed (`FuzzParse`).
+  Cutting into parts (`internal/psd/cut`) is own code as well, on the standard library
+  only; the parser of its guides is fuzzed (`FuzzParseStrokes`).
 
 - **SVG rendering** (`internal/svg`): XML via `encoding/xml`, a CSS
   cascade, path geometry and stroking, an anti-aliased scanline rasterizer

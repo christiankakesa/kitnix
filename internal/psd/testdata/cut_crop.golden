@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --guide guide.txt -o two --crop
+[stderr]
+error: cut does not take --crop
+next: --crop is for export
+[exit 2]

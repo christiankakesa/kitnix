@@ -1,0 +1,12 @@
+$ kx psd cut rig.psd --guide guide.png --part 'tail=#0000FF' --part eye=eye.png --part ear=ear.png -o parts --force
+ok parts: 3 parts of 40x30, back first; together they are the merged picture
+  tail      140 px  14x10 at 2,8
+  eye       105 px  15x10 at 16,8
+  ear        57 px  16x16 at 22,2
+merged all 3 visible layers of rig.psd
+note: not checked: the finished picture in the file cannot be read
+note: colours of the guide that no --part names: #FF00FF (36 px)
+note: 1 px are in two masks: they go to the part in front
+note: 1 island of paint without a mark, 2 px, went to the nearest part: 36,2 (2 px, to ear)
+note: also in parts, and not from this cut: head.png
+[exit 0]

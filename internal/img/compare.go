@@ -102,14 +102,14 @@ func compare(ctx context.Context, in *core.Input, srcs []string) (*core.Result, 
 	}
 	var outside image.Rectangle
 	if s := in.Strings("rect"); len(s) > 0 {
-		r, err := parseRect(s[0], "compare", "rect", a.w, a.h)
+		r, err := ParseRect(s[0], "compare", "rect", a.w, a.h)
 		if err != nil {
 			return nil, err
 		}
 		both = both.Intersect(r)
 	}
 	if in.IsSet("outside") {
-		if outside, err = parseRect(in.String("outside"), "compare", "outside", a.w, a.h); err != nil {
+		if outside, err = ParseRect(in.String("outside"), "compare", "outside", a.w, a.h); err != nil {
 			return nil, err
 		}
 	}

@@ -1,0 +1,10 @@
+$ kx psd cut rig.psd --guide crossing.txt --preview x.png
+ok x.png: 102x51, the preview
+  tail      241 px  36x16 at 2,2  #E6194B
+  head       61 px  10x10 at 21,8  #3CB44B
+merged all 3 visible layers of rig.psd
+note: not checked: the finished picture in the file cannot be read
+note: a stroke of head (line 3) crosses the marks of tail at 24,12, and takes 9 px of them
+note: no paint under the strokes in line 4
+note: 1 island of paint without a mark, 2 px, went to the nearest part: 36,2 (2 px, to tail)
+[exit 0]

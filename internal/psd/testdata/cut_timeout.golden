@@ -1,0 +1,5 @@
+$ kx psd cut large.psd --guide guide.txt -o two -t 1ns
+[stderr]
+error: large.psd: cut not done in 1ns
+next: raise --timeout, or choose fewer --layers
+[exit 6]

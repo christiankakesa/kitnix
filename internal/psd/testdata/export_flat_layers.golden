@@ -1,5 +1,5 @@
 $ kx psd export flat.psd --layers 1 -o flat2.png
 [stderr]
 error: flat.psd has no layers
-next: without --layers, export gives its finished picture
+next: without --layers, its finished picture is taken
 [exit 2]

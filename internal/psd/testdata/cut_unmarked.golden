@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --guide unmarked.txt -o two
+[stderr]
+error: no mark on the painting for head, ear
+next: mark each part where it is painted
+[exit 4]

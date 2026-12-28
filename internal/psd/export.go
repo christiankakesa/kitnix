@@ -4,10 +4,8 @@ package psd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"image"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -28,50 +26,21 @@ func export(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	case !img.IsOutExt(filepath.Ext(out)) || strings.EqualFold(filepath.Ext(out), ".gif"):
 		return nil, core.UsageErr("use .png, .webp or .jpg", "export cannot write %q", out)
 	}
-	if _, err := os.Stat(in.Path(out)); err == nil && !in.Bool("force") {
-		return nil, core.UsageErr("pass --force to replace it, or choose another -o", "%s already exists", filepath.ToSlash(out))
+	if err := free(in, out); err != nil {
+		return nil, err
 	}
-	limit := in.Duration("timeout")
-	if limit > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, limit)
-		defer cancel()
+	if err := notInput(in, out, []string{src}); err != nil {
+		return nil, err
 	}
-	late := core.Errf(core.ExitTimeout, "raise --timeout, or choose fewer --layers", "%s: not exported in %s", filepath.ToSlash(src), limit)
 	f, err := open(in, src)
 	if err != nil {
 		return nil, err
 	}
-	chosen := &selection{missing: map[string][]int{}}
-	asked := in.IsSet("layers")
-	switch {
-	case len(f.Layers) == 0 && asked:
-		return nil, core.UsageErr("without --layers, export gives its finished picture", "%s has no layers", filepath.ToSlash(src))
-	case len(f.Layers) > 0:
-		if chosen, err = choose(f, in.Strings("layers")); err != nil {
-			return nil, err
-		}
-	}
-
-	var m *image.NRGBA
-	var said []string
-	if len(f.Layers) == 0 {
-		m, err = f.Stored()
-		said = append(said, "the file has no layers: this is its finished picture")
-	} else {
-		m, err = f.Merge(ctx, chosen.draw)
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return nil, late
-	}
+	p, err := paint(ctx, in, src, f)
 	if err != nil {
-		return nil, fileErr(src, err)
+		return nil, err
 	}
-	if asked {
-		said = append(said, chosen.notes...)
-	} else if len(f.Layers) > 0 {
-		said = append(said, compare(f, m)...)
-	}
+	m, said := p.m, p.said
 	place := ""
 	if in.Bool("crop") {
 		r := painted(m)
@@ -81,21 +50,12 @@ func export(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 		m = m.SubImage(r).(*image.NRGBA)
 		place = fmt.Sprintf(" at %d,%d", r.Min.X, r.Min.Y)
 	}
-	switch ext := strings.ToLower(filepath.Ext(out)); {
-	case ext == ".webp" && max(m.Rect.Dx(), m.Rect.Dy()) > maxWebP:
-		return nil, core.Errf(core.ExitLimit, "use .png", "%dx%d is too large for WebP, which ends at %d pixels a side", m.Rect.Dx(), m.Rect.Dy(), maxWebP)
-	case (ext == ".jpg" || ext == ".jpeg") && !m.Opaque():
+	if ext := strings.ToLower(filepath.Ext(out)); (ext == ".jpg" || ext == ".jpeg") && !m.Opaque() {
 		said = append(said, "a JPEG has no transparency: on white")
 	}
-	b, err := img.EncodeStill(ctx, m, filepath.Ext(out), 0)
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) { // PNG and JPEG go on to their end
-		return nil, late
-	}
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
+	b, err := encodeStill(ctx, m, out)
 	if err != nil {
-		return nil, core.Errf(core.ExitInternal, "", "encoding image: %v", err)
+		return nil, err
 	}
 	if err := fsx.WriteFileAtomic(in.Path(out), b, 0o644); err != nil {
 		return nil, core.PathErr(out, err)
@@ -103,25 +63,84 @@ func export(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 
 	size := m.Bounds()
 	lines := []string{fmt.Sprintf("ok %s: %dx%d%s, %s", filepath.ToSlash(out), size.Dx(), size.Dy(), place, fsx.HumanSize(int64(len(b))))}
-	switch n := len(chosen.numbers); {
-	case n > 0 && asked:
-		lines = append(lines, fmt.Sprintf("merged %s of %s: %s", count(n, "layer"), filepath.ToSlash(src), numbers(chosen.numbers)))
-	case n == 1:
-		lines = append(lines, "merged the only visible layer of "+filepath.ToSlash(src))
-	case n > 0:
-		lines = append(lines, fmt.Sprintf("merged all %s of %s", count(n, "visible layer"), filepath.ToSlash(src)))
-	}
-	if len(chosen.hidden) > 0 {
-		said = append(said, "left out, as they are hidden: "+numbers(chosen.hidden)+"; name one by itself to draw it")
-	}
+	lines = append(lines, p.merged(src)...)
 	for _, s := range said {
 		lines = append(lines, "note: "+s)
 	}
-	lines = append(lines, missingNote(chosen.missing)...)
+	lines = append(lines, missingNote(p.missing)...)
 	return &core.Result{Lines: lines, Data: map[string]any{
 		"path": filepath.ToSlash(out), "width": size.Dx(), "height": size.Dy(), "x": size.Min.X, "y": size.Min.Y, "bytes": len(b),
-		"layers": nonNil(chosen.numbers), "hidden": nonNil(chosen.hidden), "not_drawn": chosen.missing, "notes": nonNil(said),
+		"layers": nonNil(p.numbers), "hidden": nonNil(p.hidden), "not_drawn": p.missing, "notes": nonNil(said),
 	}}, nil
+}
+
+// encodeStill encodes a picture as the extension of its file says.
+func encodeStill(ctx context.Context, m *image.NRGBA, out string) ([]byte, error) {
+	if w, h := m.Rect.Dx(), m.Rect.Dy(); strings.EqualFold(filepath.Ext(out), ".webp") && max(w, h) > maxWebP {
+		return nil, core.Errf(core.ExitLimit, "use .png", "%dx%d is too large for WebP, which ends at %d pixels a side", w, h, maxWebP)
+	}
+	b, err := img.EncodeStill(ctx, m, filepath.Ext(out), 0)
+	if ctx.Err() != nil { // PNG and JPEG go on to their end
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, core.Errf(core.ExitInternal, "", "encoding %s: %v", filepath.ToSlash(out), err)
+	}
+	return b, nil
+}
+
+// painting is the picture of the chosen layers, and what there is to say
+// about it.
+type painting struct {
+	*selection
+	m     *image.NRGBA
+	asked bool // for these layers
+	said  []string
+}
+
+// paint merges the layers that --layers asks for, or all visible ones.
+func paint(ctx context.Context, in *core.Input, src string, f *psdfile.File) (*painting, error) {
+	p := &painting{selection: &selection{missing: map[string][]int{}}, asked: in.IsSet("layers")}
+	var err error
+	switch {
+	case len(f.Layers) == 0 && p.asked:
+		return nil, core.UsageErr("without --layers, its finished picture is taken", "%s has no layers", filepath.ToSlash(src))
+	case len(f.Layers) == 0:
+		p.m, err = f.Stored()
+		p.said = append(p.said, "the file has no layers: this is its finished picture")
+	default:
+		if p.selection, err = choose(f, in.Strings("layers")); err != nil {
+			return nil, err
+		}
+		p.m, err = f.Merge(ctx, p.draw)
+	}
+	if err != nil {
+		return nil, fileErr(src, err)
+	}
+	if p.asked {
+		p.said = append(p.said, p.notes...)
+	} else if len(f.Layers) > 0 {
+		p.said = append(p.said, compare(f, p.m)...)
+	}
+	if len(p.hidden) > 0 {
+		p.said = append(p.said, "left out, as they are hidden: "+numbers(p.hidden)+"; name one by itself to draw it")
+	}
+	return p, nil
+}
+
+// merged says which layers the picture shows.
+func (p *painting) merged(src string) []string {
+	src = filepath.ToSlash(src)
+	switch n := len(p.numbers); {
+	case n == 0:
+		return nil
+	case p.asked:
+		return []string{fmt.Sprintf("merged %s of %s: %s", count(n, "layer"), src, numbers(p.numbers))}
+	case n == 1:
+		return []string{"merged the only visible layer of " + src}
+	default:
+		return []string{fmt.Sprintf("merged all %s of %s", count(n, "visible layer"), src)}
+	}
 }
 
 func nonNil[T any](s []T) []T {

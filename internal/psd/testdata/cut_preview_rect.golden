@@ -1,0 +1,8 @@
+$ kx psd cut rig.psd --guide guide.txt --preview close.png --rect 10,5,20,20
+ok close.png: 898x817, the preview
+  tail      140 px  14x10 at 2,8  #E6194B
+  head      162 px  22x16 at 16,2  #3CB44B
+merged all 3 visible layers of rig.psd
+note: not checked: the finished picture in the file cannot be read
+note: 1 island of paint without a mark, 2 px, went to the nearest part: 36,2 (2 px, to head)
+[exit 0]

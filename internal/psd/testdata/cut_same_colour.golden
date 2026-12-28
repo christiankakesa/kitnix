@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --guide guide.png --part 'a=#0000FF' --part 'b=#0000ff' -o two
+[stderr]
+error: a and b have the same colour
+next: a colour of its own for each part
+[exit 2]

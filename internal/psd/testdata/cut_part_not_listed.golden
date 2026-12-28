@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --guide guide.txt --part ear=ear.png -o two
+[stderr]
+error: --part ear is not in the parts line of the guide
+next: add it there: its place says what it is in front of
+[exit 2]

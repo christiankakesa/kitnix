@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --guide guide.txt -o two --rect 0,0,9,9
+[stderr]
+error: --rect is the region that the preview shows
+next: add --preview <file>.png
+[exit 2]

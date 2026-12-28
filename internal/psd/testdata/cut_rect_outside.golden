@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --guide guide.txt --preview y.png --rect 30,0,20,9
+[stderr]
+error: --rect 30,0,20,9 is outside the image
+next: the image is 40x30 (as displayed)
+[exit 2]

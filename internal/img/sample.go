@@ -75,7 +75,7 @@ func sample(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 		return nil, err
 	}
 	for i := range areas {
-		if areas[i].r, err = parseRect(areas[i].spec, "sample", "rect", p.w, p.h); err != nil {
+		if areas[i].r, err = ParseRect(areas[i].spec, "sample", "rect", p.w, p.h); err != nil {
 			return nil, err
 		}
 	}

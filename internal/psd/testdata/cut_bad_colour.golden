@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --guide guide.png --part 'tail=#0000FE' -o two
+[stderr]
+error: guide.png has no pixel of #0000FE for tail
+next: marks must have exactly this colour; others in the guide: #FF00FF (36 px), #0000FF (9 px)
+[exit 2]
