@@ -1,0 +1,7 @@
+$ kx pdf text cut.pdf
+== page 1 of 2 ==
+Hello
+note: no text on page 2: empty, a scan or a drawing; kx pdf does not read pictures
+note: the file is damaged: its table of objects is missing or wrong, and kx looked for the objects instead; something may be missing
+note: the file says that it has 5 pages; 2 can be found
+[exit 0]

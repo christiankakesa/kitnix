@@ -1,0 +1,3 @@
+$ kx pdf text scan.pdf
+note: no text on any of the 2 pages: empty, a scan or a drawing; kx pdf does not read pictures
+[exit 0]

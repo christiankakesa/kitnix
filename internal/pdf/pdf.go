@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package pdf implements `kx pdf`: what a PDF file is, and whether it has text.
+// Package pdf implements `kx pdf`: what a PDF file is, and the text in it.
 // The format itself is in pdffile.
 package pdf
 
@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/find"
 	"github.com/christiankakesa/kitnix/internal/fsx"
 	"github.com/christiankakesa/kitnix/internal/pdf/pdffile"
 )
@@ -28,23 +29,53 @@ const (
 func Command() *core.Command {
 	return &core.Command{
 		Name:    "pdf",
-		Summary: "what a PDF file is: pages, title, which pages have text, encrypted or not (info); it does not show the text",
+		Summary: "the text of a PDF file, page by page (text); its pages, title, and which pages have text (info)",
 		Args: []core.Arg{
-			{Name: "action", Usage: "info", Required: true, Values: []string{"info"}},
+			{Name: "action", Usage: "text or info", Required: true, Values: []string{"text", "info"}},
 			{Name: "path", Usage: "PDF file", Required: true},
 		},
 		Flags: []core.Flag{
+			{Name: "pages", Kind: core.String, Usage: "text: only these pages: N, a:b, a:, -N: or several, 2,5:9"},
+			{Name: "find", Kind: core.String, Usage: "text: only the lines matching this RE2 regex, with their page, and -C N lines around (default 2)"},
+			// Not in the help: --find names it.
+			{Name: "context", Short: "C", Kind: core.Int, Default: "2", Usage: "with --find: lines around", Hidden: true},
+			{Name: "width", Kind: core.Int, Default: "300", Usage: "text: characters per line"},
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "1m", Usage: "stop after this long; 0 = never"},
 		},
-		Examples: []string{"kx pdf info standard.pdf"},
+		Examples: []string{"kx pdf text standard.pdf --pages 3:5", "kx pdf text standard.pdf --find '(?i)page tree'"},
 		Run:      run,
 	}
 }
 
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	action, src := in.Arg(0), in.Arg(1)
-	if action != "info" {
-		return nil, core.UsageErr("actions: info", "unknown action %q", action)
+	var spans []span
+	var look *find.Finder
+	switch action {
+	case "info":
+		for _, flag := range []string{"pages", "find", "context", "width"} {
+			if in.IsSet(flag) {
+				return nil, core.UsageErr("kx pdf text "+core.Quote(src)+" has it", "--%s is not for kx pdf info", flag)
+			}
+		}
+	case "text":
+		var err error
+		if s := in.String("pages"); s != "" {
+			if spans, err = parsePages(s); err != nil {
+				return nil, err
+			}
+		}
+		if _, err = in.Width(); err != nil {
+			return nil, err
+		}
+		if look, err = find.New(in); err != nil {
+			return nil, err
+		}
+		if look != nil {
+			look.Wrapped = true
+		}
+	default:
+		return nil, core.UsageErr("actions: text, info", "unknown action %q", action)
 	}
 	limit := in.Duration("timeout")
 	if limit > 0 {
@@ -58,12 +89,23 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	}
 	ctx, stop := core.LimitMemory(ctx, maxMemory)
 	defer stop()
-	res, err := info(ctx, src, data)
+	var res *core.Result
+	if action == "text" {
+		res, err = text(ctx, in, src, data, spans, look)
+	} else {
+		res, err = info(ctx, src, data)
+	}
+	fewer := ""
+	if action == "text" {
+		fewer = "choose fewer pages, e.g. --pages 1:100"
+	}
 	switch {
 	case err == nil:
 		return res, nil
 	case errors.Is(context.Cause(ctx), core.ErrMemory):
-		return nil, core.Errf(core.ExitLimit, "", "%s: reading it takes over %s of memory", filepath.ToSlash(src), fsx.HumanSize(maxMemory))
+		return nil, core.Errf(core.ExitLimit, fewer, "%s: reading it takes over %s of memory", filepath.ToSlash(src), fsx.HumanSize(maxMemory))
+	case errors.Is(err, context.DeadlineExceeded) && action == "text":
+		return nil, core.Errf(core.ExitTimeout, "raise --timeout, or "+fewer, "%s: %s not done in %s", filepath.ToSlash(src), action, limit)
 	case errors.Is(err, context.DeadlineExceeded):
 		return nil, core.Errf(core.ExitTimeout, "raise --timeout", "%s: %s not done in %s", filepath.ToSlash(src), action, limit)
 	}
@@ -73,7 +115,10 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 // fileErr is an error of pdffile as kx reports it.
 func fileErr(src string, err error) error {
 	code, next := core.ExitInternal, ""
+	var own *core.Error
 	switch {
+	case errors.As(err, &own):
+		return err
 	case errors.Is(err, pdffile.ErrNotPDF):
 		return core.Errf(core.ExitPrecondition, "kx read "+core.Quote(src)+" shows what it is", "%s is not a PDF file", filepath.ToSlash(src))
 	case errors.Is(err, pdffile.ErrDamaged):
@@ -132,16 +177,23 @@ func info(ctx context.Context, src string, data []byte) (*core.Result, error) {
 	}
 	// Known only now: the objects of a page are read when its text is looked for.
 	d["rebuilt"], d["damaged"] = f.Rebuilt, f.Damaged || f.Rebuilt
+	res.Notes = append(res.Notes, damage(f)...)
+	return res, nil
+}
+
+// damage says what is wrong with the file.
+func damage(f *pdffile.File) []string {
+	var out []string
 	if f.Damaged && !f.Rebuilt {
-		res.Notes = append(res.Notes, "note: the file is damaged: some of its objects cannot be read, and something may be missing")
+		out = append(out, "note: the file is damaged: some of its objects cannot be read, and something may be missing")
 	}
 	if f.Rebuilt {
-		res.Notes = append(res.Notes, "note: the file is damaged: its table of objects is missing or wrong, and kx looked for the objects instead; something may be missing")
+		out = append(out, "note: the file is damaged: its table of objects is missing or wrong, and kx looked for the objects instead; something may be missing")
 	}
 	if f.PagesKnown() && f.Declared != len(f.Pages) {
-		res.Notes = append(res.Notes, fmt.Sprintf("note: the file says that it has %s; %d can be found", count(f.Declared, "page"), len(f.Pages)))
+		out = append(out, fmt.Sprintf("note: the file says that it has %s; %d can be found", count(f.Declared, "page"), len(f.Pages)))
 	}
-	return res, nil
+	return out
 }
 
 // texts says which pages have text.

@@ -62,6 +62,53 @@ detected, and a `.tsv` or `.tab` file with tabs is split at them; `--sep` sets i
 
 ## pdf
 
+```sh
+kx pdf text standard.pdf --pages 3:5             # the text of these pages
+kx pdf text standard.pdf --find '(?i)loudness'   # only the lines that match, with their page
+kx pdf info standard.pdf                         # what the file is, without its text
+```
+
+```console
+$ kx pdf text report.pdf --pages 3
+== page 3 of 5 ==
+Results
+
+Day 1  -23.1 LUFS
+Day 2  -22.8 LUFS
+It’s louder.
+$ kx pdf text report.pdf --pages 1 --find 'measured twice' -C 0
+p1: The loudness was measured
+p1: twice, on two days.
+1 match in 2 of 5 lines
+```
+
+`text` shows the text of a PDF, page by page.
+
+- **`--pages`** takes `7`, `3:5`, `3:`, `-2:` for the last two, or several: `2,5:9`.
+- **`--find`** looks for a regex (RE2) and shows each line that matches with the 2 lines
+  before and after it; `-C N` sets how many. A match may go over the end of one line, also
+  in a word that is broken there. If it would only match over more lines, or over the end
+  of a page, a hint says so. No match gives exit code 1.
+- **Order:** the lines come as the file has them. In most files that is the order of
+  reading, one column after the other. Two spaces in a line stand for a wide gap, as
+  between the columns of a table.
+- **Never wrong in silence:** a letter of which the file does not say what it is becomes
+  `�`, and a note says on which pages. This is so for some fonts of Chinese, Japanese and
+  Korean. Where a letter is likely but not sure, a note says so, too. Other notes name the
+  pages without text, those that cannot be read as a whole, and text that is left out
+  because a viewer does not show it: outside of the page, or in a layer that is switched
+  off. Comments that a viewer opens on demand are counted, not shown.
+- **Forms:** what is filled in comes after the text of its page, also where the file
+  leaves it to the viewer to draw it, or has an empty drawing of it. A password shows as
+  `********`.
+- **Limits:** 2,000,000 letters or 16 MB of text on one page; more gives exit code 8.
+- **Scans** have no text. kx does not read pictures.
+- **Encrypted** files give exit code 4, also those that open without a password.
+- With `--json`, `lines` has the `page` and `text` of each line; with `--find`, `found`
+  has the `page`, `line`, `text` and `match`.
+
+`info` tells what a PDF file is before you spend time on it:
+
 ```console
 $ kx pdf info mixed.pdf
 mixed.pdf: PDF 1.4, 5 pages, 595x842 pt and 1 other size
@@ -69,9 +116,6 @@ title: Loudness (draft)
 author: Ada
 text: on 2 of 5 pages; none on pages 2:3,5
 ```
-
-`info` tells what a PDF file is before you spend time on it. It does not show the text:
-kx cannot do that yet ([ADR 0002](../adrs/0002-pdf.md)).
 
 - **Text:** a page without text is a scan or a drawing. A page with nothing but one
   symbol, used once or many times, may count as one, because in many files a space
@@ -109,7 +153,7 @@ with `--html`, or indented JSON. It fetches the page once and shows each line th
 matches with the 2 lines before and after it; `-C N` sets how many.
 
 A PDF is recognised, whatever the server calls it, but not shown: save it with `-o`, and
-[`kx pdf info`](#pdf) tells what it is.
+[`kx pdf text`](#pdf) shows its text.
 
 ```console
 $ kx http https://example.com/terms --find '(?i)refund' -C 1

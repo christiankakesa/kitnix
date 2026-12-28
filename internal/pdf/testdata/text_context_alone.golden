@@ -1,0 +1,5 @@
+$ kx pdf text report.pdf -C 1
+[stderr]
+error: --context needs --find
+next: add --find 'regex'
+[exit 2]

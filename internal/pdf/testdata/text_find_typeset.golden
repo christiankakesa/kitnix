@@ -1,0 +1,7 @@
+$ kx pdf text report.pdf --find 'It'\''s'
+no matches in 12 lines
+hint: it matches in 1 line if quotes, hyphens and spaces may be typeset ones: write . for each of them
+note: no text on page 2: empty, a scan or a drawing; kx pdf does not read pictures
+note: 2 letters on page 4 shown as �: the file does not say which they are
+note: left out: 7 letters outside of the visible area on page 4
+[exit 1]

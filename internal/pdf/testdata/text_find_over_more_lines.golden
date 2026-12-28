@@ -1,0 +1,7 @@
+$ kx pdf text report.pdf --find 'gramme.*twice'
+no matches in 12 lines
+hint: it matches over several lines from page 1 on: --find looks at two lines at a time, look for a shorter part
+note: no text on page 2: empty, a scan or a drawing; kx pdf does not read pictures
+note: 2 letters on page 4 shown as �: the file does not say which they are
+note: left out: 7 letters outside of the visible area on page 4
+[exit 1]

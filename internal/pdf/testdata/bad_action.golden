@@ -1,5 +1,5 @@
 $ kx pdf merge mixed.pdf
 [stderr]
 error: unknown action "merge"
-next: actions: info
+next: actions: text, info
 [exit 2]

@@ -163,7 +163,7 @@ func TestFilters(t *testing.T) {
 		{"flate_bad", func() ([]byte, bool, error) { return inflate(ctx, []byte("nothing"), 100) }, "", false, ErrDamaged},
 		{"flate_too_long", func() ([]byte, bool, error) {
 			return inflate(ctx, []byte(pdftest.Deflate(strings.Repeat("a", 1e6))), 1e5)
-		}, "", false, ErrLimit},
+		}, strings.Repeat("a", 1e5), false, ErrLimit},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

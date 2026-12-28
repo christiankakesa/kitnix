@@ -1,5 +1,5 @@
 $ kx read text-only.pdf
 [stderr]
 error: text-only.pdf is binary (application/pdf, 19 B); kx read shows text only
-next: kx pdf info text-only.pdf
+next: kx pdf text text-only.pdf
 [exit 4]

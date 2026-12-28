@@ -83,7 +83,7 @@ func noText(src string, lines []string) string {
 		return ""
 	}
 	why := ""
-	if doc, err := html.Parse(strings.NewReader(src)); err == nil && find(doc, atom.Script) != nil {
+	if doc, err := html.Parse(strings.NewReader(src)); err == nil && findNode(doc, atom.Script) != nil {
 		why = "; a script probably draws the page, so try another source"
 	}
 	return "no readable text in the page" + why + " (--html shows the source)"

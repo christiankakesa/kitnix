@@ -1,0 +1,3 @@
+$ kx pdf text scan.pdf --json
+{"ok":true,"data":{"damaged":false,"lines":[],"pages":2,"path":"scan.pdf","total_lines":0,"without_text":"1:2"},"notes":["note: no text on any of the 2 pages: empty, a scan or a drawing; kx pdf does not read pictures"]}
+[exit 0]

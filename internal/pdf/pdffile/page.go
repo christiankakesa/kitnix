@@ -20,6 +20,7 @@ type Page struct {
 
 	dict      dict
 	resources resources
+	shown     box
 }
 
 // resources are the drawings and fonts that a content may use. id tells them
@@ -119,7 +120,7 @@ func (f *File) walk(ctx context.Context, o object, in inherited, seen map[int]bo
 	if unit <= 0 {
 		unit = 1
 	}
-	p.Width, p.Height = unit*(box.x1-box.x0), unit*(box.y1-box.y0)
+	p.Width, p.Height, p.shown = unit*(box.x1-box.x0), unit*(box.y1-box.y0), box
 	if turn, _ := f.resolve(ctx, in.rotate).(int64); turn%180 != 0 {
 		p.Width, p.Height = p.Height, p.Width
 	}
@@ -173,39 +174,12 @@ func (f *File) Text(ctx context.Context, p *Page) (Text, error) {
 	if f.Encrypted || f.stop != nil {
 		return UnknownText, f.stop
 	}
-	var parts []*stream
-	var all shown
-	switch c := f.resolve(ctx, p.dict["Contents"]).(type) {
-	case *stream:
-		parts = []*stream{c}
-	case array:
-		for _, o := range c {
-			if s, ok := f.resolve(ctx, o).(*stream); ok {
-				parts = append(parts, s)
-			} else {
-				all.unknown = true
-			}
-		}
-	default:
-		all.unknown = p.dict["Contents"] != nil // it is not there
+	data, whole := f.content(ctx, p)
+	if f.stop != nil {
+		return UnknownText, f.stop
 	}
-	// The parts are one content: what an operator shows may be in the part
-	// before it.
-	var content []byte
-	for _, s := range parts {
-		data, whole, err := f.decode(ctx, s)
-		if len(content)+len(data) > maxDecoded {
-			data, whole = nil, false
-		}
-		if content = append(append(content, data...), '\n'); !whole {
-			all.unknown = true
-		}
-		if stopped(err) {
-			f.halt(err)
-			return UnknownText, f.stop
-		}
-	}
-	all.add(f.drawn(ctx, content, p.resources, 0))
+	all := shown{unknown: !whole}
+	all.add(f.drawn(ctx, data, p.resources, 0))
 	f.notes(ctx, p, &all)
 	switch {
 	case all.text:
@@ -214,6 +188,41 @@ func (f *File) Text(ctx context.Context, p *Page) (Text, error) {
 		return UnknownText, f.stop
 	}
 	return NoText, f.stop
+}
+
+// content is what draws a page. whole is false if a part cannot be read.
+func (f *File) content(ctx context.Context, p *Page) (data []byte, whole bool) {
+	whole = true
+	var parts []*stream
+	switch c := f.resolve(ctx, p.dict["Contents"]).(type) {
+	case *stream:
+		parts = []*stream{c}
+	case array:
+		for _, o := range c {
+			if s, ok := f.resolve(ctx, o).(*stream); ok {
+				parts = append(parts, s)
+			} else {
+				whole = false
+			}
+		}
+	default:
+		whole = p.dict["Contents"] == nil // else it is not there
+	}
+	// The parts are one content: what an operator shows may be in the part
+	// before it.
+	for _, s := range parts {
+		part, ok, err := f.decode(ctx, s)
+		if left := maxDecoded - len(data); len(part) > left {
+			part, ok = part[:max(left, 0)], false
+		}
+		data = append(append(data, part...), '\n')
+		whole = whole && ok
+		if stopped(err) {
+			f.halt(err)
+			return nil, false
+		}
+	}
+	return data, whole
 }
 
 // shown is what a content shows, as far as one can tell without its fonts.
@@ -253,15 +262,96 @@ func (f *File) notes(ctx context.Context, p *Page, all *shown) {
 			return
 		}
 		d := f.dict(ctx, o)
-		look := f.dict(ctx, d["AP"])["N"]
-		if states, ok := f.resolve(ctx, look).(dict); ok { // such as on and off
-			state, _ := f.resolve(ctx, d["AS"]).(name)
-			look = states[state]
-		}
-		if look != nil {
+		if look := f.look(ctx, d); look != nil {
 			all.add(f.form(ctx, look, p.resources, 0))
 		}
+		if !all.text && f.value(ctx, d) != "" {
+			all.text = true
+		}
 	}
+}
+
+// string decodes a text. It counts the work first, as a file may have one long
+// text in many places.
+func (f *File) string(ctx context.Context, t text) string {
+	if !f.work(ctx, 1+len(t)) {
+		return ""
+	}
+	return textString(t)
+}
+
+// inherited looks for a key in a field of a form and in the fields that it is a
+// part of.
+func (f *File) inherited(ctx context.Context, field dict, key name) object {
+	for range 20 {
+		if v := f.resolve(ctx, field[key]); v != nil {
+			return v
+		}
+		if field = f.dict(ctx, field["Parent"]); field == nil {
+			break
+		}
+	}
+	return nil
+}
+
+// value is the text of a note that a viewer has to draw itself, as the file has
+// no drawing of it: what is filled in, or a comment that is written on the page.
+func (f *File) value(ctx context.Context, note dict) string {
+	const password = 1 << 13
+	var v object
+	switch f.resolve(ctx, note["Subtype"]) {
+	case name("FreeText"):
+		v = f.resolve(ctx, note["Contents"])
+	case name("Widget"):
+		if kind := f.inherited(ctx, note, "FT"); kind == name("Tx") || kind == name("Ch") {
+			v = f.inherited(ctx, note, "V")
+		}
+		if flags, _ := f.inherited(ctx, note, "Ff").(int64); v != nil && flags&password != 0 {
+			return "********" // as a viewer shows it
+		}
+	}
+	switch v := v.(type) {
+	case text:
+		return strings.TrimSpace(f.string(ctx, v))
+	case *stream: // a long one
+		data, _, err := f.decode(ctx, v)
+		if stopped(err) {
+			f.halt(err)
+		}
+		if len(data) > maxPageText {
+			f.halt(errTooMuch)
+			return ""
+		}
+		return strings.TrimSpace(f.string(ctx, text(data)))
+	case array: // several choices
+		var all strings.Builder
+		for _, o := range v {
+			if t, ok := f.resolve(ctx, o).(text); ok {
+				if all.Len()+len(t) > maxPageText {
+					f.halt(errTooMuch)
+				}
+				all.WriteString(f.string(ctx, t) + "\n")
+			}
+			if !f.work(ctx, 1) {
+				return ""
+			}
+		}
+		return strings.TrimSpace(all.String())
+	}
+	return ""
+}
+
+// look is the drawing of a note as it is now, or nil.
+func (f *File) look(ctx context.Context, note dict) object {
+	look := f.dict(ctx, note["AP"])["N"]
+	if states, ok := f.resolve(ctx, look).(dict); ok { // such as on and off
+		state, ok := f.resolve(ctx, note["AS"]).(name)
+		if !ok {
+			state, _ = f.inherited(ctx, note, "V").(name)
+		}
+		return states[state]
+	}
+	return look
 }
 
 // drawn goes through content up to the first text. res has the drawings that it
@@ -325,6 +415,12 @@ func (f *File) form(ctx context.Context, o object, res resources, depth int) sho
 	if f.resolve(ctx, s.dict["Subtype"]) != name("Form") {
 		return shown{}
 	}
+	return f.within(ctx, o, s, res, depth)
+}
+
+// within looks for text in a stream with content: a drawing, or a pattern to
+// fill areas with.
+func (f *File) within(ctx context.Context, o object, s *stream, res resources, depth int) shown {
 	r, _ := o.(ref) // as streams are never within other objects
 	if own := s.dict["Resources"]; own != nil {
 		res = resources{own, r.num}

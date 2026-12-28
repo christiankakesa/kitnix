@@ -1,0 +1,5 @@
+$ kx pdf text locked.pdf
+[stderr]
+error: locked.pdf is encrypted: kx cannot read its text
+next: use a copy without encryption
+[exit 4]

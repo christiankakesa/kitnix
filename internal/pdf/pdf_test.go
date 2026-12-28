@@ -15,6 +15,20 @@ import (
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
+// reportPages has text, a page without any, letters that nobody knows, and text
+// outside of the page.
+func reportPages() []pdftest.Page {
+	const start = "BT /F1 12 Tf 14 TL 72 720 Td "
+	return []pdftest.Page{
+		{Content: start + "(Loudness of a radio pro-) Tj T* (gramme) Tj 0 -28 Td (The loudness was measured) Tj T* (twice, on two days.) Tj ET"},
+		{Content: "0 0 100 100 re f"},
+		{Content: start + `(Results) Tj 0 -28 Td (Day 1) Tj 100 0 Td (-23.1 LUFS) Tj -100 -14 Td (Day 2) Tj 100 0 Td (-22.8 LUFS) Tj -100 -14 Td [(It) 0 (\220s) -280 (louder.)] TJ ET`,
+			Extra: "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [144 /quoteright] >> >> >> >>"},
+		{Content: start + "(Formula: ) Tj <0102> Tj 700 0 Td (far away) Tj ET"},
+		{Content: start + "(End) Tj ET"},
+	}
+}
+
 func TestGolden(t *testing.T) {
 	dir := t.TempDir()
 	text, drawing := pdftest.Text("Hello"), "0 0 100 100 re f"
@@ -34,6 +48,13 @@ func TestGolden(t *testing.T) {
 	}
 	many, manyTrailer := pdftest.Document(pages, "")
 	huge, hugeTrailer := pdftest.Document([]pdftest.Page{{Content: text, Extra: "/MediaBox [0 0 1" + strings.Repeat("0", 400) + " 9]"}}, "")
+	report, reportTrailer := pdftest.Document(reportPages(), "")
+	form, formTrailer := pdftest.Document([]pdftest.Page{{
+		Content: "BT /F1 12 Tf 72 720 Td (Name:) Tj /F2 12 Tf 0 -20 Td (ab) Tj ET",
+		Extra: `/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> /F2 << /Type /Font /Subtype /Type1 /BaseFont /Odd /FontDescriptor << /Flags 4 >> >> >> >>
+			/Annots [<< /Subtype /Widget /FT /Tx /V (Ada) /Rect [120 700 300 730] >> << /Subtype /Text /Contents (Why?) /Rect [9 9 20 20] >>]`,
+	}}, "")
+	crowd, crowdTrailer := pdftest.Document([]pdftest.Page{{Content: "BT /F1 12 Tf 72 720 Td 0 Tz (" + strings.Repeat("a", 2_100_000) + ") Tj ET"}}, "")
 	mixed := b.Classic(trailer)
 	// Only the place of the content of page 1 is wrong, which shows late.
 	misplaced := bytes.Replace(mixed, fmt.Appendf(nil, "%010d 00000 n", bytes.Index(mixed, []byte("4 0 obj"))), []byte("0000000003 00000 n"), 1)
@@ -43,6 +64,9 @@ func TestGolden(t *testing.T) {
 	}
 	for name, data := range map[string][]byte{
 		"mixed.pdf":     mixed,
+		"report.pdf":    report.Packed(reportTrailer),
+		"form.pdf":      form.Classic(formTrailer),
+		"crowd.pdf":     crowd.Classic(crowdTrailer),
 		"text.pdf":      all.Packed(allTrailer),
 		"scan.pdf":      scan.Classic(scanTrailer),
 		"locked.pdf":    b.Classic(trailer + " /Encrypt << /Filter /Standard >>"),
@@ -82,6 +106,35 @@ func TestGolden(t *testing.T) {
 		{Name: "info_not_a_pdf", Args: []string{"pdf", "info", "note.txt"}},
 		{Name: "info_missing", Args: []string{"pdf", "info", "gone.pdf"}},
 		{Name: "info_timeout", Args: []string{"pdf", "info", "long.pdf", "--timeout", "1ns"}},
+		{Name: "text", Args: []string{"pdf", "text", "report.pdf"}},
+		{Name: "text_json", Args: []string{"pdf", "text", "report.pdf", "--json"}},
+		{Name: "text_pages", Args: []string{"pdf", "text", "report.pdf", "--pages", "2,4:"}},
+		{Name: "text_last_page", Args: []string{"pdf", "text", "report.pdf", "--pages", "-1:"}},
+		{Name: "text_first_part", Args: []string{"pdf", "text", "report.pdf", "--limit", "5"}},
+		{Name: "text_next_part", Args: []string{"pdf", "text", "report.pdf", "--limit", "5", "--offset", "5"}},
+		{Name: "text_last_part", Args: []string{"pdf", "text", "report.pdf", "--offset", "10"}},
+		{Name: "text_find", Args: []string{"pdf", "text", "report.pdf", "--find", "(?i)loudness"}},
+		{Name: "text_find_over_a_line_end", Args: []string{"pdf", "text", "report.pdf", "--find", "measured twice|programme", "-C", "0"}},
+		{Name: "text_find_on_a_page", Args: []string{"pdf", "text", "report.pdf", "--pages", "1", "--find", "measured twice", "-C", "0"}},
+		{Name: "text_find_json", Args: []string{"pdf", "text", "report.pdf", "--find", "twice", "-C", "1", "--json"}},
+		{Name: "text_find_none", Args: []string{"pdf", "text", "report.pdf", "--find", "quiet"}},
+		{Name: "text_find_over_more_lines", Args: []string{"pdf", "text", "report.pdf", "--find", "gramme.*twice"}},
+		{Name: "text_form", Args: []string{"pdf", "text", "form.pdf"}},
+		{Name: "text_form_json", Args: []string{"pdf", "text", "form.pdf", "--json"}},
+		{Name: "text_too_much", Args: []string{"pdf", "text", "crowd.pdf"}},
+		{Name: "text_find_typeset", Args: []string{"pdf", "text", "report.pdf", "--find", "It's"}},
+		{Name: "text_none", Args: []string{"pdf", "text", "scan.pdf"}},
+		{Name: "text_none_json", Args: []string{"pdf", "text", "scan.pdf", "--json"}},
+		{Name: "text_encrypted", Args: []string{"pdf", "text", "locked.pdf"}},
+		{Name: "text_unreadable_page", Args: []string{"pdf", "text", "odd.pdf"}},
+		{Name: "text_cut_off", Args: []string{"pdf", "text", "cut.pdf"}},
+		{Name: "text_not_a_pdf", Args: []string{"pdf", "text", "note.txt"}},
+		{Name: "text_timeout", Args: []string{"pdf", "text", "long.pdf", "--timeout", "1ns"}},
+		{Name: "text_no_such_page", Args: []string{"pdf", "text", "report.pdf", "--pages", "9:12"}},
+		{Name: "text_bad_pages", Args: []string{"pdf", "text", "report.pdf", "--pages", "3-5"}},
+		{Name: "text_bad_find", Args: []string{"pdf", "text", "report.pdf", "--find", "("}},
+		{Name: "text_context_alone", Args: []string{"pdf", "text", "report.pdf", "-C", "1"}},
+		{Name: "info_with_a_flag_of_text", Args: []string{"pdf", "info", "report.pdf", "--find", "x"}},
 		{Name: "bad_action", Args: []string{"pdf", "merge", "mixed.pdf"}},
 		{Name: "read", Args: []string{"read", "mixed.pdf"}},
 		{Name: "read_starts_as_text", Args: []string{"read", "text-only.pdf"}},

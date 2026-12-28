@@ -46,7 +46,7 @@ Each primitive is one `kx` command with bounded output and clear errors.
 | Aspect | Primitives | What they do |
 |---|---|---|
 | [Files](docs/commands/files.md) | `read` `search` `tree` `edit` `diff` `symbols` | read, find, list, change, compare and outline code |
-| [Data](docs/commands/data.md) | `json` `yaml` `csv` `pdf` `http` `ws` | outline and query data, inspect PDF files, fetch URLs, talk to WebSockets |
+| [Data](docs/commands/data.md) | `json` `yaml` `csv` `pdf` `http` `ws` | outline and query data, read PDF files, fetch URLs, talk to WebSockets |
 | [Media](docs/commands/media.md) | `img` `psd` `video` `audio` `svg` | inspect, convert and look at media files |
 | [Run](docs/commands/run.md) | `run` `eval` | run programs and small Go scripts |
 
