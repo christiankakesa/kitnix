@@ -1,0 +1,5 @@
+$ kx pdf text report.pdf --pages 1 --find 'measured twice' -C 0
+p1: The loudness was measured
+p1: twice, on two days.
+1 match in 2 of 5 lines
+[exit 0]

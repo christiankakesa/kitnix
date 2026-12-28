@@ -1,0 +1,5 @@
+$ kx pdf info report.pdf --find x
+[stderr]
+error: --find is not for kx pdf info
+next: kx pdf text report.pdf has it
+[exit 2]

@@ -1,0 +1,9 @@
+$ kx pdf text form.pdf
+== page 1 of 1 ==
+Name:
+ab
+
+Ada
+note: 2 letters on page 1 may be wrong: the file does not say which they are
+note: left out: 1 comment on page 1 that a viewer shows on demand
+[exit 0]

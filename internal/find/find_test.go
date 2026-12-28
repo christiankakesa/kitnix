@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package httpget
+package find
 
 import (
+	"context"
+	"errors"
 	"math/rand"
 	"regexp"
 	"strings"
@@ -60,6 +62,61 @@ func number(s string) int {
 	return n
 }
 
+// A match may start on one line of a printed page and end on the next.
+func TestAcross(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, re, a, b string
+		want           int
+	}{
+		{"with_a_space", "one two", "x one", "two y", 1},
+		{"broken_word", "programme", "a pro-", "gramme b", 1},
+		{"word_with_a_hyphen", "multi-line", "multi-", "line", 1},
+		{"broken_word_with_a_typeset_hyphen", "programme", "a pro\u2010", "gramme b", 1},
+		{"alone_on_the_first", "one.*", "one", "two", 0},
+		{"alone_on_the_second", "x? ?two", "x", "two", 0},
+		{"everything", ".*", "one", "two", 0},
+		{"another_paragraph", "one two", "one", "", 0},
+		{"only_the_space", " ", "one", "two", 0},
+		{"none", "three", "one", "two", 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := &Finder{re: regexp.MustCompile(tt.re), Wrapped: true}
+			if got := f.across(tt.a, tt.b); got != tt.want {
+				t.Errorf("%q in %q, %q: %d, want %d", tt.re, tt.a, tt.b, got, tt.want)
+			}
+		})
+	}
+	f := &Finder{re: regexp.MustCompile("one two"), Wrapped: true}
+	lines, matches, hits := f.find(t.Context(), []string{"a", "one", "two", "b"})
+	if matches != 1 || hits != 2 || len(lines) != 2 || !lines[0].Match || !lines[1].Match || lines[0].Line != 2 {
+		t.Errorf("%d matches in %d lines: %+v", matches, hits, lines)
+	}
+}
+
+func TestLonger(t *testing.T) {
+	t.Parallel()
+	pages := []Page{{Number: 1, Lines: []string{"the terms", "of the", "licence. The"}}, {Number: 2, Lines: []string{"end"}}, {Number: 4, Lines: []string{"far"}}}
+	for re, want := range map[string]string{"terms of the licence": "page 1", "The end": "page 1", "end far": "", "other": "", "x*": ""} {
+		f := &Finder{re: regexp.MustCompile(re), Wrapped: true}
+		if got := f.longer(t.Context(), pages); (got == "") != (want == "") || !strings.Contains(got, want) {
+			t.Errorf("%q: %q, want %q in it", re, got, want)
+		}
+	}
+}
+
+// A search ends when its time is over.
+func TestShowEnds(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	f := &Finder{re: regexp.MustCompile("a")}
+	if _, err := f.Show(ctx, nil, []Page{{Lines: []string{"a"}}}, nil, nil, map[string]any{}, 0); !errors.Is(err, context.Canceled) {
+		t.Errorf("error %v", err)
+	}
+}
+
 // Each line is there once and in order, as a match if it has one.
 func TestFindContext(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
@@ -68,8 +125,8 @@ func TestFindContext(t *testing.T) {
 		for k := range body {
 			body[k] = []string{"a", "a", "a", "x"}[rng.Intn(4)]
 		}
-		f := &finder{re: regexp.MustCompile("x"), context: rng.Intn(4)}
-		lines, _, _ := f.find(body)
+		f := &Finder{re: regexp.MustCompile("x"), context: rng.Intn(4)}
+		lines, _, _ := f.find(t.Context(), body)
 		got := map[int]bool{}
 		last := 0
 		for _, l := range lines {

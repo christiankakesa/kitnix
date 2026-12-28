@@ -1,0 +1,3 @@
+$ kx pdf text report.pdf --find twice -C 1 --json
+{"ok":true,"data":{"damaged":false,"found":[{"line":4,"match":false,"page":1,"text":"The loudness was measured"},{"line":5,"match":true,"page":1,"text":"twice, on two days."}],"matches":1,"outside":"4","pages":5,"path":"report.pdf","total_lines":12,"unknown_letters":2,"with_unknown_letters":"4","without_text":"2"},"page":{"unit":"lines","start":0,"end":2,"total":2},"notes":["note: no text on page 2: empty, a scan or a drawing; kx pdf does not read pictures","note: 2 letters on page 4 shown as �: the file does not say which they are","note: left out: 7 letters outside of the visible area on page 4"]}
+[exit 0]

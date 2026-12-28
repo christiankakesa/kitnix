@@ -1,0 +1,9 @@
+$ kx pdf text report.pdf --limit 5
+== page 1 of 5 ==
+Loudness of a radio pro-
+gramme
+
+The loudness was measured
+twice, on two days.
+… truncated: lines 1-5 of 12 shown. next: kx pdf text report.pdf --limit 5 --offset 5
+[exit 0]

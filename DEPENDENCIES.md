@@ -128,10 +128,12 @@ gotreesitter's `THIRD_PARTY_NOTICES`. The tags queries in
   sinc resampler for whisper.cpp input. Decoders are fuzzed (`FuzzOpen`).
 
 - **PDF** (`internal/pdf/pdffile`): the structure of a file (cross-reference tables, object
-  streams, filters with their predictors), its pages, and whether they have text, from
-  ISO 32000; the reasons are in [ADR 0002](docs/adrs/0002-pdf.md). It has its own LZW
+  streams, filters with their predictors), its pages and their text, from ISO 32000; the
+  reasons are in [ADR 0002](docs/adrs/0002-pdf.md). It has its own LZW
   decoder, because `compress/lzw` does not know the early change of code width that is
-  usual in PDF. Fuzzed (`FuzzOpen`, `FuzzFilters`).
+  usual in PDF. Of the fonts in a file it reads only what they say about their letters:
+  encodings, names and codes in Type 1, CFF and TrueType, never the shapes. Fuzzed
+  (`FuzzOpen`, `FuzzFilters`, `FuzzPageText`, `FuzzFonts`).
 
 - **PSD** (`internal/psd/psdfile`): layers, groups, RLE pixels, merging and writing, from
   Adobe's specification; the reasons are in
@@ -187,6 +189,17 @@ gotreesitter's `THIRD_PARTY_NOTICES`. The tags queries in
   DejaVu (Bitstream Vera license) was the alternative: wider coverage, but
   larger and with metrics that match no common web font; Liberation matches
   Times New Roman, Arial and Courier New, which most SVGs name.
+
+- **Glyph names** (`internal/pdf/pdffile/glyphs/`): the Adobe Glyph List 2.0
+  (`glyphlist.txt`, 78 KB) and the ITC Zapf Dingbats Glyph List 2.0 (`zapfdingbats.txt`,
+  4 KB), © 2002-2019 Adobe, BSD 3-Clause. They say which letter or symbol a name such as
+  `eacute` or `a20` stands for in a PDF. The files are unchanged and have their license at
+  the top. Source: https://github.com/adobe-type-tools/agl-aglfn
+
+- **Widths of the standard fonts** (`internal/pdf/pdffile/font.go`): six rows of 95
+  numbers, the widths of the ASCII letters of Helvetica and Times, which a PDF may leave
+  out. The numbers are those that Adobe publishes for these fonts. No font or font file
+  is embedded.
 
 ## Tools (not linked)
 

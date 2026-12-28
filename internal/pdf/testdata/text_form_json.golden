@@ -1,0 +1,3 @@
+$ kx pdf text form.pdf --json
+{"ok":true,"data":{"damaged":false,"guessed_letters":2,"lines":[{"page":1,"text":"Name:"},{"page":1,"text":"ab"},{"page":1,"text":""},{"page":1,"text":"Ada"}],"pages":1,"path":"form.pdf","total_lines":4,"with_comments":"1","with_guessed_letters":"1"},"page":{"unit":"lines","start":0,"end":4,"total":4},"notes":["note: 2 letters on page 1 may be wrong: the file does not say which they are","note: left out: 1 comment on page 1 that a viewer shows on demand"]}
+[exit 0]

@@ -1,0 +1,5 @@
+$ kx pdf text odd.pdf
+== page 2 of 2 ==
+Hello
+note: kx cannot read all of page 1: text may be missing
+[exit 0]

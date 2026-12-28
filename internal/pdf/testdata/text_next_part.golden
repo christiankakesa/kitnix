@@ -1,0 +1,10 @@
+$ kx pdf text report.pdf --limit 5 --offset 5
+== page 3 of 5 ==
+Results
+
+Day 1  -23.1 LUFS
+Day 2  -22.8 LUFS
+It’s louder.
+note: no text on page 2: empty, a scan or a drawing; kx pdf does not read pictures
+… truncated: lines 6-10 of 12 shown. next: kx pdf text report.pdf --limit 5 --offset 10
+[exit 0]

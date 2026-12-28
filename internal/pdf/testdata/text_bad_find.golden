@@ -1,0 +1,5 @@
+$ kx pdf text report.pdf --find '('
+[stderr]
+error: bad --find: missing closing ): `(`
+next: write \ before a character such as ( [ $ ? + that stands for itself; RE2 syntax has no lookaround or backreferences
+[exit 2]

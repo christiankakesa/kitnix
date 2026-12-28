@@ -80,7 +80,10 @@ func (f *File) decode(ctx context.Context, s *stream) (data []byte, whole bool, 
 		if err == nil && (n == "FlateDecode" || n == "LZWDecode") {
 			data, err = unpredict(ctx, data, number("Predictor", 1), number("Colors", 1), number("BitsPerComponent", 8), number("Columns", 1))
 		}
-		if err != nil {
+		switch {
+		case errors.Is(err, ErrLimit) && i == len(filters)-1:
+			return data, false, err // the start of it
+		case err != nil:
 			return nil, false, err
 		}
 	}
@@ -110,7 +113,7 @@ func inflate(ctx context.Context, data []byte, most int) (out []byte, whole bool
 		}
 		n, err := r.Read(buf)
 		if len(out)+n > most {
-			return nil, false, tooLong(most)
+			return append(out, buf[:most-len(out)]...), false, tooLong(most)
 		}
 		out = append(out, buf[:n]...)
 		if err != nil {

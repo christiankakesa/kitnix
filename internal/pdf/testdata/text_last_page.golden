@@ -1,0 +1,4 @@
+$ kx pdf text report.pdf --pages -1:
+== page 5 of 5 ==
+End
+[exit 0]

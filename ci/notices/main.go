@@ -14,6 +14,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -158,6 +159,18 @@ KX Sans and KX Mono as the license requires. See internal/svg/fonts/gen.sh.
 		return err
 	}
 	b.WriteString(normalize(ofl))
+
+	section(&b, "Adobe Glyph List 2.0 and ITC Zapf Dingbats Glyph List 2.0", "https://github.com/adobe-type-tools/agl-aglfn")
+	b.WriteString("kx embeds the lists, unchanged, to read the text of PDF files.\n\n")
+	list, err := os.ReadFile(filepath.Join("internal", "pdf", "pdffile", "glyphs", "glyphlist.txt"))
+	if err != nil {
+		return err
+	}
+	terms, err := glyphListTerms(list)
+	if err != nil {
+		return err
+	}
+	b.WriteString(terms)
 
 	if check {
 		old, err := os.ReadFile("THIRD_PARTY_NOTICES")
@@ -326,4 +339,25 @@ func normalize(data []byte) string {
 		b.WriteString("\n")
 	}
 	return strings.TrimRight(b.String(), "\n") + "\n"
+}
+
+// glyphListTerms is the copyright and the license at the top of a glyph list,
+// without the comment marks. Those of the two lists are the same.
+func glyphListTerms(list []byte) (string, error) {
+	var b strings.Builder
+	rules := 0
+	for line := range strings.SplitSeq(normalize(list), "\n") {
+		if strings.HasPrefix(line, "# ---") {
+			if rules++; rules == 2 {
+				return b.String(), nil
+			}
+			continue
+		}
+		text, ok := strings.CutPrefix(line, "#")
+		if !ok {
+			break
+		}
+		b.WriteString(strings.TrimPrefix(text, " ") + "\n")
+	}
+	return "", errors.New("glyphlist.txt has no license at its top")
 }

@@ -1,0 +1,5 @@
+$ kx pdf text report.pdf --pages 3-5
+[stderr]
+error: bad --pages "3-5"
+next: use N, a:b, a:, :b or -N:, several with a comma, e.g. --pages 2,5:9
+[exit 2]

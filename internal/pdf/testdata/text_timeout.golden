@@ -1,0 +1,5 @@
+$ kx pdf text long.pdf --timeout 1ns
+[stderr]
+error: long.pdf: text not done in 1ns
+next: raise --timeout, or choose fewer pages, e.g. --pages 1:100
+[exit 6]

@@ -1,0 +1,9 @@
+$ kx pdf text report.pdf --pages 2,4:
+== page 4 of 5 ==
+Formula: �
+== page 5 of 5 ==
+End
+note: no text on page 2: empty, a scan or a drawing; kx pdf does not read pictures
+note: 2 letters on page 4 shown as �: the file does not say which they are
+note: left out: 7 letters outside of the visible area on page 4
+[exit 0]

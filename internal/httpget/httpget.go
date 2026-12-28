@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/find"
 	"github.com/christiankakesa/kitnix/internal/fsx"
 	"github.com/christiankakesa/kitnix/internal/pdf/pdffile"
 	"github.com/christiankakesa/kitnix/internal/query"
@@ -128,7 +129,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if _, err := in.Width(); err != nil {
 		return nil, err
 	}
-	find, err := newFinder(in, method == http.MethodHead)
+	look, err := newFinder(in, method == http.MethodHead)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +155,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := present(ctx, in, resp, maxSize, find)
+	res, err := present(ctx, in, resp, maxSize, look)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +172,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	switch {
 	case resp.query != nil:
 		resp.query.Fit(in, res)
-	case find == nil || res.Page == nil:
+	case look == nil || res.Page == nil:
 		fitWidth(in, res)
 	}
 	return res, nil
@@ -249,7 +250,7 @@ func NetErr(u string, timeout time.Duration, err error) error {
 	return core.Errf(core.ExitFailed, "check the URL, the network or a proxy (HTTPS_PROXY)", "%s: %s", u, msg)
 }
 
-func present(ctx context.Context, in *core.Input, r *response, maxSize int64, find *finder) (*core.Result, error) {
+func present(ctx context.Context, in *core.Input, r *response, maxSize int64, look *find.Finder) (*core.Result, error) {
 	ctype := r.header.Get("Content-Type")
 	mediaType, params := parseType(ctype)
 	status := fmt.Sprintf("%d %s", r.status, r.statusTxt)
@@ -289,7 +290,7 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64, fi
 	var footer []string
 	if r.cut {
 		more := "use -o file with a larger --max-size for all of it"
-		if find != nil {
+		if look != nil {
 			more = "the rest was not searched; raise --max-size"
 		}
 		footer = append(footer, fmt.Sprintf("body cut at %s (--max-size); %s", fsx.HumanSize(maxSize), more))
@@ -338,7 +339,7 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64, fi
 
 	if pdffile.IsPDF(r.body) { // whatever the server calls it
 		data["binary"] = true
-		return &core.Result{Lines: append(head, "a PDF: kx cannot show its text; save it with -o <file>.pdf, then kx pdf info <file>.pdf tells its pages and title"), Data: data,
+		return &core.Result{Lines: append(head, "a PDF: save it with -o <file>.pdf, then kx pdf text <file>.pdf shows its text"), Data: data,
 			Exit: max(exit, core.ExitPrecondition)}, nil
 	}
 	if fsx.IsBinary(r.body) || isBinaryType(mediaType) {
@@ -371,8 +372,8 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64, fi
 	default:
 		body = splitLines(text)
 	}
-	if find != nil {
-		return find.show(in, body, head, footer, data, exit), nil
+	if look != nil {
+		return look.Show(ctx, in, []find.Page{{Lines: body}}, head, footer, data, exit)
 	}
 	start, end := in.Window(len(body))
 	res := &core.Result{Lines: append(head, body[start:end]...), Footer: footer, Exit: exit}
@@ -381,6 +382,26 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64, fi
 	res.Page = core.OffsetPage("lines", start, end, len(body), len(head))
 	res.Page.Items = "lines"
 	return res, nil
+}
+
+// newFinder reads --find and --context before anything is fetched. It returns nil
+// without --find.
+func newFinder(in *core.Input, head bool) (*find.Finder, error) {
+	if in.String("find") != "" {
+		switch {
+		case head:
+			return nil, core.UsageErr("use kx http get", "--find looks in the body, which kx http head does not fetch")
+		case in.String("jq") != "":
+			return nil, core.UsageErr(`filter in the query: --jq '.. | strings | select(test("regex"))'`, "--find and --jq cannot be combined")
+		case in.String("out") != "":
+			return nil, core.UsageErr("leave one out; kx search looks in a saved file", "--find and --out cannot be combined")
+		}
+	}
+	f, err := find.New(in)
+	if f != nil {
+		f.Again = "it fetches the URL again"
+	}
+	return f, err
 }
 
 // parseType reads a Content-Type header. Some servers send it twice, joined by a

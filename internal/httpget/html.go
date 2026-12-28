@@ -31,7 +31,7 @@ func HTMLText(src string, page *url.URL) []string {
 	if t := findTitle(doc); t != "" {
 		w.lines = append(w.lines, "title: "+t)
 	}
-	body := find(doc, atom.Body)
+	body := findNode(doc, atom.Body)
 	if body == nil {
 		body = doc
 	}
@@ -288,12 +288,12 @@ func attrOK(n *html.Node, key string) (string, bool) {
 	return "", false
 }
 
-func find(n *html.Node, a atom.Atom) *html.Node {
+func findNode(n *html.Node, a atom.Atom) *html.Node {
 	if n.Type == html.ElementNode && n.DataAtom == a {
 		return n
 	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if f := find(c, a); f != nil {
+		if f := findNode(c, a); f != nil {
 			return f
 		}
 	}
@@ -301,7 +301,7 @@ func find(n *html.Node, a atom.Atom) *html.Node {
 }
 
 func findTitle(doc *html.Node) string {
-	t := find(doc, atom.Title)
+	t := findNode(doc, atom.Title)
 	if t == nil || t.FirstChild == nil {
 		return ""
 	}

@@ -1,0 +1,4 @@
+$ kx pdf text crowd.pdf
+[stderr]
+error: crowd.pdf, page 1: too large: over 2000000 letters or 16 MB of text
+[exit 8]

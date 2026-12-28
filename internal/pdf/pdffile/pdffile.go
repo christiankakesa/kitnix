@@ -71,20 +71,24 @@ type File struct {
 	// Declared is the number of pages that the file says it has.
 	Declared int
 
-	data    []byte
-	places  map[int]place
-	trailer dict
-	objects map[int]object // those that were read
-	loading map[int]bool   // to notice loops
-	packs   map[int]*pack
-	held    int         // bytes of the packs
-	left    int         // objects that may still be read
-	stop    error       // of the context or of a limit: nothing more is read
-	hidden  bool        // an object is encrypted, so that something is missing
-	found   map[int]int // places of objects that were looked for
-	freed   []int       // objects that the table being read calls free
-	nodes   int         // of the page tree, visited so far
-	forms   map[drawing]shown
+	data      []byte
+	places    map[int]place
+	trailer   dict
+	objects   map[int]object // those that were read
+	loading   map[int]bool   // to notice loops
+	packs     map[int]*pack
+	held      int         // bytes of the packs
+	left      int         // objects that may still be read
+	stop      error       // of the context or of a limit: nothing more is read
+	hidden    bool        // an object is encrypted, so that something is missing
+	found     map[int]int // places of objects that were looked for
+	freed     []int       // objects that the table being read calls free
+	nodes     int         // of the page tree, visited so far
+	forms     map[drawing]shown
+	fonts     map[int]*font
+	layers    map[int]bool   // the layers that are off; nil: not read yet
+	steps     int            // to draw pages, so far
+	formDatas map[int][]byte // the data of drawings
 }
 
 // Open reads the structure of a file. The File keeps data, which must not
@@ -120,7 +124,9 @@ func (f *File) forget() {
 	f.places, f.trailer, f.objects = map[int]place{}, dict{}, map[int]object{}
 	f.loading, f.packs, f.held = map[int]bool{}, map[int]*pack{}, 0
 	f.hidden, f.Pages, f.Encrypted, f.Rebuilt, f.Damaged = false, nil, false, false, false
-	f.found, f.freed, f.nodes, f.forms = nil, nil, 0, map[drawing]shown{}
+	f.found, f.freed, f.nodes, f.forms, f.fonts = nil, nil, 0, map[drawing]shown{}, map[int]*font{}
+	f.layers = nil
+	f.steps, f.formDatas = 0, map[int][]byte{}
 }
 
 // PagesKnown is false if the pages of an encrypted file could not be counted.

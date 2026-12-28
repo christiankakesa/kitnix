@@ -1,4 +1,4 @@
 $ kx http get $URL/pdf
 200 OK, text/plain, 17 B in DUR
-a PDF: kx cannot show its text; save it with -o <file>.pdf, then kx pdf info <file>.pdf tells its pages and title
+a PDF: save it with -o <file>.pdf, then kx pdf text <file>.pdf shows its text
 [exit 4]

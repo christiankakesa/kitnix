@@ -240,7 +240,7 @@ func BinaryHint(path, contentType string) string {
 	case contentType == "image/vnd.adobe.photoshop":
 		return "kx psd info " + core.Quote(path)
 	case contentType == "application/pdf":
-		return "kx pdf info " + core.Quote(path)
+		return "kx pdf text " + core.Quote(path)
 	case strings.HasPrefix(contentType, "image/"):
 		return "kx img info " + core.Quote(path)
 	case strings.HasPrefix(contentType, "video/"):

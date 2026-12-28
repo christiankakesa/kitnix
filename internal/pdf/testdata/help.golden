@@ -1,7 +1,11 @@
 $ kx help pdf
 usage: kx pdf <action> <path> [flags]
-what a PDF file is: pages, title, which pages have text, encrypted or not (info); it does not show the text
+the text of a PDF file, page by page (text); its pages, title, and which pages have text (info)
+  --pages S        text: only these pages: N, a:b, a:, -N: or several, 2,5:9
+  --find S         text: only the lines matching this RE2 regex, with their page, and -C N lines around (default 2)
+  --width N        text: characters per line (default 300)
   -t, --timeout D  stop after this long; 0 = never (default 1m)
-  e.g. kx pdf info standard.pdf
+  e.g. kx pdf text standard.pdf --pages 3:5
+  e.g. kx pdf text standard.pdf --find '(?i)page tree'
 global: --json --limit N --offset N
 [exit 0]
