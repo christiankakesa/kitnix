@@ -43,7 +43,7 @@ func export(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	m, said := p.m, p.said
 	place := ""
 	if in.Bool("crop") {
-		r := painted(m)
+		r := psdfile.Painted(m)
 		if r.Empty() {
 			return nil, core.Errf(core.ExitNoMatch, "kx psd info "+core.Quote(src)+" lists the layers", "%s: nothing is painted there", filepath.ToSlash(src))
 		}
@@ -167,24 +167,4 @@ func compare(f *psdfile.File, m *image.NRGBA) []string {
 	}
 	return []string{fmt.Sprintf("%.2f%% of the pixels differ from the finished picture that the file stores, all inside %d,%d,%d,%d",
 		share, where.Min.X, where.Min.Y, where.Dx(), where.Dy())}
-}
-
-// painted is the smallest region with everything that is not transparent.
-func painted(m *image.NRGBA) image.Rectangle {
-	var r image.Rectangle
-	for y := range m.Rect.Dy() {
-		first, last := -1, -1
-		for x := range m.Rect.Dx() {
-			if m.Pix[y*m.Stride+4*x+3] != 0 {
-				if first < 0 {
-					first = x
-				}
-				last = x
-			}
-		}
-		if first >= 0 {
-			r = r.Union(image.Rect(first, y, last+1, y+1))
-		}
-	}
-	return r
 }

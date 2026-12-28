@@ -1,0 +1,5 @@
+$ kx psd write new.psd eye.png
+[stderr]
+error: new.psd already exists
+next: pass --force to replace it, or choose another place
+[exit 2]

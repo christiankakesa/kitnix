@@ -1,0 +1,5 @@
+$ kx psd write two.psd eye.png gone.png
+[stderr]
+error: gone.png: no such file or directory
+next: check the path; kx tree shows what exists
+[exit 3]

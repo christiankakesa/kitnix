@@ -1,0 +1,5 @@
+$ kx psd write two.psd eye.png small.png
+[stderr]
+error: small.png is 9x9, but eye.png is 40x30
+next: each picture must have the size of the canvas, as kx psd cut writes them, and export without --crop
+[exit 4]

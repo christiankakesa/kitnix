@@ -20,6 +20,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/img"
 	"github.com/christiankakesa/kitnix/internal/psd/psdtest"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
@@ -119,7 +120,21 @@ func samples(t *testing.T) string {
 	paint(eye, 22, 9, 2, 2, white)
 	ear := fill(0, 0, 40, 30, color.NRGBA{}) // painted on nothing
 	paint(ear, 23, 8, 2, 2, color.NRGBA{0, 0, 0, 255})
-	for name, m := range map[string]*image.NRGBA{"photo.png": finished, "guide.png": marks, "eye.png": eye, "ear.png": ear, "small.png": fill(0, 0, 9, 9, red)} {
+	// The other forms that a PNG can have.
+	greys, deep := image.NewGray(eye.Rect), image.NewNRGBA64(eye.Rect)
+	coloured := image.NewPaletted(eye.Rect, color.Palette{color.NRGBA{}, red, color.NRGBA{0, 0, 255, 99}})
+	for i := range greys.Pix {
+		x, y := i%40, i/40
+		greys.Pix[i], coloured.Pix[i] = uint8(i), uint8(i/7%3)
+		deep.SetNRGBA64(x, y, color.NRGBA64{uint16(i * 50), uint16(x * 1000), uint16(y * 2000), uint16(i * 54)})
+	}
+	if err := os.Mkdir(filepath.Join(dir, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, m := range map[string]image.Image{
+		"photo.png": finished, "guide.png": marks, "eye.png": eye, "ear.png": ear, "small.png": fill(0, 0, 9, 9, red),
+		"grey.png": greys, "deep.png": deep, "palette.png": coloured, "nothing.png": fill(0, 0, 40, 30, color.NRGBA{}), "a/eye.png": eye,
+	} {
 		f, err := os.Create(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)
@@ -151,6 +166,10 @@ func TestGolden(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+	var large bytes.Buffer
+	if err := errors.Join(png.Encode(&large, fill(0, 0, 4000, 4000, red)), os.WriteFile(filepath.Join(dir, "large.png"), large.Bytes(), 0o600)); err != nil {
+		t.Fatal(err)
 	}
 	testutil.RunGolden(t, app.Registry(), dir, []testutil.Case{
 		{Name: "help", Args: []string{"help", "psd"}},
@@ -214,6 +233,23 @@ func TestGolden(t *testing.T) {
 		{Name: "cut_missing_guide", Args: []string{"psd", "cut", "rig.psd", "--guide", "gone.txt", "-o", "two"}},
 		{Name: "cut_crop", Args: []string{"psd", "cut", "rig.psd", "--guide", "guide.txt", "-o", "two", "--crop"}},
 		{Name: "cut_timeout", Args: []string{"psd", "cut", "large.psd", "--guide", "guide.txt", "-o", "two", "-t", "1ns"}},
+		{Name: "write", Args: []string{"psd", "write", "new.psd", "grey.png", "ear.png", "eye.png"}},
+		{Name: "write_read_back", Args: []string{"psd", "info", "new.psd"}},
+		{Name: "write_export", Args: []string{"psd", "export", "new.psd", "-o", "new.png"}},
+		{Name: "write_again", Args: []string{"psd", "write", "new.psd", "eye.png"}},
+		{Name: "write_json", Args: []string{"psd", "write", "new.psd", "nothing.png", "deep.png", "a/eye.png", "eye.png", "--force", "--json"}},
+		{Name: "write_notes", Args: []string{"psd", "write", "new.psd", "nothing.png", "deep.png", "a/eye.png", "eye.png", "--force"}},
+		{Name: "write_limit", Args: []string{"psd", "write", "new.psd", "nothing.png", "deep.png", "a/eye.png", "eye.png", "--force", "--limit", "2"}},
+		{Name: "write_other_size", Args: []string{"psd", "write", "two.psd", "eye.png", "small.png"}},
+		{Name: "write_picture_first", Args: []string{"psd", "write", "eye.png", "ear.png"}},
+		{Name: "write_no_picture", Args: []string{"psd", "write", "two.psd"}},
+		{Name: "write_out", Args: []string{"psd", "write", "eye.png", "ear.png", "-o", "two.psd"}},
+		{Name: "write_a_psd", Args: []string{"psd", "write", "two.psd", "rig.psd"}},
+		{Name: "write_missing", Args: []string{"psd", "write", "two.psd", "eye.png", "gone.png"}},
+		{Name: "write_timeout", Args: []string{"psd", "write", "two.psd", "large.png", "-t", "1ns"}},
+		{Name: "info_two_files", Args: []string{"psd", "info", "rig.psd", "figure.psd"}},
+		{Name: "export_two_files", Args: []string{"psd", "export", "rig.psd", "figure.psd", "-o", "two.png"}},
+		{Name: "cut_two_files", Args: []string{"psd", "cut", "rig.psd", "figure.psd", "--guide", "guide.txt", "-o", "two"}},
 		{Name: "cut_too_large", Args: []string{"psd", "cut", "huge.psd", "--guide", "guide.txt", "-o", "two"}},
 		{Name: "cut_over_its_mask", Args: []string{"psd", "cut", "rig.psd", "--part", "eye=eye.png", "-o", ".", "--force"}},
 		{Name: "cut_preview_is_a_part", Args: []string{"psd", "cut", "rig.psd", "--guide", "guide.txt", "-o", "parts", "--preview", "parts/head.png", "--force"}},
@@ -356,6 +392,12 @@ func TestCutAllOrNone(t *testing.T) {
 			return errors.Join(os.Mkdir(filepath.Join(dir, "p"), 0o755), os.Symlink("gone", filepath.Join(dir, "p", "head.png")))
 		}, cut("-o", "p"), core.ExitUsage},
 		{"Cut_two_masks_for_a_part", nil, cut("--part", "head=eye.png", "--part", "head=ear.png", "-o", "p"), core.ExitUsage},
+		{"Write_over_a_picture", func(dir string) error {
+			return os.Symlink("eye.png", filepath.Join(dir, "new.psd"))
+		}, []string{"psd", "write", "new.psd", "ear.png", "eye.png", "--force"}, core.ExitUsage},
+		{"Write_over_a_folder", func(dir string) error { return os.Mkdir(filepath.Join(dir, "new.psd"), 0o755) },
+			[]string{"psd", "write", "new.psd", "eye.png", "--force"}, core.ExitNotFound},
+		{"Write_in_a_file", nil, []string{"psd", "write", "note.txt/new.psd", "eye.png"}, core.ExitNotFound},
 		{"Export_over_the_psd", func(dir string) error {
 			return os.Symlink("rig.psd", filepath.Join(dir, "look.png"))
 		}, []string{"psd", "export", "rig.psd", "-o", "look.png", "--force"}, core.ExitUsage},
@@ -377,6 +419,56 @@ func TestCutAllOrNone(t *testing.T) {
 				t.Errorf("the folder changed: %d files, now %d", len(before), len(after))
 			}
 		})
+	}
+}
+
+// Each picture is a layer that looks the same, and the parts of a painting
+// give the painting again.
+func TestWritePixels(t *testing.T) {
+	t.Parallel()
+	dir := samples(t)
+	run := func(args ...string) string {
+		t.Helper()
+		o := testutil.Exec(t, app.Registry(), dir, append([]string{"psd"}, args...)...)
+		if o.Code != core.ExitOK {
+			t.Fatalf("%v: %+v", args, o)
+		}
+		return o.Stdout
+	}
+	same := func(a, b *image.NRGBA) bool {
+		for i := 0; i < len(a.Pix); i += 4 {
+			if p, q := [4]byte(a.Pix[i:]), [4]byte(b.Pix[i:]); p != q && (p[3] != 0 || q[3] != 0) {
+				return false
+			}
+		}
+		return a.Rect == b.Rect
+	}
+	names := []string{"grey.png", "palette.png", "deep.png", "guide.png"}
+	run(append([]string{"write", "forms.psd"}, names...)...)
+	for i, name := range names {
+		out := fmt.Sprintf("layer%d.png", i)
+		run("export", "forms.psd", "--layers", fmt.Sprint(i+1), "-o", out)
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, _, err := img.Decode(data, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !same(readPNG(t, filepath.Join(dir, out)), want) {
+			t.Errorf("%s came back different", name)
+		}
+	}
+
+	run("cut", "rig.psd", "--guide", "guide.txt", "-o", "parts")
+	run("write", "parts.psd", "parts/tail.png", "parts/head.png")
+	run("export", "rig.psd", "-o", "before.png")
+	if said := run("export", "parts.psd", "-o", "after.png"); strings.Contains(said, "note:") {
+		t.Errorf("the finished picture is not as merged:\n%s", said)
+	}
+	if !same(readPNG(t, filepath.Join(dir, "before.png")), readPNG(t, filepath.Join(dir, "after.png"))) {
+		t.Error("the parts do not give the painting")
 	}
 }
 

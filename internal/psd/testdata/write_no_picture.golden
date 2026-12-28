@@ -1,0 +1,5 @@
+$ kx psd write two.psd
+[stderr]
+error: write needs a picture for each layer
+next: the new file comes first, then the pictures, back first: kx psd write new.psd back.png front.png
+[exit 2]

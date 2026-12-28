@@ -47,7 +47,7 @@ func (f *File) Merge(ctx context.Context, draw map[*Layer]bool) (*image.NRGBA, e
 	canvas := image.Rect(0, 0, f.Width, f.Height)
 	nodes, work := f.nodes(f.Layers, draw, canvas)
 	if work > maxWork {
-		return nil, fmt.Errorf("%w: %.1f gigapixels to merge, over %d", ErrLimit, float64(work)/1e9, int64(maxWork)/1e9)
+		return nil, tooMuch(work)
 	}
 	if err := open(ctx, nodes, f.Mode); err != nil {
 		return nil, err
@@ -68,6 +68,10 @@ func (f *File) Merge(ctx context.Context, draw map[*Layer]bool) (*image.NRGBA, e
 			return nil
 		}
 	})
+}
+
+func tooMuch(work int64) error {
+	return fmt.Errorf("%w: %.1f gigapixels to merge, over %d", ErrLimit, float64(work)/1e9, int64(maxWork)/1e9)
 }
 
 // nodes prepares the layers that are drawn, and counts the pixels to go

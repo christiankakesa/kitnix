@@ -127,7 +127,7 @@ gotreesitter's `THIRD_PARTY_NOTICES`. The tags queries in
   silence detection, a radix-2 FFT for spectrograms, and a Kaiser-windowed
   sinc resampler for whisper.cpp input. Decoders are fuzzed (`FuzzOpen`).
 
-- **PSD** (`internal/psd/psdfile`): layers, groups, RLE pixels and merging, from
+- **PSD** (`internal/psd/psdfile`): layers, groups, RLE pixels, merging and writing, from
   Adobe's specification; the reasons are in
   [ADR 0001](docs/adrs/0001-psd.md). The parser is fuzzed (`FuzzParse`).
   Cutting into parts (`internal/psd/cut`) is own code as well, on the standard library

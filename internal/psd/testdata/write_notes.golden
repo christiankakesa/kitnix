@@ -1,0 +1,9 @@
+$ kx psd write new.psd nothing.png deep.png a/eye.png eye.png --force
+ok new.psd: 40x30, 4 layers, back first, 4.4 KB
+1  nothing  empty
+2  deep  40x30 at 0,0
+3  eye  40x30 at 0,0
+4  eye  40x30 at 0,0
+note: deep.png: 16 bits per channel, read as 8
+note: two layers are named eye: from a/eye.png and eye.png
+[exit 0]

@@ -1,0 +1,6 @@
+$ kx psd write new.psd grey.png ear.png eye.png
+ok new.psd: 40x30, 3 layers, back first, 5.0 KB
+1  grey  40x30 at 0,0
+2  ear  2x2 at 23,8
+3  eye  40x30 at 0,0
+[exit 0]
