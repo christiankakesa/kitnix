@@ -25,6 +25,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/pdf/pdffile"
 	"github.com/christiankakesa/kitnix/internal/query"
 )
 
@@ -335,6 +336,11 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64, fi
 		return res, nil
 	}
 
+	if pdffile.IsPDF(r.body) { // whatever the server calls it
+		data["binary"] = true
+		return &core.Result{Lines: append(head, "a PDF: kx cannot show its text; save it with -o <file>.pdf, then kx pdf info <file>.pdf tells its pages and title"), Data: data,
+			Exit: max(exit, core.ExitPrecondition)}, nil
+	}
 	if fsx.IsBinary(r.body) || isBinaryType(mediaType) {
 		data["binary"] = true
 		return &core.Result{Lines: append(head, "binary body; save it with -o <file>"), Data: data,

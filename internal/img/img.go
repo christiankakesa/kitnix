@@ -21,6 +21,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/pdf/pdffile"
 )
 
 // Command returns `kx img`.
@@ -184,6 +185,8 @@ func unreadable(display string, data []byte, err error) error {
 		q := core.Quote(display)
 		return core.Errf(core.ExitPrecondition, "kx psd info "+q+" lists its layers; kx psd export "+q+" -o <file>.png makes a picture",
 			"%s is a PSD, with layers", display)
+	case pdffile.IsPDF(data):
+		return core.Errf(core.ExitPrecondition, "kx pdf info "+core.Quote(display), "%s is a PDF, not an image", display)
 	case Sniff(data) == "":
 		next = "kx read " + core.Quote(display) + " shows what it is"
 	}

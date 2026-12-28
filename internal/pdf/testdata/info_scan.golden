@@ -1,0 +1,4 @@
+$ kx pdf info scan.pdf
+scan.pdf: PDF 1.4, 2 pages, 595x842 pt
+text: none; the pages may be scans or drawings
+[exit 0]

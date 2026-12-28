@@ -127,6 +127,12 @@ gotreesitter's `THIRD_PARTY_NOTICES`. The tags queries in
   silence detection, a radix-2 FFT for spectrograms, and a Kaiser-windowed
   sinc resampler for whisper.cpp input. Decoders are fuzzed (`FuzzOpen`).
 
+- **PDF** (`internal/pdf/pdffile`): the structure of a file (cross-reference tables, object
+  streams, filters with their predictors), its pages, and whether they have text, from
+  ISO 32000; the reasons are in [ADR 0002](docs/adrs/0002-pdf.md). It has its own LZW
+  decoder, because `compress/lzw` does not know the early change of code width that is
+  usual in PDF. Fuzzed (`FuzzOpen`, `FuzzFilters`).
+
 - **PSD** (`internal/psd/psdfile`): layers, groups, RLE pixels, merging and writing, from
   Adobe's specification; the reasons are in
   [ADR 0001](docs/adrs/0001-psd.md). The parser is fuzzed (`FuzzParse`).

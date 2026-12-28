@@ -1,0 +1,4 @@
+$ kx pdf info packed.pdf
+packed.pdf: PDF 1.5, number of pages unknown
+encrypted: kx cannot read its text or its title
+[exit 0]

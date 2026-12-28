@@ -1,0 +1,5 @@
+$ kx read mixed.pdf
+[stderr]
+error: mixed.pdf is binary (application/pdf, 1.6 KB); kx read shows text only
+next: kx pdf info mixed.pdf
+[exit 4]

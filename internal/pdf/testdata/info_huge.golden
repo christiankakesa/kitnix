@@ -1,0 +1,4 @@
+$ kx pdf info huge.pdf
+huge.pdf: PDF 1.4, 1 page
+text: on every page
+[exit 0]

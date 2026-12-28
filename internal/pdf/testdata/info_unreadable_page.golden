@@ -1,0 +1,4 @@
+$ kx pdf info odd.pdf
+odd.pdf: PDF 1.4, 2 pages, 595x842 pt
+text: on 1 of 2 pages; kx cannot read all of page 1
+[exit 0]

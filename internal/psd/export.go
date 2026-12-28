@@ -123,7 +123,7 @@ func paint(ctx context.Context, in *core.Input, src string, f *psdfile.File) (*p
 		p.said = append(p.said, compare(f, p.m)...)
 	}
 	if len(p.hidden) > 0 {
-		p.said = append(p.said, "left out, as they are hidden: "+numbers(p.hidden)+"; name one by itself to draw it")
+		p.said = append(p.said, "left out, as they are hidden: "+core.Ranges(p.hidden, core.ShownRanges)+"; name one by itself to draw it")
 	}
 	return p, nil
 }
@@ -135,7 +135,7 @@ func (p *painting) merged(src string) []string {
 	case n == 0:
 		return nil
 	case p.asked:
-		return []string{fmt.Sprintf("merged %s of %s: %s", count(n, "layer"), src, numbers(p.numbers))}
+		return []string{fmt.Sprintf("merged %s of %s: %s", count(n, "layer"), src, core.Ranges(p.numbers, core.ShownRanges))}
 	case n == 1:
 		return []string{"merged the only visible layer of " + src}
 	default:

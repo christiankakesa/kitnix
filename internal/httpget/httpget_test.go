@@ -140,6 +140,10 @@ next</pre><p><a href="mailto:a@example.com">Write</a> to <a>nobody</a> or <a hre
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"))
 	})
+	mux.HandleFunc("/pdf", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain") // the bytes count, not the name
+		_, _ = w.Write([]byte("%PDF-1.4\n1 0 obj\n"))
+	})
 	mux.HandleFunc("/missing", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(http.StatusNotFound)
@@ -247,6 +251,8 @@ func TestGolden(t *testing.T) {
 		{Name: "max_size", Args: []string{"http", "get", u + "/big", "--max-size", "1KB", "--limit", "2"}},
 		{Name: "max_size_out", Args: []string{"http", "get", u + "/big", "--max-size", "1KB", "-o", "big.txt"}},
 		{Name: "binary", Args: []string{"http", "get", u + "/png"}},
+		{Name: "pdf", Args: []string{"http", "get", u + "/pdf"}},
+		{Name: "pdf_find", Args: []string{"http", "get", u + "/pdf", "--find", "obj"}},
 		{Name: "binary_out", Args: []string{"http", "get", u + "/png", "-o", "img.png"}},
 		{Name: "not_found", Args: []string{"http", "get", u + "/missing"}},
 		{Name: "redirect", Args: []string{"http", "get", u + "/redirect"}},

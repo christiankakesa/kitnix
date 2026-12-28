@@ -1,0 +1,5 @@
+$ kx img info mixed.pdf
+[stderr]
+error: mixed.pdf is a PDF, not an image
+next: kx pdf info mixed.pdf
+[exit 4]

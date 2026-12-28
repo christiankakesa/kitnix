@@ -1,0 +1,5 @@
+$ kx pdf info long.pdf --timeout 1ns
+[stderr]
+error: long.pdf: info not done in 1ns
+next: raise --timeout
+[exit 6]

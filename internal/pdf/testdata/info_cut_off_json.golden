@@ -1,0 +1,3 @@
+$ kx pdf info cut.pdf --json
+{"ok":true,"data":{"damaged":true,"encrypted":false,"height":842,"pages":2,"pages_with_text":1,"path":"cut.pdf","rebuilt":true,"version":"1.4","width":595,"without_text":"2"},"notes":["note: the file is damaged: its table of objects is missing or wrong, and kx looked for the objects instead; something may be missing","note: the file says that it has 5 pages; 2 can be found"]}
+[exit 0]
