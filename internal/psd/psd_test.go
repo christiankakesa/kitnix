@@ -81,12 +81,14 @@ func samples(t *testing.T) string {
 		"special.psd": psdtest.File(40, 30, special, glow),
 		"flat.psd":    psdtest.File(40, 30, nil, finished),
 		"blank.psd":   psdtest.File(40, 30, figure, fill(0, 0, 40, 30, white)),
-		"wide.psd":    psdtest.File(17000, 1, []psdtest.Layer{{Name: "line", Image: fill(0, 0, 17000, 1, red)}}, nil),
-		"many.psd":    psdtest.File(40, 30, many, nil),
-		"cut.psd":     psdtest.File(40, 30, figure, finished)[:700],
-		"deep.psd":    psdtest.Header(1, 3, 40, 30, 16, 3),
-		"note.txt":    []byte("not a picture\n"),
-		"taken.png":   []byte("something\n"),
+		// Takes longer than a tick of the clock on Windows, about 16 ms.
+		"large.psd": psdtest.File(6000, 6000, []psdtest.Layer{{Name: "x", Image: fill(0, 0, 6000, 6000, red)}}, nil),
+		"wide.psd":  psdtest.File(17000, 1, []psdtest.Layer{{Name: "line", Image: fill(0, 0, 17000, 1, red)}}, nil),
+		"many.psd":  psdtest.File(40, 30, many, nil),
+		"cut.psd":   psdtest.File(40, 30, figure, finished)[:700],
+		"deep.psd":  psdtest.Header(1, 3, 40, 30, 16, 3),
+		"note.txt":  []byte("not a picture\n"),
+		"taken.png": []byte("something\n"),
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
 			t.Fatal(err)
@@ -134,7 +136,7 @@ func TestGolden(t *testing.T) {
 		{Name: "export_blended", Args: []string{"psd", "export", "figure.psd", "--layers", "6", "-o", "shade.jpg"}},
 		{Name: "export_blank", Args: []string{"psd", "export", "blank.psd", "-o", "blank.png"}},
 		{Name: "export_wide", Args: []string{"psd", "export", "wide.psd", "-o", "wide.webp"}},
-		{Name: "export_timeout", Args: []string{"psd", "export", "figure.psd", "-o", "late.png", "--timeout", "1ns"}},
+		{Name: "export_timeout", Args: []string{"psd", "export", "large.psd", "-o", "late.png", "--timeout", "1ns"}},
 		{Name: "export_no_out", Args: []string{"psd", "export", "figure.psd"}},
 		{Name: "export_bad_out", Args: []string{"psd", "export", "figure.psd", "-o", "all.psd"}},
 		{Name: "export_gif", Args: []string{"psd", "export", "figure.psd", "-o", "all.gif"}},
