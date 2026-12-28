@@ -118,12 +118,16 @@ func TestDocLinks(t *testing.T) {
 	}
 }
 
-// Every kx command shown in the documentation must exist and parse.
+// Every kx command shown in the documentation must exist and parse. Decision
+// records are left out: they name commands that are not built yet.
 func TestDocCommands(t *testing.T) {
 	reg := app.Registry()
 	inline := regexp.MustCompile("`kx ([a-z][a-z-]*)[ `]")
 	parsed := 0
 	for f, page := range docPages(t) {
+		if filepath.Base(filepath.Dir(f)) == "adrs" {
+			continue
+		}
 		text, commands := prose(page)
 		for _, m := range inline.FindAllStringSubmatch(text, -1) {
 			if reg.Get(m[1]) == nil && m[1] != "help" && m[1] != "version" {
