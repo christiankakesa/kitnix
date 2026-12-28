@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package psd implements `kx psd`: list the layers of a PSD file, and merge
-// chosen ones into a picture. The format itself is in psdfile.
+// Package psd implements `kx psd`: list the layers of a PSD file, merge chosen
+// ones into a picture, cut that into parts, and make a PSD from pictures. The
+// format itself is in psdfile.
 package psd
 
 import (
@@ -28,10 +29,10 @@ const maxInput = 1 << 30
 func Command() *core.Command {
 	return &core.Command{
 		Name:    "psd",
-		Summary: "layers of a PSD file: list them (info), merge some into a PNG (export), cut the picture into parts (cut)",
+		Summary: "layers of a PSD file: list them (info), merge some into a PNG (export), cut the picture into parts (cut), make a PSD from pictures (write)",
 		Args: []core.Arg{
-			{Name: "action", Usage: "info (list the layers, back first), export (merge layers into a picture) or cut (cut the picture into named parts)", Required: true, Values: []string{"info", "export", "cut"}},
-			{Name: "path", Usage: "PSD file", Required: true},
+			{Name: "action", Usage: "info (list the layers, back first), export (merge layers into a picture), cut (cut the picture into named parts) or write (a new PSD, a layer per picture)", Required: true, Values: []string{"info", "export", "cut", "write"}},
+			{Name: "path", Usage: "PSD file; write: the new one, then the pictures, back first", Required: true, Variadic: true},
 		},
 		Flags: []core.Flag{
 			{Name: "layers", Kind: core.Strings, Usage: "numbers and ranges from info, e.g. 12,14:20; a group's number is all in it (default: all visible)"},
@@ -44,25 +45,32 @@ func Command() *core.Command {
 			{Name: "force", Kind: core.Bool, Usage: "replace existing output files"},
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "1m", Usage: "stop after this long; 0 = never"},
 		},
-		Examples: []string{"kx psd export hero.psd --layers 12,14:20 -o head.png", "kx psd cut hero.psd --guide strokes.txt --preview look.png -o parts/"},
+		Examples: []string{"kx psd export hero.psd --layers 12,14:20 -o head.png", "kx psd cut hero.psd --guide strokes.txt --preview look.png -o parts/", "kx psd write new.psd back.png front.png"},
 		Run:      run,
 	}
 }
 
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
-	action, src := in.Arg(0), in.Arg(1)
+	action, src, more := in.Arg(0), in.Arg(1), in.Args[2:]
 	// Which action takes a flag; info takes none.
 	takes := []struct{ flag, actions string }{
-		{"layers", "export and cut"}, {"out", "export and cut"}, {"timeout", "export and cut"}, {"force", "export and cut"},
+		{"layers", "export and cut"}, {"out", "export and cut"}, {"timeout", "export, cut and write"}, {"force", "export, cut and write"},
 		{"crop", "export"}, {"guide", "cut"}, {"part", "cut"}, {"preview", "cut"}, {"rect", "cut"},
 	}
 	for _, t := range takes {
 		isSwitch := t.flag == "crop" || t.flag == "force"
 		if !strings.Contains(t.actions, action) && in.IsSet(t.flag) && (!isSwitch || in.Bool(t.flag)) {
-			return nil, core.UsageErr("--"+t.flag+" is for "+t.actions, "%s does not take --%s", action, t.flag)
+			next := "--" + t.flag + " is for " + t.actions
+			if action == "write" && t.flag == "out" {
+				next = order
+			}
+			return nil, core.UsageErr(next, "%s does not take --%s", action, t.flag)
 		}
 	}
-	limit := in.Duration("timeout")
+	if len(more) > 0 && slices.Contains([]string{"info", "export", "cut"}, action) {
+		return nil, core.UsageErr("one call for each file; only write takes more", "%s takes one PSD file, not %d", action, len(more)+1)
+	}
+	limit, next := in.Duration("timeout"), "raise --timeout, or choose fewer --layers"
 	if limit > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, limit)
@@ -77,11 +85,14 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		res, err = export(ctx, in, src)
 	case "cut":
 		res, err = cutParts(ctx, in, src)
+	case "write":
+		next = "raise --timeout"
+		res, err = writePSD(ctx, in, src, more)
 	default:
-		return nil, core.UsageErr("actions: info, export, cut", "unknown action %q", action)
+		return nil, core.UsageErr("actions: info, export, cut, write", "unknown action %q", action)
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return nil, core.Errf(core.ExitTimeout, "raise --timeout, or choose fewer --layers", "%s: %s not done in %s", filepath.ToSlash(src), action, limit)
+		return nil, core.Errf(core.ExitTimeout, next, "%s: %s not done in %s", filepath.ToSlash(src), action, limit)
 	}
 	return res, err
 }
@@ -155,17 +166,13 @@ func info(in *core.Input, src string) (*core.Result, error) {
 	}
 	res := &core.Result{Lines: []string{head}}
 	start, end := in.Window(len(all))
-	digits := 1
+	width := 1
 	if len(all) > 0 {
-		digits = len(strconv.Itoa(all[len(all)-1].l.Number))
+		width = digits(all[len(all)-1].l.Number)
 	}
 	items := []any{}
 	for _, e := range all[start:end] {
-		line := fmt.Sprintf("%*d  %s%s", digits, e.l.Number, strings.Repeat("  ", e.depth), name(e.l.Name))
-		if s := details(e.l); s != "" {
-			line += "  " + s
-		}
-		res.Lines = append(res.Lines, line)
+		res.Lines = append(res.Lines, line(e.l, e.depth, width))
 		items = append(items, data(e.l, e.depth, visible[e.l]))
 	}
 	res.Footer = missingNote(missing)
@@ -176,6 +183,17 @@ func info(in *core.Input, src string) (*core.Result, error) {
 	res.Page = core.OffsetPage("layers", start, end, len(all), 1)
 	res.Page.Items = "layers"
 	return res, nil
+}
+
+func digits(n int) int { return len(strconv.Itoa(n)) }
+
+// line shows a layer, its number as wide as the largest one.
+func line(l *psdfile.Layer, depth, width int) string {
+	s := fmt.Sprintf("%*d  %s%s", width, l.Number, strings.Repeat("  ", depth), name(l.Name))
+	if d := details(l); d != "" {
+		s += "  " + d
+	}
+	return s
 }
 
 func count(n int, what string) string {

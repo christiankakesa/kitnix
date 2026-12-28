@@ -2,7 +2,8 @@
 
 // Package psdfile reads PSD files (Adobe Photoshop documents): the layers, a
 // picture merged from any of them, and the finished picture that the painting
-// tool stored. It imports the standard library only.
+// tool stored. It also writes files of plain layers. It imports the standard
+// library only.
 //
 // It is written from Adobe's Photoshop File Formats Specification, and from
 // TIFF 6.0, section 9, for the compression (PackBits). It reads version 1

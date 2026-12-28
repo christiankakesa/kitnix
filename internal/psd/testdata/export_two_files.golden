@@ -1,0 +1,5 @@
+$ kx psd export rig.psd figure.psd -o two.png
+[stderr]
+error: export takes one PSD file, not 2
+next: one call for each file; only write takes more
+[exit 2]

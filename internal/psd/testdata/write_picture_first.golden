@@ -1,0 +1,5 @@
+$ kx psd write eye.png ear.png
+[stderr]
+error: eye.png is not the name of a .psd file
+next: the new file comes first, then the pictures, back first: kx psd write new.psd back.png front.png
+[exit 2]

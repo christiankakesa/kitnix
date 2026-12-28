@@ -1,0 +1,5 @@
+$ kx psd write two.psd large.png -t 1ns
+[stderr]
+error: two.psd: write not done in 1ns
+next: raise --timeout
+[exit 6]

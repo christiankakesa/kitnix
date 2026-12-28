@@ -1,0 +1,6 @@
+$ kx psd info new.psd
+new.psd: 40x30, RGB, 8 bit, 3 layers
+1  grey  40x30 at 0,0
+2  ear  2x2 at 23,8
+3  eye  40x30 at 0,0
+[exit 0]

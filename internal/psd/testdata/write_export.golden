@@ -1,0 +1,4 @@
+$ kx psd export new.psd -o new.png
+ok new.png: 40x30, 110 B
+merged all 3 visible layers of new.psd
+[exit 0]

@@ -1,0 +1,5 @@
+$ kx psd write two.psd rig.psd
+[stderr]
+error: rig.psd is a PSD, with layers
+next: kx psd info rig.psd lists its layers; kx psd export rig.psd -o <file>.png makes a picture
+[exit 4]

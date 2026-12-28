@@ -1,6 +1,6 @@
 $ kx help psd
-usage: kx psd <action> <path> [flags]
-layers of a PSD file: list them (info), merge some into a PNG (export), cut the picture into parts (cut)
+usage: kx psd <action> <path>... [flags]
+layers of a PSD file: list them (info), merge some into a PNG (export), cut the picture into parts (cut), make a PSD from pictures (write)
   --layers S       numbers and ranges from info, e.g. 12,14:20; a group's number is all in it (default: all visible)
   -o, --out S      export: output file (.png, .webp, .jpg); cut: a folder, one PNG per part
   --guide S        cut: picture with each part marked in its colour, or text: "parts tail head" (back first), then strokes "head 10 336,186 330,262" (part, width, points)
@@ -12,5 +12,6 @@ layers of a PSD file: list them (info), merge some into a PNG (export), cut the 
   -t, --timeout D  stop after this long; 0 = never (default 1m)
   e.g. kx psd export hero.psd --layers 12,14:20 -o head.png
   e.g. kx psd cut hero.psd --guide strokes.txt --preview look.png -o parts/
+  e.g. kx psd write new.psd back.png front.png
 global: --json --limit N --offset N
 [exit 0]

@@ -1,5 +1,5 @@
 $ kx psd split figure.psd
 [stderr]
 error: unknown action "split"
-next: actions: info, export, cut
+next: actions: info, export, cut, write
 [exit 2]

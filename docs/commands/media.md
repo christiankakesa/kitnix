@@ -171,6 +171,29 @@ no paint under them, and islands of paint that have no mark.
   `--force`.
 - The canvas can have up to 16 megapixels.
 
+### write: a PSD from pictures
+
+```sh
+kx psd write hero-parts.psd parts/tail.png parts/chest.png parts/head.png
+```
+
+The new file comes first, then the pictures, back first. Each becomes a layer that is
+named after its file. This is for looking at the parts of a cut in a painting tool,
+and for tools that import PSD only.
+
+- **Order:** name the pictures one by one, as `parts/*.png` gives them by name. The
+  output lists the layers back first.
+- **Size:** all pictures have the size of the canvas, as `cut` writes them. A layer
+  keeps only its painted part, at its place.
+- **Exact:** `kx psd export` gives the same pixels again, for each layer and for all of
+  them together. Pictures with 16 bits per channel are read as 8, and a note says so.
+- The layers are plain: 8 bits per channel, RGB with transparency, no groups. Colour
+  profiles are left out.
+- An existing file is replaced only with `--force`, and never if it is one of the
+  pictures.
+- It stops after a minute, or after `--timeout`, but not in the middle of reading a
+  picture.
+
 ## video
 
 ```sh

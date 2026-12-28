@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd figure.psd --guide guide.txt -o two
+[stderr]
+error: cut takes one PSD file, not 2
+next: one call for each file; only write takes more
+[exit 2]
