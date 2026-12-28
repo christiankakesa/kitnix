@@ -1,6 +1,6 @@
-# Media: images, video, audio and SVG
+# Media: images, PSD, video, audio and SVG
 
-`img`, `svg` and most of `audio` need nothing else installed. `video` needs
+`img`, `psd`, `svg` and most of `audio` need nothing else installed. `video` needs
 ffmpeg: see [doctor](run.md#doctor).
 
 ## img
@@ -80,6 +80,50 @@ a.png: PNG 60x40
   same rules as [video sample](#sample-a-region-over-time).
 - In a mean, a pixel counts as much as it is opaque, and the opacity is named when
   it is not 100%. For the share of a colour, a pixel must be at least half opaque.
+
+## psd
+
+```sh
+kx psd info hero.psd                             # the layers, back first
+kx psd export hero.psd -o hero.png               # all visible layers
+kx psd export hero.psd --layers 12,14:20 --crop -o head.png
+```
+
+```console
+$ kx psd info hero.psd
+hero.psd: 40x30, RGB, 8 bit, 6 layers in 1 group
+1  Sketch  40x30 at 0,0  hidden
+2  Body
+3    Paint Layer 1  8x8 at 10,10
+4    old eye  1x1 at 12,12  hidden
+5    shade  8x4 at 10,10  multiply  60%
+7  tail  20x5 at 30,20
+8  glow  6x6 at 2,2  effects
+note: export does not draw: effects (layer 8)
+```
+
+- **Numbers:** a layer is chosen by its number, as names are often used twice. They
+  are the places in the file, counted from the back. A group takes two, one at each
+  end, so one number is missing after its last layer.
+- **`--layers`:** a number alone means that layer, even a hidden one, or everything
+  visible in that group. A range means the visible layers with these numbers, and
+  nothing else. The output names the hidden ones that were left out.
+- **What is chosen looks as if all other layers were hidden:** the opacity and the
+  blend mode of its groups count, and a multiply layer alone looks like a normal
+  one.
+- **The canvas:** the picture has its size, unless `--crop` cuts it to what is
+  painted. Then the output says where that was.
+- **Checked:** when all visible layers are merged, the result is compared with the
+  finished picture that the file stores. A note says how much differs, or that the
+  file has none.
+- An existing `-o` file is replaced only with `--force`. After a minute it stops;
+  `--timeout` changes that.
+
+It reads files with 8 bits per channel in RGB or greyscale, and draws the modes
+normal, pass through, multiply, screen, overlay and colour dodge. Text, shapes and
+smart objects come as the pixels stored for them. What it does not draw, it names:
+effects, masks, clipping, adjustments and other blend modes, which are drawn as
+normal.
 
 ## video
 

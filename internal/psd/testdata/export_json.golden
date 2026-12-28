@@ -1,0 +1,3 @@
+$ kx psd export figure.psd --layers 3 --layers 11 --crop -o two.png --json
+{"ok":true,"data":{"bytes":115,"height":15,"hidden":[],"layers":[3,11],"not_drawn":{},"notes":[],"path":"two.png","width":30,"x":10,"y":10}}
+[exit 0]

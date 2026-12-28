@@ -1,0 +1,4 @@
+$ kx psd info flat.psd
+flat.psd: 40x30, RGB, 8 bit, 0 layers
+no layers; kx psd export gives the finished picture
+[exit 0]

@@ -1,0 +1,13 @@
+$ kx psd info figure.psd
+figure.psd: 40x30, RGB, 8 bit, 8 layers in 2 groups
+ 1  Sketch  40x30 at 0,0  hidden
+ 2  Body
+ 3    Paint Layer 1  8x8 at 10,10
+ 4    Paint Layer 1  4x4 at 12,12
+ 5    old eye  1x1 at 12,12  hidden
+ 6    ""  8x4 at 10,10  multiply  60%
+ 8  Lights  hidden
+ 9    ray  2x2 at 0,0
+11  tail  20x5 at 30,20
+12  nothing  empty
+[exit 0]

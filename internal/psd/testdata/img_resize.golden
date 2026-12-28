@@ -1,0 +1,5 @@
+$ kx img resize figure.psd --max 9 -o x.png
+[stderr]
+error: figure.psd is a PSD, with layers
+next: kx psd info figure.psd lists its layers; kx psd export figure.psd -o <file>.png makes a picture
+[exit 4]

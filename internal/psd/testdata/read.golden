@@ -1,0 +1,5 @@
+$ kx read flat.psd
+[stderr]
+error: flat.psd is binary (image/vnd.adobe.photoshop, 4.7 KB); kx read shows text only
+next: kx psd info flat.psd
+[exit 4]

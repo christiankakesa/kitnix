@@ -1,0 +1,5 @@
+$ kx psd export figure.psd -o all.psd
+[stderr]
+error: export cannot write "all.psd"
+next: use .png, .webp or .jpg
+[exit 2]

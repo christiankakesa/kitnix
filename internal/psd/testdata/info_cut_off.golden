@@ -1,0 +1,4 @@
+$ kx psd info cut.psd
+[stderr]
+error: cut.psd: damaged PSD: cut off before its layers end
+[exit 4]

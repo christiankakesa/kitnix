@@ -1,0 +1,6 @@
+$ kx psd export figure.psd --layers 6 -o shade.jpg
+ok shade.jpg: 40x30, 668 B
+merged 1 layer of figure.psd: 6
+note: nothing that is chosen lies below layer 6, so its mode multiply does nothing
+note: a JPEG has no transparency: on white
+[exit 0]

@@ -220,6 +220,9 @@ func IsBinary(data []byte) bool {
 
 // ContentType names the format of binary data ("image/png", "application/pdf", …).
 func ContentType(data []byte) string {
+	if bytes.HasPrefix(data, []byte("8BPS")) {
+		return "image/vnd.adobe.photoshop"
+	}
 	t := http.DetectContentType(data[:min(len(data), 512)])
 	if i := bytes.IndexByte([]byte(t), ';'); i >= 0 {
 		t = t[:i]

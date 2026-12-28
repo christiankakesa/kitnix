@@ -1,0 +1,5 @@
+$ kx psd export blank.psd -o blank.png
+ok blank.png: 40x30, 173 B
+merged all 4 visible layers of blank.psd
+note: not checked: the finished picture in the file is blank
+[exit 0]

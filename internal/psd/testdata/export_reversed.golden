@@ -1,0 +1,5 @@
+$ kx psd export figure.psd --layers 5:3 -o none.png
+[stderr]
+error: bad --layers "5:3"
+next: the lower number comes first
+[exit 2]

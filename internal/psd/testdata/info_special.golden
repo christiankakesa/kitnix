@@ -1,0 +1,10 @@
+$ kx psd info special.psd
+special.psd: 40x30, RGB, 8 bit, 6 layers
+1  base  40x30 at 0,0
+2  glow  4x4 at 5,5  effects
+3  shade  4x4 at 5,5  luminosity  clipping
+4  levels  adjustment: levels
+5  "line\nbreak "  empty  hidden  effects
+6  away  4x4 at 40,0  fill 20%
+note: export does not draw: adjustment (layer 4), clipping (layer 3), effects (layer 2), luminosity (layer 3)
+[exit 0]

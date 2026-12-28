@@ -12,6 +12,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/httpget"
 	"github.com/christiankakesa/kitnix/internal/img"
 	"github.com/christiankakesa/kitnix/internal/mcpserver"
+	"github.com/christiankakesa/kitnix/internal/psd"
 	"github.com/christiankakesa/kitnix/internal/query"
 	"github.com/christiankakesa/kitnix/internal/read"
 	"github.com/christiankakesa/kitnix/internal/run"
@@ -39,6 +40,7 @@ func Registry() *core.Registry {
 		httpget.Command(),
 		ws.Command(),
 		img.Command(),
+		psd.Command(),
 		video.Command(),
 		audio.Command(),
 		svg.Command(),

@@ -47,7 +47,7 @@ Each primitive is one `kx` command with bounded output and clear errors.
 |---|---|---|
 | [Files](docs/commands/files.md) | `read` `search` `tree` `edit` `diff` `symbols` | read, find, list, change, compare and outline code |
 | [Data](docs/commands/data.md) | `json` `yaml` `csv` `http` `ws` | outline and query data, fetch URLs, talk to WebSockets |
-| [Media](docs/commands/media.md) | `img` `video` `audio` `svg` | inspect, convert and look at media files |
+| [Media](docs/commands/media.md) | `img` `psd` `video` `audio` `svg` | inspect, convert and look at media files |
 | [Run](docs/commands/run.md) | `run` `eval` | run programs and small Go scripts |
 
 One more command, [`doctor`](docs/commands/run.md#doctor), checks the external

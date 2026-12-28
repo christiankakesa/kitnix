@@ -1,0 +1,5 @@
+$ kx psd info photo.png
+[stderr]
+error: photo.png is not a PSD file
+next: kx img info photo.png
+[exit 4]

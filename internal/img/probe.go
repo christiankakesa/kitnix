@@ -87,6 +87,9 @@ func Probe(data []byte, path string) (*Info, error) {
 			cfg, err = webp.DecodeConfig(r)
 		}
 	default:
+		if bytes.HasPrefix(data, []byte("8BPS")) {
+			return nil, fmt.Errorf("a PSD, with layers: see kx psd info")
+		}
 		return nil, fmt.Errorf("not a PNG, JPEG, GIF or WebP image")
 	}
 	if err != nil {

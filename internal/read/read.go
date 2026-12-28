@@ -233,6 +233,8 @@ func binaryErr(path string, head []byte, size int64) error {
 // BinaryHint suggests a command for a binary content type.
 func BinaryHint(path, contentType string) string {
 	switch {
+	case contentType == "image/vnd.adobe.photoshop":
+		return "kx psd info " + core.Quote(path)
 	case strings.HasPrefix(contentType, "image/"):
 		return "kx img info " + core.Quote(path)
 	case strings.HasPrefix(contentType, "video/"):

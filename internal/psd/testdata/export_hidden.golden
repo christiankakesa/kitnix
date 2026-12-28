@@ -1,0 +1,5 @@
+$ kx psd export figure.psd --layers 8:9 -o none.png
+[stderr]
+error: nothing to merge: layer 9 is hidden
+next: name one by itself to draw it
+[exit 1]

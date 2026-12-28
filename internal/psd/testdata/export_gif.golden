@@ -1,0 +1,5 @@
+$ kx psd export figure.psd -o all.gif
+[stderr]
+error: export cannot write "all.gif"
+next: use .png, .webp or .jpg
+[exit 2]

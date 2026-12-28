@@ -67,7 +67,7 @@ need: `(cat requests.jsonl; sleep 60) | kx mcp` always takes that minute.
 
 ## A small or local model loses track
 
-All 17 tools take 6,000 to 7,000 tokens of descriptions. Serve fewer, with
+All tools together take about 7,000 tokens of descriptions. Serve fewer, with
 shorter output: `kx mcp --tools core --limit 60`. More in
 [Small or local models](agents/README.md#small-or-local-models).
 

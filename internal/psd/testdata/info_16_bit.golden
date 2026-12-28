@@ -1,0 +1,5 @@
+$ kx psd info deep.psd
+[stderr]
+error: deep.psd: 16 bits per channel: not supported
+next: kx psd reads PSD files with 8 bits per channel, RGB or greyscale: save it as one in the painting tool
+[exit 4]

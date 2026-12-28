@@ -1,0 +1,5 @@
+$ kx psd export figure.psd --layers 9:44 -o none.png
+[stderr]
+error: no layer 9:44: they are numbered from 1 to 12
+next: kx psd info lists them
+[exit 2]
