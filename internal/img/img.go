@@ -269,7 +269,7 @@ func transform(ctx context.Context, in *core.Input, action, src string) (*core.R
 		if len(rects) > 1 {
 			return nil, core.UsageErr("one call for each", "crop takes one --rect, got %d", len(rects))
 		}
-		r, err := parseRect(strings.Join(rects, ""), "crop", "rect", w, h)
+		r, err := ParseRect(strings.Join(rects, ""), "crop", "rect", w, h)
 		if err != nil {
 			return nil, err
 		}
@@ -404,8 +404,8 @@ func targetSize(in *core.Input, w, h int) (int, int, error) {
 	return int(nw), int(nh), nil
 }
 
-// parseRect reads the region that a flag of an action gives.
-func parseRect(s, action, flag string, w, h int) (image.Rectangle, error) {
+// ParseRect reads the region that a flag of an action gives.
+func ParseRect(s, action, flag string, w, h int) (image.Rectangle, error) {
 	if s == "" {
 		return image.Rectangle{}, core.UsageErr(fmt.Sprintf("e.g. --%s 0,0,%d,%d (x,y,width,height; image is %dx%d)", flag, w/2, h/2, w, h), "%s needs --%s", action, flag)
 	}

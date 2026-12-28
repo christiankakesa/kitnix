@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --guide bad.txt -o two
+[stderr]
+error: bad.txt:3: "haed" is not in the parts line
+next: kx help psd shows the form of a guide
+[exit 2]

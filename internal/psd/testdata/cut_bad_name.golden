@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --part ../tail=eye.png -o two
+[stderr]
+error: bad part name "../tail": one of / \ : * ? " < > |
+next: each part becomes a file with its name
+[exit 2]

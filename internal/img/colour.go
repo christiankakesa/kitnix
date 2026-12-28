@@ -107,3 +107,6 @@ func hsv(r, g, b uint8) (h, s, v float64) {
 	}
 	return h, s, v
 }
+
+// RGB is the colour itself.
+func (c *Colour) RGB() [3]uint8 { return c.rgb }

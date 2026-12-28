@@ -56,6 +56,9 @@ func (f *File) Merge(ctx context.Context, draw map[*Layer]bool) (*image.NRGBA, e
 	return m, eachRow(f.Height, func() func(y int) error {
 		p := &painter{width: f.Width}
 		return func(y int) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			line := p.line(0)
 			clear(line)
 			if err := p.draw(ctx, nodes, y, line, 0); err != nil {

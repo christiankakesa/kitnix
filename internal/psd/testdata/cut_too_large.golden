@@ -1,0 +1,4 @@
+$ kx psd cut huge.psd --guide guide.txt -o two
+[stderr]
+error: a canvas of 6000x6000 is too large to cut: the limit is 16 megapixels
+[exit 8]

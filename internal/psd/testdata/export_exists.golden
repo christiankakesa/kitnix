@@ -1,5 +1,5 @@
 $ kx psd export figure.psd -o taken.png
 [stderr]
 error: taken.png already exists
-next: pass --force to replace it, or choose another -o
+next: pass --force to replace it, or choose another place
 [exit 2]

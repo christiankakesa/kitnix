@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --guide guide.txt
+[stderr]
+error: cut needs --out or --preview
+next: add -o <folder>, or --preview <file>.png to look first
+[exit 2]

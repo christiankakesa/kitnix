@@ -1,5 +1,5 @@
 $ kx psd info figure.psd -o x.png
 [stderr]
 error: info does not take --out
-next: kx psd export takes it
+next: --out is for export and cut
 [exit 2]

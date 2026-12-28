@@ -28,38 +28,62 @@ const maxInput = 1 << 30
 func Command() *core.Command {
 	return &core.Command{
 		Name:    "psd",
-		Summary: "layers of a PSD file: list them (info), merge some into a PNG (export)",
+		Summary: "layers of a PSD file: list them (info), merge some into a PNG (export), cut the picture into parts (cut)",
 		Args: []core.Arg{
-			{Name: "action", Usage: "info (list the layers, back first) or export (merge layers into a picture)", Required: true, Values: []string{"info", "export"}},
+			{Name: "action", Usage: "info (list the layers, back first), export (merge layers into a picture) or cut (cut the picture into named parts)", Required: true, Values: []string{"info", "export", "cut"}},
 			{Name: "path", Usage: "PSD file", Required: true},
 		},
 		Flags: []core.Flag{
-			{Name: "layers", Kind: core.Strings, Usage: "export: numbers and ranges from info, e.g. 12,14:20; a group's number is all in it (default: all visible)"},
-			{Name: "out", Short: "o", Kind: core.String, Usage: "export: output file (.png, .webp, .jpg)"},
+			{Name: "layers", Kind: core.Strings, Usage: "numbers and ranges from info, e.g. 12,14:20; a group's number is all in it (default: all visible)"},
+			{Name: "out", Short: "o", Kind: core.String, Usage: "export: output file (.png, .webp, .jpg); cut: a folder, one PNG per part"},
+			{Name: "guide", Kind: core.String, Usage: "cut: picture with each part marked in its colour, or text: \"parts tail head\" (back first), then strokes \"head 10 336,186 330,262\" (part, width, points)"},
+			{Name: "part", Kind: core.Strings, Usage: "cut: name=#RRGGBB of the guide, or name=mask.png; repeat, back first"},
+			{Name: "preview", Kind: core.String, Usage: "cut: picture of the result, each part in a colour; works without -o"},
+			{Name: "rect", Kind: core.String, Usage: "cut: enlarge x,y,w,h in the preview, with coordinates and strokes"},
 			{Name: "crop", Kind: core.Bool, Usage: "export: only the painted part, not the whole canvas"},
-			{Name: "force", Kind: core.Bool, Usage: "export: replace an existing output file"},
-			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "1m", Usage: "export: stop after this long; 0 = never"},
+			{Name: "force", Kind: core.Bool, Usage: "replace existing output files"},
+			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "1m", Usage: "stop after this long; 0 = never"},
 		},
-		Examples: []string{"kx psd info hero.psd", "kx psd export hero.psd --layers 12,14:20 -o head.png"},
+		Examples: []string{"kx psd export hero.psd --layers 12,14:20 -o head.png", "kx psd cut hero.psd --guide strokes.txt --preview look.png -o parts/"},
 		Run:      run,
 	}
 }
 
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	action, src := in.Arg(0), in.Arg(1)
+	// Which action takes a flag; info takes none.
+	takes := []struct{ flag, actions string }{
+		{"layers", "export and cut"}, {"out", "export and cut"}, {"timeout", "export and cut"}, {"force", "export and cut"},
+		{"crop", "export"}, {"guide", "cut"}, {"part", "cut"}, {"preview", "cut"}, {"rect", "cut"},
+	}
+	for _, t := range takes {
+		isSwitch := t.flag == "crop" || t.flag == "force"
+		if !strings.Contains(t.actions, action) && in.IsSet(t.flag) && (!isSwitch || in.Bool(t.flag)) {
+			return nil, core.UsageErr("--"+t.flag+" is for "+t.actions, "%s does not take --%s", action, t.flag)
+		}
+	}
+	limit := in.Duration("timeout")
+	if limit > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, limit)
+		defer cancel()
+	}
+	var res *core.Result
+	var err error
 	switch action {
 	case "info":
-		for _, f := range []string{"layers", "out", "timeout", "crop", "force"} {
-			isSwitch := f == "crop" || f == "force"
-			if in.IsSet(f) && (!isSwitch || in.Bool(f)) {
-				return nil, core.UsageErr("kx psd export takes it", "info does not take --%s", f)
-			}
-		}
 		return info(in, src)
 	case "export":
-		return export(ctx, in, src)
+		res, err = export(ctx, in, src)
+	case "cut":
+		res, err = cutParts(ctx, in, src)
+	default:
+		return nil, core.UsageErr("actions: info, export, cut", "unknown action %q", action)
 	}
-	return nil, core.UsageErr("actions: info, export", "unknown action %q", action)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, core.Errf(core.ExitTimeout, "raise --timeout, or choose fewer --layers", "%s: %s not done in %s", filepath.ToSlash(src), action, limit)
+	}
+	return res, err
 }
 
 func open(in *core.Input, src string) (*psdfile.File, error) {
@@ -205,7 +229,7 @@ func details(l *psdfile.Layer) string {
 
 func percent(v uint8) string { return fmt.Sprintf("%.0f%%", float64(v)/2.55) }
 
-// missingNote says which layers have something that export does not draw.
+// missingNote says which layers have something that is not drawn.
 func missingNote(by map[string][]int) []string {
 	var parts []string
 	for _, k := range slices.Sorted(maps.Keys(by)) {
@@ -214,7 +238,7 @@ func missingNote(by map[string][]int) []string {
 	if parts == nil {
 		return nil
 	}
-	return []string{"note: export does not draw: " + strings.Join(parts, ", ")}
+	return []string{"note: kx does not draw: " + strings.Join(parts, ", ")}
 }
 
 // numbers writes sorted numbers as --layers takes them, up to 20 of them or

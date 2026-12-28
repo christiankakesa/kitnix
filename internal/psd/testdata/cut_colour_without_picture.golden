@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --guide guide.txt --part 'tail=#0000FF' -o two
+[stderr]
+error: --part "tail=#0000FF" is a colour, and there is no picture as the guide
+next: --guide guide.png
+[exit 2]

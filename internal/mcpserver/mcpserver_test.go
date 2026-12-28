@@ -232,6 +232,7 @@ func TestSameOutputAsCLI(t *testing.T) {
 		{"img", map[string]any{"action": "info", "path": []any{"plain.png"}}, []string{"img", "info", "plain.png"}},
 		{"img", map[string]any{"action": "bogus", "path": []any{"plain.png"}}, []string{"img", "bogus", "plain.png"}},
 		{"psd", map[string]any{"action": "info", "path": "plain.png"}, []string{"psd", "info", "plain.png"}},
+		{"psd", map[string]any{"action": "cut", "path": "plain.png", "part": []any{"a=#FF0000", "b=b.png"}, "out": "p"}, []string{"psd", "cut", "plain.png", "--part", "a=#FF0000", "--part", "b=b.png", "-o", "p"}},
 		{"audio", map[string]any{"action": "info", "path": []any{"tone.wav"}}, []string{"audio", "info", "tone.wav"}},
 		// Without ffprobe both give the same "tool missing" error.
 		{"video", map[string]any{"action": "probe", "path": []any{"tone.wav"}}, []string{"video", "probe", "tone.wav"}},

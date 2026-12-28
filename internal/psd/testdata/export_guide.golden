@@ -1,0 +1,5 @@
+$ kx psd export rig.psd --guide guide.txt -o two.png
+[stderr]
+error: export does not take --guide
+next: --guide is for cut
+[exit 2]

@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --guide small.png --part 'a=#FF0000' -o two
+[stderr]
+error: small.png is 9x9, the painting 40x30
+next: make it on the picture that kx psd export gives
+[exit 4]

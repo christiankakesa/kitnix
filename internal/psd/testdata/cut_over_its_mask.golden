@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --part eye=eye.png -o . --force
+[stderr]
+error: eye.png is read here: it would be lost
+next: choose another place for the output
+[exit 2]

@@ -99,7 +99,7 @@ hero.psd: 40x30, RGB, 8 bit, 6 layers in 1 group
 5    shade  8x4 at 10,10  multiply  60%
 7  tail  20x5 at 30,20
 8  glow  6x6 at 2,2  effects
-note: export does not draw: effects (layer 8)
+note: kx does not draw: effects (layer 8)
 ```
 
 - **Numbers:** a layer is chosen by its number, as names are often used twice. They
@@ -124,6 +124,52 @@ normal, pass through, multiply, screen, overlay and colour dodge. Text, shapes a
 smart objects come as the pixels stored for them. What it does not draw, it names:
 effects, masks, clipping, adjustments and other blend modes, which are drawn as
 normal.
+
+### cut: a painting into named parts
+
+```sh
+kx psd cut hero.psd --guide strokes.txt --preview look.png          # look first
+kx psd cut hero.psd --guide strokes.txt --preview look.png --rect 260,180,120,120 --force
+kx psd cut hero.psd --guide strokes.txt -o parts/
+kx psd cut hero.psd --guide guide.png --part 'tail=#0000FF' --part 'head=#FF0000' -o parts/
+```
+
+It merges the visible layers, or those of `--layers`, and gives each painted pixel to
+one part: a mark on some of its pixels is enough. A part becomes a PNG of the size of
+the canvas, named after it. The parts laid together are the merged picture again,
+which kx checks each time. What was hidden behind another part stays empty.
+
+**The guide** is one of these:
+
+- **A text of strokes.** A stroke is a part, a width in pixels, and points in canvas
+  coordinates:
+
+  ```text
+  parts tail chest head       # all parts, back first
+  tail 12 807,171 814,357 786,571
+  head 10 336,186 330,262     # the snout
+  ```
+
+- **A picture** of the size of the canvas, with a `--part name=#RRGGBB` for each part,
+  back first. Only pixels of exactly that colour are marks, so soft edges and the
+  painting under the marks do no harm.
+- **A mask for a part**, with or without a guide: `--part head=head.png`. What is
+  painted in it is the mark, or what is light if nothing in it is transparent.
+
+**Which part gets a pixel:** the one whose mark is nearest on a way through the
+painting. Crossing a painted line, or leaving one of the painter's groups, counts as a
+longer way. The line between two parts goes to the one in front, so the order of the
+parts matters.
+
+**Working on it:** start with `--preview`, which shows each part in its colour. `--rect`
+enlarges a region and adds coordinates, white borders and the strokes. Then correct the
+strokes and look again. The notes name strokes that cross another part's, strokes with
+no paint under them, and islands of paint that have no mark.
+
+- **Small parts, such as an eye, need a mark of their own.**
+- The files are written together or not at all. Existing ones are replaced only with
+  `--force`.
+- The canvas can have up to 16 megapixels.
 
 ## video
 

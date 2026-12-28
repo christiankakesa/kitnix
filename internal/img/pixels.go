@@ -32,6 +32,10 @@ func open(in *core.Input, src string) (*pixels, error) {
 	if err != nil {
 		return nil, core.PathErr(src, err)
 	}
+	return decode(data, src)
+}
+
+func decode(data []byte, src string) (*pixels, error) {
 	info, err := Probe(data, src)
 	if err != nil {
 		return nil, unreadable(src, data, err)
@@ -127,4 +131,19 @@ func rectList(r image.Rectangle) []int { return []int{r.Min.X, r.Min.Y, r.Dx(), 
 
 func rectText(r image.Rectangle) string {
 	return fmt.Sprintf("%d,%d,%d,%d", r.Min.X, r.Min.Y, r.Dx(), r.Dy())
+}
+
+// Decode decodes the first frame of an image, as a viewer would show it, for
+// other packages. src is its name, for the errors and for the notes, which say
+// what was lost.
+func Decode(data []byte, src string) (*image.NRGBA, []string, error) {
+	p, err := decode(data, src)
+	if err != nil {
+		return nil, nil, err
+	}
+	m := image.NewNRGBA(image.Rect(0, 0, p.w, p.h))
+	for y := range p.h {
+		p.row(0, y, m.Pix[y*m.Stride:(y+1)*m.Stride])
+	}
+	return m, p.notes, nil
 }

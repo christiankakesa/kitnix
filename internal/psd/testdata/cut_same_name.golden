@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --part tail=eye.png --part Tail=eye.png -o two
+[stderr]
+error: two parts named tail and Tail
+next: each part once; the names become files, so capitals do not count
+[exit 2]

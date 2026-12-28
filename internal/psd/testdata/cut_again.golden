@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd --guide guide.txt -o parts
+[stderr]
+error: parts/tail.png already exists
+next: pass --force to replace it, or choose another place
+[exit 2]

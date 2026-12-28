@@ -1,0 +1,5 @@
+$ kx psd cut rig.psd -o two
+[stderr]
+error: cut needs marks for the parts
+next: --guide strokes.txt, or --guide guide.png with --part name=#RRGGBB for each part, back first
+[exit 2]
