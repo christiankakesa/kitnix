@@ -1,0 +1,5 @@
+$ kx psd export figure.psd --layers 1,5:11 -o range.png
+ok range.png: 40x30, 147 B
+merged 3 layers of figure.psd: 1,6,11
+note: left out, as they are hidden: 5,9; name one by itself to draw it
+[exit 0]

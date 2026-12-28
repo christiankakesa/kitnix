@@ -1,0 +1,5 @@
+$ kx psd export figure.psd
+[stderr]
+error: export needs --out
+next: add -o <file>.png
+[exit 2]

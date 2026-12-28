@@ -1,0 +1,5 @@
+$ kx psd cut figure.psd
+[stderr]
+error: unknown action "cut"
+next: actions: info, export
+[exit 2]

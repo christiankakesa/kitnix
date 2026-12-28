@@ -34,7 +34,7 @@ func open(in *core.Input, src string) (*pixels, error) {
 	}
 	info, err := Probe(data, src)
 	if err != nil {
-		return nil, core.Errf(core.ExitPrecondition, "", "%s: %v", src, err)
+		return nil, unreadable(src, data, err)
 	}
 	pic, err := load(data, info)
 	if err != nil {

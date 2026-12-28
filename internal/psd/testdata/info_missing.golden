@@ -1,0 +1,5 @@
+$ kx psd info gone.psd
+[stderr]
+error: gone.psd: no such file or directory
+next: check the path; kx tree shows what exists
+[exit 3]

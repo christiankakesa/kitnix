@@ -1,0 +1,5 @@
+$ kx psd export figure.psd --layers 12 -o none.png
+[stderr]
+error: nothing to merge: no painted layer there
+next: kx psd info lists them
+[exit 1]

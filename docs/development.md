@@ -83,6 +83,7 @@ Opt-in tests, off unless their variable is set:
 | `KX_WHISPER_MODEL`, `KX_WHISPER_JFK` | real whisper.cpp transcription (a ggml model and jfk.wav) |
 | `KX_SVG_CORPUS` | renders a list of SVG files and compares them with resvg |
 | `KX_IMG_CORPUS` | checks `kx img info`'s header parsing against full decoding, on a list of image files |
+| `KX_PSD_CORPUS` | merges the layers of the PSD files a glob names, and compares each with the finished picture in it |
 | `KX_CHECK_PINS` | downloads every pinned ffmpeg build (about 250 MB) into that empty directory, checking size and SHA-256 |
 | `KX_REQUIRE_FFMPEG` | makes the ffmpeg tests fail instead of skipping (set in the image and in the `ubuntu-latest` job of CI) |
 

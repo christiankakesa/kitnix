@@ -1,0 +1,270 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package psd implements `kx psd`: list the layers of a PSD file, and merge
+// chosen ones into a picture. The format itself is in psdfile.
+package psd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/img"
+	"github.com/christiankakesa/kitnix/internal/psd/psdfile"
+)
+
+// maxInput bounds a PSD file, which is read as a whole.
+const maxInput = 1 << 30
+
+// Command returns `kx psd`.
+func Command() *core.Command {
+	return &core.Command{
+		Name:    "psd",
+		Summary: "layers of a PSD file: list them (info), merge some into a PNG (export)",
+		Args: []core.Arg{
+			{Name: "action", Usage: "info (list the layers, back first) or export (merge layers into a picture)", Required: true, Values: []string{"info", "export"}},
+			{Name: "path", Usage: "PSD file", Required: true},
+		},
+		Flags: []core.Flag{
+			{Name: "layers", Kind: core.Strings, Usage: "export: numbers and ranges from info, e.g. 12,14:20; a group's number is all in it (default: all visible)"},
+			{Name: "out", Short: "o", Kind: core.String, Usage: "export: output file (.png, .webp, .jpg)"},
+			{Name: "crop", Kind: core.Bool, Usage: "export: only the painted part, not the whole canvas"},
+			{Name: "force", Kind: core.Bool, Usage: "export: replace an existing output file"},
+			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "1m", Usage: "export: stop after this long; 0 = never"},
+		},
+		Examples: []string{"kx psd info hero.psd", "kx psd export hero.psd --layers 12,14:20 -o head.png"},
+		Run:      run,
+	}
+}
+
+func run(ctx context.Context, in *core.Input) (*core.Result, error) {
+	action, src := in.Arg(0), in.Arg(1)
+	switch action {
+	case "info":
+		for _, f := range []string{"layers", "out", "timeout", "crop", "force"} {
+			isSwitch := f == "crop" || f == "force"
+			if in.IsSet(f) && (!isSwitch || in.Bool(f)) {
+				return nil, core.UsageErr("kx psd export takes it", "info does not take --%s", f)
+			}
+		}
+		return info(in, src)
+	case "export":
+		return export(ctx, in, src)
+	}
+	return nil, core.UsageErr("actions: info, export", "unknown action %q", action)
+}
+
+func open(in *core.Input, src string) (*psdfile.File, error) {
+	data, err := fsx.ReadFile(in.Path(src), maxInput)
+	if err != nil {
+		return nil, core.PathErr(src, err)
+	}
+	f, err := psdfile.Parse(data)
+	if errors.Is(err, psdfile.ErrNotPSD) {
+		next := "kx read " + core.Quote(src) + " shows what it is"
+		if img.Sniff(data) != "" {
+			next = "kx img info " + core.Quote(src)
+		}
+		return nil, core.Errf(core.ExitPrecondition, next, "%s is not a PSD file", filepath.ToSlash(src))
+	}
+	return f, fileErr(src, err)
+}
+
+// fileErr is an error of psdfile as kx reports it, or nil.
+func fileErr(src string, err error) error {
+	if err == nil {
+		return nil
+	}
+	code, next := core.ExitInternal, ""
+	switch {
+	case errors.Is(err, psdfile.ErrUnsupported):
+		code, next = core.ExitPrecondition, "kx psd reads PSD files with 8 bits per channel, RGB or greyscale: save it as one in the painting tool"
+	case errors.Is(err, psdfile.ErrDamaged):
+		code = core.ExitPrecondition
+	case errors.Is(err, psdfile.ErrLimit):
+		code = core.ExitLimit
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return err
+	}
+	return core.Errf(code, next, "%s: %v", filepath.ToSlash(src), err)
+}
+
+func info(in *core.Input, src string) (*core.Result, error) {
+	f, err := open(in, src)
+	if err != nil {
+		return nil, err
+	}
+	type entry struct {
+		l     *psdfile.Layer
+		depth int
+	}
+	var all []entry
+	groups := 0
+	missing := map[string][]int{}
+	f.Walk(func(l *psdfile.Layer, depth int) {
+		all = append(all, entry{l, depth})
+		if l.Kind == psdfile.Group {
+			groups++
+		}
+	})
+	visible := map[*psdfile.Layer]bool{}
+	pick(f.Layers, visible)
+	for _, e := range all {
+		if !visible[e.l] {
+			continue
+		}
+		for _, k := range e.l.NotDrawn() {
+			missing[k] = append(missing[k], e.l.Number)
+		}
+	}
+	head := fmt.Sprintf("%s: %dx%d, %s, 8 bit, %s", filepath.ToSlash(src), f.Width, f.Height, f.Mode, count(len(all)-groups, "layer"))
+	if groups > 0 {
+		head += " in " + count(groups, "group")
+	}
+	res := &core.Result{Lines: []string{head}}
+	start, end := in.Window(len(all))
+	digits := 1
+	if len(all) > 0 {
+		digits = len(strconv.Itoa(all[len(all)-1].l.Number))
+	}
+	items := []any{}
+	for _, e := range all[start:end] {
+		line := fmt.Sprintf("%*d  %s%s", digits, e.l.Number, strings.Repeat("  ", e.depth), name(e.l.Name))
+		if s := details(e.l); s != "" {
+			line += "  " + s
+		}
+		res.Lines = append(res.Lines, line)
+		items = append(items, data(e.l, e.depth, visible[e.l]))
+	}
+	res.Footer = missingNote(missing)
+	if len(all) == 0 {
+		res.Footer = []string{"no layers; kx psd export gives the finished picture"}
+	}
+	res.Data = map[string]any{"path": filepath.ToSlash(src), "width": f.Width, "height": f.Height, "mode": f.Mode.String(), "layers": items, "not_drawn": missing}
+	res.Page = core.OffsetPage("layers", start, end, len(all), 1)
+	res.Page.Items = "layers"
+	return res, nil
+}
+
+func count(n int, what string) string {
+	if n != 1 {
+		what += "s"
+	}
+	return fmt.Sprintf("%d %s", n, what)
+}
+
+// name shows a layer's name, quoted if one could not tell where it ends.
+func name(s string) string {
+	if s == "" || strings.TrimSpace(s) != s || strings.Contains(s, "  ") || strings.ContainsFunc(s, func(c rune) bool { return !unicode.IsPrint(c) }) {
+		return strconv.Quote(s)
+	}
+	return s
+}
+
+// details says where a layer is, and what is special about it.
+func details(l *psdfile.Layer) string {
+	var parts []string
+	switch {
+	case l.Kind == psdfile.Adjustment:
+		parts = append(parts, "adjustment: "+l.Rule)
+	case l.Kind == psdfile.Group:
+	case l.Empty():
+		parts = append(parts, "empty")
+	default:
+		parts = append(parts, fmt.Sprintf("%dx%d at %d,%d", l.Rect.Dx(), l.Rect.Dy(), l.Rect.Min.X, l.Rect.Min.Y))
+	}
+	if l.Hidden {
+		parts = append(parts, "hidden")
+	}
+	if l.Blend != "norm" {
+		parts = append(parts, l.Blend.String())
+	}
+	if l.Opacity != 255 {
+		parts = append(parts, percent(l.Opacity))
+	}
+	if l.Fill != 255 {
+		parts = append(parts, "fill "+percent(l.Fill))
+	}
+	if l.Kind != psdfile.Adjustment { // which says so already, and which blend mode
+		for _, k := range l.NotDrawn() {
+			if k != l.Blend.String() {
+				parts = append(parts, k)
+			}
+		}
+	}
+	return strings.Join(parts, "  ")
+}
+
+func percent(v uint8) string { return fmt.Sprintf("%.0f%%", float64(v)/2.55) }
+
+// missingNote says which layers have something that export does not draw.
+func missingNote(by map[string][]int) []string {
+	var parts []string
+	for _, k := range slices.Sorted(maps.Keys(by)) {
+		parts = append(parts, k+" (layer "+numbers(by[k])+")")
+	}
+	if parts == nil {
+		return nil
+	}
+	return []string{"note: export does not draw: " + strings.Join(parts, ", ")}
+}
+
+// numbers writes sorted numbers as --layers takes them, up to 20 of them or
+// ranges of them.
+func numbers(ns []int) string {
+	var parts []string
+	for i := 0; i < len(ns); {
+		j := i
+		for j+1 < len(ns) && ns[j+1] == ns[j]+1 {
+			j++
+		}
+		if len(parts) == 20 {
+			return strings.Join(parts, ",") + fmt.Sprintf(" and %d more", len(ns)-i)
+		}
+		s := strconv.Itoa(ns[i])
+		if j > i {
+			s += ":" + strconv.Itoa(ns[j])
+		}
+		parts = append(parts, s)
+		i = j + 1
+	}
+	return strings.Join(parts, ",")
+}
+
+func data(l *psdfile.Layer, depth int, visible bool) map[string]any {
+	kind := "layer"
+	switch l.Kind {
+	case psdfile.Group:
+		kind = "group"
+	case psdfile.Adjustment:
+		kind = "adjustment"
+	case psdfile.Pixels:
+	}
+	m := map[string]any{"number": l.Number, "name": l.Name, "kind": kind, "depth": depth, "hidden": l.Hidden, "visible": visible,
+		"opacity": l.Opacity, "fill": l.Fill, "blend": l.Blend.String()}
+	if l.Kind == psdfile.Pixels && !l.Empty() {
+		m["rect"] = []int{l.Rect.Min.X, l.Rect.Min.Y, l.Rect.Dx(), l.Rect.Dy()}
+	}
+	if s := l.NotDrawn(); len(s) > 0 {
+		m["not_drawn"] = s
+	}
+	return m
+}
+
+// pick adds the layers that are switched on, and that are in groups that are.
+func pick(ls []*psdfile.Layer, to map[*psdfile.Layer]bool) {
+	for _, l := range ls {
+		if !l.Hidden {
+			to[l] = true
+			pick(l.Layers, to)
+		}
+	}
+}

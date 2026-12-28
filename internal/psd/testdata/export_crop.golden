@@ -1,0 +1,4 @@
+$ kx psd export figure.psd --layers 11 --crop -o tail.png
+ok tail.png: 10x5 at 30,20, 78 B
+merged 1 layer of figure.psd: 11
+[exit 0]

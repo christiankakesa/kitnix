@@ -1,0 +1,5 @@
+$ kx psd info figure.psd -t 5s
+[stderr]
+error: info does not take --timeout
+next: kx psd export takes it
+[exit 2]

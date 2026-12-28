@@ -1,0 +1,6 @@
+$ kx psd export special.psd -o special.png
+ok special.png: 40x30, 128 B
+merged all 3 visible layers of special.psd
+note: 1.42% of the pixels differ from the finished picture that the file stores, all inside 5,5,16,16
+note: export does not draw: adjustment (layer 4), clipping (layer 3), effects (layer 2), luminosity (layer 3), outside the canvas (layer 6)
+[exit 0]

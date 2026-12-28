@@ -1,0 +1,4 @@
+$ kx img info figure.psd photo.png
+figure.psd: a PSD, with layers: see kx psd info
+photo.png: PNG 40x30, RGBA 8-bit, 173 B
+[exit 0]

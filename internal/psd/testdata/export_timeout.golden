@@ -1,0 +1,5 @@
+$ kx psd export large.psd -o late.png --timeout 1ns
+[stderr]
+error: large.psd: not exported in 1ns
+next: raise --timeout, or choose fewer --layers
+[exit 6]

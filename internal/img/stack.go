@@ -59,7 +59,7 @@ func stack(ctx context.Context, in *core.Input, srcs []string) (*core.Result, er
 			return nil, core.PathErr(src, err)
 		}
 		if infos[i], err = Probe(data, src); err != nil {
-			return nil, core.Errf(core.ExitPrecondition, "", "%s: %v", src, err)
+			return nil, unreadable(src, data, err)
 		}
 		w, h := infos[i].Width, infos[i].Height
 		if swapsAxes(infos[i].Orientation) {

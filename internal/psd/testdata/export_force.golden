@@ -1,0 +1,4 @@
+$ kx psd export figure.psd -o taken.png --force
+ok taken.png: 40x30, 173 B
+merged all 4 visible layers of figure.psd
+[exit 0]

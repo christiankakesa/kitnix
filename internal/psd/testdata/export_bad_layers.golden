@@ -1,0 +1,5 @@
+$ kx psd export figure.psd --layers Body -o none.png
+[stderr]
+error: bad --layers "Body"
+next: numbers and ranges from kx psd info, e.g. 12,14:20
+[exit 2]

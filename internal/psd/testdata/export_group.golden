@@ -1,0 +1,5 @@
+$ kx psd export figure.psd --layers 2 -o body.webp
+ok body.webp: 40x30, 240 B
+merged 3 layers of figure.psd: 3:4,6
+note: left out, as they are hidden: 5; name one by itself to draw it
+[exit 0]

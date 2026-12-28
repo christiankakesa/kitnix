@@ -7,6 +7,7 @@
 package img
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -146,11 +147,7 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 				continue
 			}
 			if len(items) == 1 {
-				next := ""
-				if Sniff(data) == "" {
-					next = "kx read " + core.Quote(it.display) + " shows what it is"
-				}
-				return nil, core.Errf(core.ExitPrecondition, next, "%s: %v", it.display, err)
+				return nil, unreadable(it.display, data, err)
 			}
 		} else {
 			e := core.PathErr(it.display, err)
@@ -177,6 +174,20 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 	res.Page = core.OffsetPage("images", start, end, len(items), 0)
 	res.Page.Items = "images"
 	return res, nil
+}
+
+// unreadable reports a file that Probe refuses, and says what can read it.
+func unreadable(display string, data []byte, err error) error {
+	next := ""
+	switch {
+	case bytes.HasPrefix(data, []byte("8BPS")):
+		q := core.Quote(display)
+		return core.Errf(core.ExitPrecondition, "kx psd info "+q+" lists its layers; kx psd export "+q+" -o <file>.png makes a picture",
+			"%s is a PSD, with layers", display)
+	case Sniff(data) == "":
+		next = "kx read " + core.Quote(display) + " shows what it is"
+	}
+	return core.Errf(core.ExitPrecondition, next, "%s: %v", display, err)
 }
 
 // output checks --out against the inputs and returns it with its format.
@@ -222,7 +233,7 @@ func transform(ctx context.Context, in *core.Input, action, src string) (*core.R
 	}
 	srcInfo, err := Probe(data, src)
 	if err != nil {
-		return nil, core.Errf(core.ExitPrecondition, "", "%s: %v", src, err)
+		return nil, unreadable(src, data, err)
 	}
 	quality, err := outQuality(in, format)
 	if err != nil {

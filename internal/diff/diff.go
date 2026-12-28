@@ -531,7 +531,10 @@ func (c *comparison) result(in *core.Input, around, width int) *core.Result {
 	return res
 }
 
-func isImage(head []byte) bool { return strings.HasPrefix(fsx.ContentType(head), "image/") }
+func isImage(head []byte) bool {
+	t := fsx.ContentType(head)
+	return strings.HasPrefix(t, "image/") && t != "image/vnd.adobe.photoshop"
+}
 
 func plural(n int, w string) string {
 	if n == 1 {

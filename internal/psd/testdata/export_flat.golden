@@ -1,0 +1,4 @@
+$ kx psd export flat.psd -o flat.png
+ok flat.png: 40x30, 161 B
+note: the file has no layers: this is its finished picture
+[exit 0]

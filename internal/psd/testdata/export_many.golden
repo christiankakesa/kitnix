@@ -1,0 +1,5 @@
+$ kx psd export many.psd -o many.png
+ok many.png: 40x30, 113 B
+merged all 15 visible layers of many.psd
+note: not checked: the finished picture in the file cannot be read
+[exit 0]

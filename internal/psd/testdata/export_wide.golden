@@ -1,0 +1,5 @@
+$ kx psd export wide.psd -o wide.webp
+[stderr]
+error: 17000x1 is too large for WebP, which ends at 16383 pixels a side
+next: use .png
+[exit 8]
