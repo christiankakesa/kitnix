@@ -231,6 +231,7 @@ func TestSameOutputAsCLI(t *testing.T) {
 		{"ws", map[string]any{"url": echo, "send": []any{"a", "b"}, "count": 2}, []string{"ws", echo, "-s", "a", "-s", "b", "-n", "2"}},
 		{"img", map[string]any{"action": "info", "path": []any{"plain.png"}}, []string{"img", "info", "plain.png"}},
 		{"img", map[string]any{"action": "bogus", "path": []any{"plain.png"}}, []string{"img", "bogus", "plain.png"}},
+		{"pdf", map[string]any{"action": "info", "path": "plain.png"}, []string{"pdf", "info", "plain.png"}},
 		{"psd", map[string]any{"action": "info", "path": "plain.png"}, []string{"psd", "info", "plain.png"}},
 		{"psd", map[string]any{"action": "write", "path": []any{"new.psd", "gone.png"}}, []string{"psd", "write", "new.psd", "gone.png"}},
 		{"psd", map[string]any{"action": "cut", "path": "plain.png", "part": []any{"a=#FF0000", "b=b.png"}, "out": "p"}, []string{"psd", "cut", "plain.png", "--part", "a=#FF0000", "--part", "b=b.png", "-o", "p"}},

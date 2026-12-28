@@ -1,0 +1,5 @@
+$ kx pdf info note.txt
+[stderr]
+error: note.txt is not a PDF file
+next: kx read note.txt shows what it is
+[exit 4]

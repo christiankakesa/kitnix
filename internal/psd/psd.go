@@ -251,34 +251,12 @@ func percent(v uint8) string { return fmt.Sprintf("%.0f%%", float64(v)/2.55) }
 func missingNote(by map[string][]int) []string {
 	var parts []string
 	for _, k := range slices.Sorted(maps.Keys(by)) {
-		parts = append(parts, k+" (layer "+numbers(by[k])+")")
+		parts = append(parts, k+" (layer "+core.Ranges(by[k], core.ShownRanges)+")")
 	}
 	if parts == nil {
 		return nil
 	}
 	return []string{"note: kx does not draw: " + strings.Join(parts, ", ")}
-}
-
-// numbers writes sorted numbers as --layers takes them, up to 20 of them or
-// ranges of them.
-func numbers(ns []int) string {
-	var parts []string
-	for i := 0; i < len(ns); {
-		j := i
-		for j+1 < len(ns) && ns[j+1] == ns[j]+1 {
-			j++
-		}
-		if len(parts) == 20 {
-			return strings.Join(parts, ",") + fmt.Sprintf(" and %d more", len(ns)-i)
-		}
-		s := strconv.Itoa(ns[i])
-		if j > i {
-			s += ":" + strconv.Itoa(ns[j])
-		}
-		parts = append(parts, s)
-		i = j + 1
-	}
-	return strings.Join(parts, ",")
 }
 
 func data(l *psdfile.Layer, depth int, visible bool) map[string]any {

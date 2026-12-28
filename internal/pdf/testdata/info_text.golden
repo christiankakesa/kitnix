@@ -1,0 +1,4 @@
+$ kx pdf info text.pdf
+text.pdf: PDF 1.5, 1 page, 595x842 pt
+text: on every page
+[exit 0]

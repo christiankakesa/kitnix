@@ -1,0 +1,4 @@
+$ kx pdf info many.pdf
+many.pdf: PDF 1.5, 60 pages, 595x842 pt
+text: on 30 of 60 pages; none on pages 2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40 and 10 more
+[exit 0]

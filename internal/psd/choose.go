@@ -80,7 +80,7 @@ func choose(f *psdfile.File, specs []string) (*selection, error) {
 	case len(s.numbers) > 0:
 		return s, nil
 	case len(s.hidden) > 0:
-		return nil, core.Errf(core.ExitNoMatch, "name one by itself to draw it", "nothing to merge: layer %s is hidden", numbers(s.hidden))
+		return nil, core.Errf(core.ExitNoMatch, "name one by itself to draw it", "nothing to merge: layer %s is hidden", core.Ranges(s.hidden, core.ShownRanges))
 	}
 	return nil, core.Errf(core.ExitNoMatch, "kx psd info lists them", "nothing to merge: no painted layer there")
 }
@@ -141,7 +141,7 @@ func (s *selection) list(f *psdfile.File, hidden map[*psdfile.Layer]bool, parent
 		}
 	})
 	if lowest != nil && lowest.Blend != "norm" && lowest.Blend.Drawn() {
-		s.notes = append(s.notes, "nothing that is chosen lies below layer "+numbers([]int{lowest.Number})+", so its mode "+lowest.Blend.String()+" does nothing")
+		s.notes = append(s.notes, "nothing that is chosen lies below layer "+core.Ranges([]int{lowest.Number}, core.ShownRanges)+", so its mode "+lowest.Blend.String()+" does nothing")
 	}
 	slices.Sort(s.hidden)
 }

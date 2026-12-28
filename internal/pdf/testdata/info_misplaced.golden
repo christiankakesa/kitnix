@@ -1,0 +1,8 @@
+$ kx pdf info misplaced.pdf
+misplaced.pdf: PDF 1.4, 5 pages, 595x842 pt and 1 other size
+title: Loudness (draft)
+author: Ada
+producer: "kx test\a"
+text: on 2 of 5 pages; none on pages 2:3,5
+note: the file is damaged: its table of objects is missing or wrong, and kx looked for the objects instead; something may be missing
+[exit 0]

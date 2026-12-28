@@ -1,0 +1,5 @@
+$ kx pdf info broken.pdf
+[stderr]
+error: broken.pdf: damaged PDF: no pages found
+next: the file may be cut off: get it again
+[exit 4]

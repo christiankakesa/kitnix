@@ -1,0 +1,5 @@
+$ kx img info text-only.pdf
+[stderr]
+error: text-only.pdf is a PDF, not an image
+next: kx pdf info text-only.pdf
+[exit 4]

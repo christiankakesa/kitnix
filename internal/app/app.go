@@ -12,6 +12,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/httpget"
 	"github.com/christiankakesa/kitnix/internal/img"
 	"github.com/christiankakesa/kitnix/internal/mcpserver"
+	"github.com/christiankakesa/kitnix/internal/pdf"
 	"github.com/christiankakesa/kitnix/internal/psd"
 	"github.com/christiankakesa/kitnix/internal/query"
 	"github.com/christiankakesa/kitnix/internal/read"
@@ -37,6 +38,7 @@ func Registry() *core.Registry {
 		query.JSONCommand(),
 		query.YAMLCommand(),
 		query.CSVCommand(),
+		pdf.Command(),
 		httpget.Command(),
 		ws.Command(),
 		img.Command(),

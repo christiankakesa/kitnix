@@ -1,6 +1,6 @@
-# Data: JSON, YAML, CSV and URLs
+# Data: JSON, YAML, CSV, PDF and URLs
 
-`json`, `yaml`, `csv`, `http` and `ws`. Without a query, the first three print the
+`json`, `yaml`, `csv`, `pdf`, `http` and `ws`. Without a query, the first three print the
 structure of a file. With a query they run jq, built in.
 
 ## json and yaml
@@ -60,6 +60,34 @@ are typed. The others stay strings, so `007` keeps its zeros. The separator is
 detected, and a `.tsv` or `.tab` file with tabs is split at them; `--sep` sets it.
 `--no-header` names the columns `c1`, `c2`, ….
 
+## pdf
+
+```console
+$ kx pdf info mixed.pdf
+mixed.pdf: PDF 1.4, 5 pages, 595x842 pt and 1 other size
+title: Loudness (draft)
+author: Ada
+text: on 2 of 5 pages; none on pages 2:3,5
+```
+
+`info` tells what a PDF file is before you spend time on it. It does not show the text:
+kx cannot do that yet ([ADR 0002](../adrs/0002-pdf.md)).
+
+- **Text:** a page without text is a scan or a drawing. A page with nothing but one
+  symbol, used once or many times, may count as one, because in many files a space
+  looks like that. A page counts as having text also if the text is hidden, lies
+  outside of the page, or is in a form field or a comment whose appearance is in the
+  file. If a part of a page cannot be read and the rest has no text, kx names the page.
+- **Encrypted:** kx says so. The title cannot be read then, and in some files not even
+  the number of pages.
+- **Damaged:** if the table of the objects is wrong, kx looks for the objects itself and
+  says so, as it does if some objects cannot be read. If pages are missing, it tells how
+  many the file should have.
+- **Size:** that of the first page as it is shown, in points of 1/72 inch. A4 is
+  595x842.
+- Nothing in a file is run or fetched. A file can have 1 GB; reading stops after a
+  minute, or after `--timeout`, and at 1.5 GB of memory beside the file.
+
 ## http
 
 ```sh
@@ -79,6 +107,9 @@ where a `--jq` query that finds nothing, or only `null`, then exits 1.
 `--find` looks for a regex (RE2) in what kx would show: the text of a page, its source
 with `--html`, or indented JSON. It fetches the page once and shows each line that
 matches with the 2 lines before and after it; `-C N` sets how many.
+
+A PDF is recognised, whatever the server calls it, but not shown: save it with `-o`, and
+[`kx pdf info`](#pdf) tells what it is.
 
 ```console
 $ kx http https://example.com/terms --find '(?i)refund' -C 1

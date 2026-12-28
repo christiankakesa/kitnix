@@ -17,6 +17,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/pdf/pdffile"
 )
 
 // Command returns the `kx read` command.
@@ -125,7 +126,7 @@ func readFile(osPath, path string, r Range, limit int, room *int) (*File, error)
 	}
 	br := bufio.NewReaderSize(f, 64*1024)
 	head, _ := br.Peek(fsx.SniffLen)
-	if fsx.IsBinary(head) {
+	if fsx.IsBinary(head) || pdffile.IsPDF(head) { // which may start with text
 		return nil, binaryErr(path, head, st.Size())
 	}
 
@@ -226,6 +227,9 @@ func trimEOL(b []byte) string {
 
 func binaryErr(path string, head []byte, size int64) error {
 	ct := fsx.ContentType(head)
+	if pdffile.IsPDF(head) {
+		ct = "application/pdf"
+	}
 	return core.Errf(core.ExitPrecondition, BinaryHint(path, ct),
 		"%s is binary (%s, %s); kx read shows text only", path, ct, fsx.HumanSize(size))
 }
@@ -235,6 +239,8 @@ func BinaryHint(path, contentType string) string {
 	switch {
 	case contentType == "image/vnd.adobe.photoshop":
 		return "kx psd info " + core.Quote(path)
+	case contentType == "application/pdf":
+		return "kx pdf info " + core.Quote(path)
 	case strings.HasPrefix(contentType, "image/"):
 		return "kx img info " + core.Quote(path)
 	case strings.HasPrefix(contentType, "video/"):
