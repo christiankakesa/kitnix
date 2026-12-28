@@ -1,0 +1,5 @@
+$ kx http get $URL/book.pdf --max-size 1KB
+[stderr]
+error: $URL/book.pdf: a PDF larger than 1.0 KB; kx needs all of it to show the text
+next: use --max-size 1MB
+[exit 8]

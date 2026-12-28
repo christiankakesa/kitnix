@@ -1,0 +1,4 @@
+$ kx http get '$URL/locked.pdf?gone'
+410 Gone, application/pdf, 634 B in DUR
+the PDF is encrypted: kx cannot read its text
+[exit 7]

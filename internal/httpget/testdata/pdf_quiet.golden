@@ -1,0 +1,9 @@
+$ kx http get $URL/moved.pdf -q
+== page 1 of 3 ==
+Loudness
+The loudness was measured
+twice, on two days.
+== page 3 of 3 ==
+End
+note: no text on page 2: empty, a scan or a drawing; kx pdf does not read pictures
+[exit 0]

@@ -77,39 +77,42 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	default:
 		return nil, core.UsageErr("actions: text, info", "unknown action %q", action)
 	}
+	data, err := fsx.ReadFile(in.Path(src), maxInput)
+	if err != nil {
+		return nil, core.PathErr(src, err)
+	}
+	name := filepath.ToSlash(src)
+	if action == "text" {
+		return Text(ctx, in, Source{Name: name, Data: data, Look: look, Info: map[string]any{"path": name}, Fewer: "choose fewer pages, e.g. --pages 1:100", spans: spans})
+	}
+	return limited(ctx, in, name, action, "", func(ctx context.Context) (*core.Result, error) { return info(ctx, name, data) })
+}
+
+// limited ends work on a PDF that takes more time than --timeout, or too much
+// memory. fewer says how to ask for less, or is "".
+func limited(ctx context.Context, in *core.Input, name, action, fewer string, work func(context.Context) (*core.Result, error)) (*core.Result, error) {
 	limit := in.Duration("timeout")
 	if limit > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, limit)
 		defer cancel()
 	}
-	data, err := fsx.ReadFile(in.Path(src), maxInput)
-	if err != nil {
-		return nil, core.PathErr(src, err)
-	}
 	ctx, stop := core.LimitMemory(ctx, maxMemory)
 	defer stop()
-	var res *core.Result
-	if action == "text" {
-		res, err = text(ctx, in, src, data, spans, look)
-	} else {
-		res, err = info(ctx, src, data)
-	}
-	fewer := ""
-	if action == "text" {
-		fewer = "choose fewer pages, e.g. --pages 1:100"
-	}
+	res, err := work(ctx)
 	switch {
 	case err == nil:
 		return res, nil
 	case errors.Is(context.Cause(ctx), core.ErrMemory):
-		return nil, core.Errf(core.ExitLimit, fewer, "%s: reading it takes over %s of memory", filepath.ToSlash(src), fsx.HumanSize(maxMemory))
-	case errors.Is(err, context.DeadlineExceeded) && action == "text":
-		return nil, core.Errf(core.ExitTimeout, "raise --timeout, or "+fewer, "%s: %s not done in %s", filepath.ToSlash(src), action, limit)
+		return nil, core.Errf(core.ExitLimit, fewer, "%s: reading it takes over %s of memory", name, fsx.HumanSize(maxMemory))
 	case errors.Is(err, context.DeadlineExceeded):
-		return nil, core.Errf(core.ExitTimeout, "raise --timeout", "%s: %s not done in %s", filepath.ToSlash(src), action, limit)
+		next := "raise --timeout"
+		if fewer != "" {
+			next += ", or " + fewer
+		}
+		return nil, core.Errf(core.ExitTimeout, next, "%s: %s not done in %s", name, action, limit)
 	}
-	return nil, fileErr(src, err)
+	return nil, fileErr(name, err)
 }
 
 // fileErr is an error of pdffile as kx reports it.

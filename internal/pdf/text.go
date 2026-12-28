@@ -6,9 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/find"
@@ -91,20 +91,46 @@ type pageLine struct {
 	Text string `json:"text"`
 }
 
-// text shows the text of pages.
-func text(ctx context.Context, in *core.Input, src string, data []byte, spans []span, look *find.Finder) (*core.Result, error) {
-	f, err := pdffile.Open(ctx, data)
+// Source is a PDF whose text is to be shown, and what goes with it.
+type Source struct {
+	Name string // for messages: a path or a URL
+	Data []byte
+	Look *find.Finder   // or nil: all of the text
+	Head []string       // lines before the text
+	Info map[string]any // any-ok: for --json, as in core.Result; the text is added to it
+	Exit int            // the exit code if the text can be shown
+	// Again is what another call would do once more, as in find.Finder.
+	Again string
+	// Fewer says how to ask for fewer pages.
+	Fewer string
+
+	spans []span // nil: all pages
+}
+
+// Text shows the text of a PDF, page by page, as kx pdf text does. The command
+// has the flags --timeout and --width, and those of find.New. It fails if there
+// is nothing to show: with exit code 4 if the file is encrypted or damaged, with
+// 6 or 8 if it takes too long or is too large.
+func Text(ctx context.Context, in *core.Input, src Source) (*core.Result, error) {
+	if src.Look != nil {
+		src.Look.Wrapped = true
+	}
+	return limited(ctx, in, src.Name, "text", src.Fewer, func(ctx context.Context) (*core.Result, error) { return text(ctx, in, src) })
+}
+
+func text(ctx context.Context, in *core.Input, src Source) (*core.Result, error) {
+	f, err := pdffile.Open(ctx, src.Data)
 	if err != nil {
 		return nil, err
 	}
-	name := filepath.ToSlash(src)
+	name := src.Name
 	switch {
 	case f.Encrypted:
 		return nil, core.Errf(core.ExitPrecondition, "use a copy without encryption", "%s is encrypted: kx cannot read its text", name)
 	case len(f.Pages) == 0:
 		return nil, core.Errf(core.ExitPrecondition, "", "%s: no page can be found", name)
 	}
-	chosen, err := choose(spans, len(f.Pages))
+	chosen, err := choose(src.spans, len(f.Pages))
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +141,7 @@ func text(ctx context.Context, in *core.Input, src string, data []byte, spans []
 		if errors.Is(err, pdffile.ErrLimit) {
 			next := ""
 			if len(chosen) > 1 {
-				next = "choose fewer pages, e.g. --pages 1:100, or leave this one out"
+				next = src.Fewer
 			}
 			return nil, core.Errf(core.ExitLimit, next, "%s, page %d: %v", name, n, err)
 		}
@@ -127,15 +153,16 @@ func text(ctx context.Context, in *core.Input, src string, data []byte, spans []
 			pages = append(pages, find.Page{Number: n, Lines: p.Lines})
 		}
 	}
-	d := map[string]any{"path": name, "pages": len(f.Pages), "damaged": f.Damaged || f.Rebuilt}
+	d := src.Info
+	d["pages"], d["damaged"] = len(f.Pages), f.Damaged || f.Rebuilt
 	var res *core.Result
-	if look != nil {
-		if res, err = look.Show(ctx, in, pages, nil, nil, d, core.ExitOK); err != nil {
+	if src.Look != nil {
+		if res, err = src.Look.Show(ctx, in, pages, src.Head, nil, d, src.Exit); err != nil {
 			return nil, err
 		}
 	} else {
 		var first, last int
-		res, first, last = lines(in, pages, len(f.Pages), d)
+		res, first, last = lines(in, src, pages, len(f.Pages))
 		// What the other parts of the output lack is said there.
 		gaps = slices.DeleteFunc(gaps, func(t trouble) bool { return t.page < first || t.page > last })
 	}
@@ -145,7 +172,7 @@ func text(ctx context.Context, in *core.Input, src string, data []byte, spans []
 
 // lines shows the text with a heading for each page. The part that is shown
 // stands for the pages from first to last.
-func lines(in *core.Input, pages []find.Page, total int, d map[string]any) (res *core.Result, first, last int) {
+func lines(in *core.Input, src Source, pages []find.Page, total int) (res *core.Result, first, last int) {
 	var all []pageLine
 	for _, p := range pages {
 		for _, l := range p.Lines {
@@ -154,10 +181,11 @@ func lines(in *core.Input, pages []find.Page, total int, d map[string]any) (res 
 	}
 	start, end := in.Window(len(all))
 	shown := all[start:end]
-	d["lines"], d["total_lines"] = append([]pageLine{}, shown...), len(all)
-	res = &core.Result{Data: d}
+	src.Info["lines"], src.Info["total_lines"] = append([]pageLine{}, shown...), len(all)
+	res = &core.Result{Lines: slices.Clone(src.Head), Data: src.Info, Exit: src.Exit}
 	first, last = 1, total
 	if len(all) == 0 {
+		res.Width, _, _ = core.FitWidth(in, res.Lines)
 		return res, first, last // the notes say why
 	}
 	if start > 0 && start < end {
@@ -169,7 +197,7 @@ func lines(in *core.Input, pages []find.Page, total int, d map[string]any) (res 
 	if end < len(all) && end > 0 {
 		last = all[end-1].Page
 	}
-	page := &core.Page{Unit: "lines", Start: start, End: end, Total: len(all), Items: "lines",
+	page := &core.Page{Unit: "lines", Start: start, End: end, Total: len(all), Items: "lines", Header: len(src.Head) + 1, // with the heading of a page
 		Next: map[string]string{"offset": fmt.Sprint(end)}}
 	for i, l := range shown {
 		if i == 0 || l.Page != shown[i-1].Page {
@@ -183,12 +211,24 @@ func lines(in *core.Input, pages []find.Page, total int, d map[string]any) (res 
 		page.LineEnds = append(page.LineEnds, len(res.Lines))
 	}
 	res.Page = page
+	again := ""
+	if src.Again != "" {
+		again = " (" + src.Again + ")"
+	}
 	width, longest, clipped := core.FitWidth(in, res.Lines)
 	res.Width = width
+	// The hint is about the text: the lines before it may be left out later.
+	most := 0
+	for _, l := range res.Lines[len(src.Head):] {
+		if core.Clipped(l, width) {
+			most = max(most, utf8.RuneCountInString(l))
+		}
+	}
+	longest, clipped = min(longest, most), clipped && most > 0
 	if longest > 0 {
-		res.Footer = append(res.Footer, core.WidthHint(longest))
+		res.Footer = append(res.Footer, core.WidthHint(longest)+again)
 	} else if clipped {
-		res.Footer = append(res.Footer, "hint: long lines are clipped; --find REGEX shows the parts that match")
+		res.Footer = append(res.Footer, "hint: long lines are clipped; --find REGEX shows the parts that match"+again)
 	}
 	return res, first, last
 }

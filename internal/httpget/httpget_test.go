@@ -18,6 +18,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/httpget"
+	"github.com/christiankakesa/kitnix/internal/pdf/pdftest"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
@@ -144,6 +145,43 @@ next</pre><p><a href="mailto:a@example.com">Write</a> to <a>nobody</a> or <a hre
 		w.Header().Set("Content-Type", "text/plain") // the bytes count, not the name
 		_, _ = w.Write([]byte("%PDF-1.4\n1 0 obj\n"))
 	})
+	report, trailer := pdftest.Document([]pdftest.Page{
+		{Content: "BT /F1 12 Tf 14 TL 72 720 Td (Loudness) Tj 0 -28 Td (The loudness was measured) Tj T* (twice, on two days.) Tj ET"},
+		{Content: "0 0 100 100 re f"},
+		{Content: pdftest.Text("End")},
+	}, "")
+	scan, scanTrailer := pdftest.Document([]pdftest.Page{{Content: "0 0 100 100 re f"}}, "")
+	var pages []pdftest.Page
+	for p := range 30 {
+		lines := "BT /F1 12 Tf 14 TL 72 800 Td "
+		for l := range 50 {
+			lines += fmt.Sprintf("(row %d %s) Tj T* ", p*50+l, strings.Repeat("x", 60))
+		}
+		pages = append(pages, pdftest.Page{Content: lines + "ET"})
+	}
+	book, bookTrailer := pdftest.Document(pages, "")
+	crowd, crowdTrailer := pdftest.Document([]pdftest.Page{{Content: "BT /F1 12 Tf 72 720 Td 0 Tz (" + strings.Repeat("a", 2_100_000) + ") Tj ET"}, {}}, "")
+	for path, body := range map[string][]byte{
+		"/report.pdf": report.Classic(trailer),
+		"/scan.pdf":   scan.Classic(scanTrailer),
+		"/junk.pdf":   append([]byte("\x00\x01junk\n"), report.Classic(trailer)...),
+		"/locked.pdf": scan.Classic(scanTrailer + " /Encrypt << /Filter /Standard >>"),
+		"/book.pdf":   book.Classic(bookTrailer),
+		"/crowd.pdf":  crowd.Classic(crowdTrailer),
+	} {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+			if r.URL.RawQuery == "gone" {
+				w.WriteHeader(http.StatusGone)
+			}
+			_, _ = w.Write(body)
+		})
+	}
+	mux.HandleFunc("/long-url.pdf", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/report.pdf?q="+strings.Repeat("x", 400), http.StatusFound)
+	})
+	mux.HandleFunc("/moved.pdf", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/report.pdf", http.StatusFound) })
 	mux.HandleFunc("/missing", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(http.StatusNotFound)
@@ -251,8 +289,26 @@ func TestGolden(t *testing.T) {
 		{Name: "max_size", Args: []string{"http", "get", u + "/big", "--max-size", "1KB", "--limit", "2"}},
 		{Name: "max_size_out", Args: []string{"http", "get", u + "/big", "--max-size", "1KB", "-o", "big.txt"}},
 		{Name: "binary", Args: []string{"http", "get", u + "/png"}},
-		{Name: "pdf", Args: []string{"http", "get", u + "/pdf"}},
-		{Name: "pdf_find", Args: []string{"http", "get", u + "/pdf", "--find", "obj"}},
+		{Name: "pdf", Args: []string{"http", "get", u + "/report.pdf"}},
+		{Name: "pdf_quiet", Args: []string{"http", "get", u + "/moved.pdf", "-q"}},
+		{Name: "pdf_moved", Args: []string{"http", "get", u + "/moved.pdf", "--limit", "2", "--offset", "2"}},
+		{Name: "pdf_json", Args: []string{"http", "get", u + "/report.pdf", "--json"}},
+		{Name: "pdf_find", Args: []string{"http", "get", u + "/report.pdf", "--find", "measured twice", "-C", "0"}},
+		{Name: "pdf_find_none", Args: []string{"http", "get", u + "/report.pdf", "--find", "quiet"}},
+		{Name: "pdf_find_json", Args: []string{"http", "get", u + "/report.pdf", "--find", "twice", "-C", "1", "--json"}},
+		{Name: "pdf_wide", Args: []string{"http", "get", u + "/moved.pdf", "--width", "8", "-q"}},
+		{Name: "pdf_error_page", Args: []string{"http", "get", u + "/report.pdf?gone"}},
+		{Name: "pdf_scan", Args: []string{"http", "get", u + "/scan.pdf"}},
+		{Name: "pdf_after_other_bytes", Args: []string{"http", "get", u + "/junk.pdf", "--limit", "1"}},
+		{Name: "pdf_find_none_long_url", Args: []string{"http", "get", u + "/long-url.pdf", "--find", "zebra"}},
+		{Name: "pdf_encrypted", Args: []string{"http", "get", u + "/locked.pdf"}},
+		{Name: "pdf_encrypted_error_page", Args: []string{"http", "get", u + "/locked.pdf?gone"}},
+		{Name: "pdf_encrypted_json", Args: []string{"http", "get", u + "/locked.pdf", "--json"}},
+		{Name: "pdf_too_much", Args: []string{"http", "get", u + "/crowd.pdf"}},
+		{Name: "pdf_cut", Args: []string{"http", "get", u + "/book.pdf", "--max-size", "1KB"}},
+		{Name: "pdf_out", Args: []string{"http", "get", u + "/report.pdf", "-o", "report.pdf"}},
+		{Name: "pdf_damaged", Args: []string{"http", "get", u + "/pdf"}},
+		{Name: "pdf_damaged_find", Args: []string{"http", "get", u + "/pdf", "--find", "obj"}},
 		{Name: "binary_out", Args: []string{"http", "get", u + "/png", "-o", "img.png"}},
 		{Name: "not_found", Args: []string{"http", "get", u + "/missing"}},
 		{Name: "redirect", Args: []string{"http", "get", u + "/redirect"}},
@@ -299,6 +355,32 @@ func TestFindUsage(t *testing.T) {
 				t.Errorf("exit %d: %s", o.Code, o.Stderr)
 			}
 		})
+	}
+}
+
+// Following next: shows each line of a PDF once, whatever cuts the parts.
+func TestPDFPartsSkipNothing(t *testing.T) {
+	u := server(t).URL + "/book.pdf"
+	for _, args := range [][]string{
+		{"--limit", "70"}, {"--limit", "70", "-q"}, {"--limit", "2000"}, {"--limit", "2000", "-q"}, {"--limit", "2000", "--headers"}, {"--limit", "2000", "--json"},
+	} {
+		offset, row, parts := "0", 0, 0
+		for ; offset != ""; parts++ {
+			o := testutil.Exec(t, app.Registry(), t.TempDir(), append([]string{"http", "get", u, "--offset", offset}, args...)...)
+			for _, m := range regexp.MustCompile(`\brow (\d+) x`).FindAllStringSubmatch(o.Stdout, -1) {
+				if m[1] != strconv.Itoa(row) {
+					t.Fatalf("%q from %s: row %s, want %d", args, offset, m[1], row)
+				}
+				row++
+			}
+			offset = ""
+			if m := regexp.MustCompile(`(?:--offset |"offset":")(\d+)`).FindStringSubmatch(o.Stdout); m != nil {
+				offset = m[1]
+			}
+		}
+		if row != 1500 || parts < 2 {
+			t.Errorf("%q: %d rows of 1500 in %d parts", args, row, parts)
+		}
 	}
 }
 

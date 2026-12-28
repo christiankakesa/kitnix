@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"strings"
+	"unicode/utf8"
 )
 
 // matrix moves and scales points: x' = a*x + c*y + e, y' = b*x + d*y + f.
@@ -141,9 +142,9 @@ func (w *writer) leave(ctx context.Context, from nesting) {
 		b, _ := w.picture.box.on(w.page)
 		switch {
 		case w.picture.any:
-			w.put(ctx, glyph{x: b.x0, y: b.y0, ex: b.x0, ey: b.y0, dx: 1, size: 10})
+			w.put(ctx, glyph{text: w.f.string(ctx, m.text), known: true, x: b.x0, y: b.y0, ex: b.x0, ey: b.y0, dx: 1, size: 10})
 		case w.picture.dark:
-			w.hidden++
+			w.hidden += utf8.RuneCountInString(w.f.string(ctx, m.text))
 		}
 	}
 	w.marks = w.marks[:n-1]
@@ -601,7 +602,7 @@ func (w *writer) put(ctx context.Context, g glyph) {
 	}
 	if n := len(w.marks); w.dark > 0 || n > 0 && w.marks[n-1].off {
 		if !g.blank() {
-			w.hidden++
+			w.hidden += max(1, utf8.RuneCountInString(g.text))
 		}
 		return
 	}
@@ -611,7 +612,7 @@ func (w *writer) put(ctx context.Context, g glyph) {
 	if !(math.Abs(g.x) < far && math.Abs(g.y) < far && math.Abs(g.ex) < far && math.Abs(g.ey) < far) ||
 		!g.here && p.x1 > p.x0 && (g.x < p.x0-edge || g.x > p.x1+edge || g.y < p.y0-edge || g.y > p.y1+edge) {
 		if !g.blank() {
-			w.beyond++
+			w.beyond += max(1, utf8.RuneCountInString(g.text))
 		}
 		return
 	}

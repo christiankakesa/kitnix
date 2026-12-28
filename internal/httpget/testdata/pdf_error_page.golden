@@ -1,0 +1,10 @@
+$ kx http get '$URL/report.pdf?gone'
+410 Gone, application/pdf, 1.1 KB in DUR
+== page 1 of 3 ==
+Loudness
+The loudness was measured
+twice, on two days.
+== page 3 of 3 ==
+End
+note: no text on page 2: empty, a scan or a drawing; kx pdf does not read pictures
+[exit 7]

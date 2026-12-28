@@ -1,0 +1,4 @@
+$ kx http get $URL/scan.pdf
+200 OK, application/pdf, 601 B in DUR
+note: no text on page 1: empty, a scan or a drawing; kx pdf does not read pictures
+[exit 0]

@@ -1,0 +1,4 @@
+$ kx http get $URL/pdf --find obj
+200 OK, text/plain, 17 B in DUR
+the PDF: damaged PDF: no pages found; save it with -o <file>.pdf for another program
+[exit 4]

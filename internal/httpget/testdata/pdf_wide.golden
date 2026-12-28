@@ -1,0 +1,10 @@
+$ kx http get $URL/moved.pdf --width 8 -q
+== page …(+9 chars)
+Loudness
+The loud…(+17 chars)
+twice, o…(+11 chars)
+== page …(+9 chars)
+End
+hint: long lines are clipped; --width 25 shows them whole (it fetches the URL again)
+note: no text on page 2: empty, a scan or a drawing; kx pdf does not read pictures
+[exit 0]

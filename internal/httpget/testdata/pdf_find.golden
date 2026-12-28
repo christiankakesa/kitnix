@@ -1,4 +1,7 @@
-$ kx http get $URL/pdf --find obj
-200 OK, text/plain, 17 B in DUR
-a PDF: save it with -o <file>.pdf, then kx pdf text <file>.pdf shows its text
-[exit 4]
+$ kx http get $URL/report.pdf --find 'measured twice' -C 0
+200 OK, application/pdf, 1.1 KB in DUR
+p1: The loudness was measured
+p1: twice, on two days.
+1 match in 2 of 4 lines
+note: no text on page 2: empty, a scan or a drawing; kx pdf does not read pictures
+[exit 0]

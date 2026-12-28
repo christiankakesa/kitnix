@@ -1,0 +1,4 @@
+$ kx http get $URL/locked.pdf
+200 OK, application/pdf, 634 B in DUR
+the PDF is encrypted: kx cannot read its text; save it with -o <file>.pdf for another program
+[exit 4]

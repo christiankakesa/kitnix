@@ -1,0 +1,6 @@
+$ kx http get $URL/junk.pdf --limit 1
+200 OK, application/pdf, 1.1 KB in DUR
+== page 1 of 3 ==
+Loudness
+… truncated: lines 1-1 of 4 shown. next: kx http get $URL/junk.pdf --limit 1 --offset 1
+[exit 0]
