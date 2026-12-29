@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 AND MIT
 
 // A Go port of src/scanner.c of tree-sitter-blood, Copyright (c) 2026 Anomaly
-// (MIT, see LICENSE). Keep it in step with the commit pinned in the Makefile.
+// (MIT, see LICENSE). Keep it in step with the commit pinned in ci/blood-grammar.sh.
 
 package blood
 
@@ -23,11 +23,12 @@ const (
 // scanner keeps no state between tokens.
 type scanner struct{ symbols []ts.Symbol }
 
-func (scanner) Create() any               { return nil }
-func (scanner) Destroy(any)               {}
-func (scanner) Serialize(any, []byte) int { return 0 }
-func (scanner) Deserialize(any, []byte)   {}
+func (scanner) Create() any               { return nil } // any-ok: ts.ExternalScanner
+func (scanner) Destroy(any)               {}             // any-ok: ts.ExternalScanner
+func (scanner) Serialize(any, []byte) int { return 0 }   // any-ok: ts.ExternalScanner
+func (scanner) Deserialize(any, []byte)   {}             // any-ok: ts.ExternalScanner
 
+// any-ok: ts.ExternalScanner
 func (s scanner) Scan(_ any, l *ts.ExternalLexer, valid []bool) bool {
 	if valid[errorSentinel] {
 		return false

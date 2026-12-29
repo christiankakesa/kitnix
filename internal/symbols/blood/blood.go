@@ -6,7 +6,7 @@
 // The parse tables (blood.bin, lexstates_gen.go) and the scanner come from
 // https://github.com/anomalyco/tree-sitter-blood, MIT, Copyright (c) 2026
 // Anomaly (see LICENSE). `make blood-grammar` rebuilds the tables from the
-// commit pinned in the Makefile.
+// commit pinned in ci/blood-grammar.sh.
 package blood
 
 import (
