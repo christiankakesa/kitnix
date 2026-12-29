@@ -35,6 +35,7 @@ export CGO_ENABLED := 0
 # gotreesitter compiles support code for ~200 languages unless told otherwise.
 # These tags keep only the grammars kx symbols uses (Python, Ruby, Rust,
 # TypeScript, TSX, JavaScript, Java, C#, PHP, C, C++, Zig): smaller and faster to start.
+# Blood needs no tag: its grammar is in internal/symbols/blood.
 # Keep the list in step with internal/symbols/treesitter.go, the CI env and
 # .golangci.yml. A build without the tags still works, only bigger.
 GRAMMAR_TAGS := grammar_subset,grammar_subset_python,grammar_subset_ruby,grammar_subset_rust,grammar_subset_typescript,grammar_subset_tsx,grammar_subset_javascript,grammar_subset_java,grammar_subset_c_sharp,grammar_subset_php,grammar_subset_c,grammar_subset_cpp,grammar_subset_zig
@@ -169,6 +170,10 @@ check: vet lint cgo-check test ## Everything CI runs: vet, lint, cgo guard, test
 .PHONY: tidy
 tidy: ## go mod tidy
 	go mod tidy
+
+.PHONY: blood-grammar
+blood-grammar: ## Rebuild the Blood tables of kx symbols from the pinned grammar (overwrites them)
+	./ci/blood-grammar.sh
 
 .PHONY: symbols
 symbols: ## Regenerate the curated stdlib symbols for kx eval

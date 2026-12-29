@@ -5,6 +5,7 @@ package symbols
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,7 @@ import (
 	"github.com/odvcencio/gotreesitter/grammars/zig"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/symbols/blood"
 )
 
 // The tags queries below are kx's own: definitions only, in the tree-sitter
@@ -116,6 +118,31 @@ const phpTags = `
 (function_definition name: (name) @name) @definition.function
 `
 
+// Blood names are paths, "Teddy.find", that the grammar does not group: the
+// query takes the first name after the keyword and dottedRest the others.
+const bloodTags = `
+(namespace_item "namespace" . (_) @name) @definition.module
+(fn_item "fn" . (_) @name) @definition.function
+(test_item name: (string) @name) @definition.function
+(struct_item "struct" . (_) @name) @definition.struct
+(enum_item "enum" . (_) @name) @definition.enum
+(type_item "type" . (_) @name) @definition.type
+(trait_item "trait" . (_) @name) @definition.trait
+(impl_item type: (_) @name) @definition.impl
+(service_item "service" . (_) @name) @definition.service
+(layer_item "layer" . (_) @name) @definition.layer
+(bundle_item "bundle" . (_) @name) @definition.bundle
+(const_item "const" . (_) @name) @definition.constant
+(let_member name: (_) @name) @definition.variable
+`
+
+var dottedPath = regexp.MustCompile(`^(?:\.(?:r#)?[A-Za-z_][A-Za-z0-9_]*)+`)
+
+// dottedRest returns the ".find" of a Blood name of which "Teddy" ends at end.
+func dottedRest(src []byte, end uint32) string {
+	return string(dottedPath.Find(src[end:]))
+}
+
 type tsLang struct {
 	lang  func() *ts.Language
 	query string
@@ -138,6 +165,7 @@ var tsLangs = map[string]*tsLang{
 	"c":          {lang: c.Language, query: cTags},
 	"cpp":        {lang: cpp.Language, query: cppTags},
 	"zig":        {lang: zig.Language, query: zigTags},
+	"blood":      {lang: blood.Language, query: bloodTags},
 }
 
 func (l *tsLang) get() (*ts.Outliner, error) {
@@ -205,6 +233,9 @@ func tsFor(name string) func(context.Context, []byte) ([]Symbol, error) {
 				if kind == "method" && name == "cpp" && isConstructor(s.Name, parentName) {
 					kind = "constructor"
 				}
+				if name == "blood" && kind != "impl" {
+					s.Name += dottedRest(src, s.NameRange.EndByte)
+				}
 				// typedef struct S { … } S;
 				if parentKind == "type" && s.Name == parentName {
 					continue
@@ -257,7 +288,8 @@ func joinLines(s string) string {
 
 // holdsMethods are the kinds whose functions are methods ("type" is an opaque
 // type in Zig).
-var holdsMethods = map[string]bool{"class": true, "impl": true, "trait": true, "struct": true, "enum": true, "type": true}
+var holdsMethods = map[string]bool{"class": true, "impl": true, "trait": true, "struct": true, "enum": true, "type": true,
+	"service": true, "layer": true}
 
 // tooBroken reports whether the outline would take too long. The query, which
 // cannot be stopped, takes time by the square of the children of an ERROR

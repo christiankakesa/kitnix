@@ -22,7 +22,7 @@ Contents
   - github.com/mewkiz/pkg v0.0.0-20250417130911-3f050ff8c56d
   - github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985
   - github.com/modelcontextprotocol/go-sdk v1.9.1
-  - github.com/odvcencio/gotreesitter v0.59.0
+  - github.com/odvcencio/gotreesitter v1.0.0-rc.4
   - github.com/segmentio/asm v1.1.3
   - github.com/segmentio/encoding v0.5.4
   - github.com/tphakala/go-mp3 v0.5.0
@@ -39,6 +39,7 @@ Contents
   - golang.org/x/text v0.45.0
   - golang.org/x/time v0.15.0
   - tree-sitter grammars embedded by gotreesitter
+  - tree-sitter-blood (the Blood grammar)
   - Liberation Fonts 2.1.5 (subset, renamed KX Serif, KX Sans, KX Mono)
 
 
@@ -914,7 +915,7 @@ the full license text.
 
 
 ==============================================================================
-github.com/odvcencio/gotreesitter v0.59.0
+github.com/odvcencio/gotreesitter v1.0.0-rc.4
 https://github.com/odvcencio/gotreesitter
 ==============================================================================
 
@@ -2087,6 +2088,37 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+
+
+==============================================================================
+tree-sitter-blood
+https://github.com/anomalyco/tree-sitter-blood
+==============================================================================
+
+kx embeds parse tables generated from this grammar, and a Go port of its
+external scanner. See internal/symbols/blood and ci/blood-grammar.sh.
+
+MIT License
+
+Copyright (c) 2026 Anomaly
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 
 ==============================================================================

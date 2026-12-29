@@ -114,6 +114,7 @@ Contents
 	if len(grammars) > 0 {
 		b.WriteString("  - tree-sitter grammars embedded by gotreesitter\n")
 	}
+	b.WriteString("  - tree-sitter-blood (the Blood grammar)\n")
 	b.WriteString("  - Liberation Fonts 2.1.5 (subset, renamed KX Serif, KX Sans, KX Mono)\n")
 
 	goroot, err := exec.Command("go", "env", "GOROOT").Output()
@@ -147,6 +148,17 @@ Contents
 			return err
 		}
 	}
+
+	section(&b, "tree-sitter-blood", "https://github.com/anomalyco/tree-sitter-blood")
+	b.WriteString(`kx embeds parse tables generated from this grammar, and a Go port of its
+external scanner. See internal/symbols/blood and ci/blood-grammar.sh.
+
+`)
+	mit, err := os.ReadFile(filepath.Join("internal", "symbols", "blood", "LICENSE"))
+	if err != nil {
+		return err
+	}
+	b.WriteString(normalize(mit))
 
 	section(&b, "Liberation Fonts 2.1.5", "https://github.com/liberationfonts/liberation-fonts")
 	b.WriteString(`kx embeds subsets of Liberation Serif, Sans and Mono (Regular and Bold),

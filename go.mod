@@ -10,7 +10,7 @@ require (
 	github.com/kolesa-team/go-webp/v2 v2.1.0
 	github.com/mewkiz/flac v1.0.14
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/odvcencio/gotreesitter v0.59.0
+	github.com/odvcencio/gotreesitter v1.0.0-rc.4
 	github.com/tphakala/go-mp3 v0.5.0
 	github.com/tphakala/go-opus v1.5.0
 	github.com/traefik/yaegi v0.16.3

@@ -36,7 +36,7 @@ func Command() *core.Command {
 		Summary: "functions, types and classes of source files, with line ranges",
 		Args:    []core.Arg{{Name: "path", Usage: "files or directories (default .)", Variadic: true}},
 		Flags: []core.Flag{
-			{Name: "kind", Short: "k", Kind: core.Strings, Usage: "function, method (+constructors), constructor, class, struct, interface, enum, trait, impl, module; type = all type kinds"},
+			{Name: "kind", Short: "k", Kind: core.Strings, Usage: "function, method (+constructors), constructor, class, struct, interface, enum, trait, impl, module, service, layer, bundle; type = all type kinds"},
 			{Name: "name", Kind: core.String, Usage: "only names matching this regex"},
 			{Name: "all", Short: "a", Kind: core.Bool, Usage: "include constants and variables"},
 			{Name: "hidden", Kind: core.Bool, Usage: "include dot files (directories)"},
@@ -101,6 +101,8 @@ var byExt = map[string]extractor{
 	".hpp":  {"cpp", "tree-sitter", tsFor("cpp")},
 	".hxx":  {"cpp", "tree-sitter", tsFor("cpp")},
 	".zig":  {"zig", "tree-sitter", tsFor("zig")},
+
+	".blood": {"blood", "tree-sitter", tsFor("blood")},
 }
 
 // Supported lists the file extensions kx symbols understands.

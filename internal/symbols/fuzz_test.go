@@ -16,6 +16,7 @@ func FuzzOutline(f *testing.F) {
 	f.Add(".c", []byte("typedef struct a { int x; } a;\nstatic int *f(void) { return 0; }\n"))
 	f.Add(".h", []byte("class API A : B { A(); };\nA::A() { C c(1); }\n"))
 	f.Add(".zig", []byte("const A = struct { fn f() void {} };\ntest \"a\" {}\n"))
+	f.Add(".blood", []byte("pub fn A.f(x: [u8; 4]) needs { B } { let s = r#\"}\"# }\n"))
 	f.Fuzz(func(t *testing.T, ext string, src []byte) {
 		e, ok := byExt[ext]
 		if !ok || len(src) > 4096 {

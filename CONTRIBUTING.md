@@ -50,7 +50,10 @@ make dev-ci-run       # everything CI runs, in Docker
 The commit `symbols: C, C++ and Zig` is a complete example.
 
 1. Check that gotreesitter ships the grammar, and its license: MIT, BSD or
-   Apache-2.0, not copyleft.
+   Apache-2.0, not copyleft. A grammar it does not ship lives in the
+   repository, as `internal/symbols/blood` does: pinned sources, a script that
+   rebuilds the tables, the upstream license, and a section in `ci/notices`.
+   Compare its trees with the C parser's on real code before trusting it.
 2. In `internal/symbols/treesitter.go`, import the grammar and write its tags
    query: definitions only. Add the language to `tsLangs`, and its file
    extensions to `byExt` in `symbols.go`.
