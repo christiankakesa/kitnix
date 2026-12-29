@@ -94,7 +94,12 @@ func TestProgress(t *testing.T) {
 	var before, after int
 	srv.AddTool(&mcp.Tool{Name: "stopped", InputSchema: Schema(slow, 200)}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		stop := stillRunning(ctx, req, every)
-		time.Sleep(5 * every)
+		for range 500 { // up to 10 s: a busy computer may need long for the first one
+			if count() > n {
+				break
+			}
+			time.Sleep(every)
+		}
 		stop()
 		time.Sleep(10 * every) // for those on their way
 		before = count()
