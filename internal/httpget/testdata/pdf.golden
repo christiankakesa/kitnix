@@ -1,4 +1,10 @@
-$ kx http get $URL/pdf
-200 OK, text/plain, 17 B in DUR
-a PDF: save it with -o <file>.pdf, then kx pdf text <file>.pdf shows its text
-[exit 4]
+$ kx http get $URL/report.pdf
+200 OK, application/pdf, 1.1 KB in DUR
+== page 1 of 3 ==
+Loudness
+The loudness was measured
+twice, on two days.
+== page 3 of 3 ==
+End
+note: no text on page 2: empty, a scan or a drawing; kx pdf does not read pictures
+[exit 0]

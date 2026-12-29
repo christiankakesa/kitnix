@@ -101,17 +101,18 @@ func (w *writer) annotations(ctx context.Context, p *Page) {
 		w.enter(mark{off: flags&(hidden|noView) != 0 || w.f.layerOff(ctx, d["OC"])})
 		w.fresh = true
 		look := w.f.look(ctx, d)
-		value := ""
+		value, whole := "", true
 		if look == nil || anew && w.f.inherited(ctx, d, "FT") == object(name("Tx")) {
-			value = w.f.value(ctx, d)
+			value, whole = w.f.value(ctx, d)
 		}
 		if look != nil && value == "" {
 			before := w.seen
 			w.form(ctx, look, p.resources, newState(w.f.placed(ctx, d, look)), 0)
 			if w.seen == before { // nothing is written there, though it may have a value
-				value = w.f.value(ctx, d)
+				value, whole = w.f.value(ctx, d)
 			}
 		}
+		w.broken = w.broken || !whole
 		if value != "" {
 			w.write(ctx, value, d)
 		}

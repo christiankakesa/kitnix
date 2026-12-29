@@ -1,0 +1,3 @@
+$ kx http get $URL/report.pdf --json
+{"ok":true,"data":{"bytes":1139,"content_type":"application/pdf","damaged":false,"lines":[{"page":1,"text":"Loudness"},{"page":1,"text":"The loudness was measured"},{"page":1,"text":"twice, on two days."},{"page":3,"text":"End"}],"ms":N,"pages":3,"status":200,"total_lines":4,"truncated":false,"url":"$URL/report.pdf","without_text":"2"},"page":{"unit":"lines","start":0,"end":4,"total":4},"notes":["note: no text on page 2: empty, a scan or a drawing; kx pdf does not read pictures"]}
+[exit 0]

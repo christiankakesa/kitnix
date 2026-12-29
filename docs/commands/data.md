@@ -138,6 +138,7 @@ text: on 2 of 5 pages; none on pages 2:3,5
 kx http https://example.com                      # HTML as text
 kx http https://example.com/terms --find '(?i)refund|cancel'   # only the lines that match
 kx http 'https://go.dev/dl/?mode=json' --jq '.[0].version' -r
+kx http https://example.com/standard.pdf         # the text of a PDF, page by page
 kx http https://example.com/logo.png -o logo.png
 kx http head https://example.com                 # the headers only
 kx http get https://example.com -H 'Accept-Language: fr'
@@ -152,8 +153,14 @@ where a `--jq` query that finds nothing, or only `null`, then exits 1.
 with `--html`, or indented JSON. It fetches the page once and shows each line that
 matches with the 2 lines before and after it; `-C N` sets how many.
 
-A PDF is recognised, whatever the server calls it, but not shown: save it with `-o`, and
-[`kx pdf text`](#pdf) shows its text.
+A PDF is recognised, whatever the server calls it, and shown as [`kx pdf text`](#pdf)
+shows it, with the same notes; `-q` keeps them, as they say what is missing. `--find`
+gives the page of each match. With `--json`, each of the `lines` has a `page` and a
+`text`. kx needs the whole file: one larger than `--max-size` (10MB) gives exit code 8, and
+the message says which size is enough. One that is encrypted or damaged gives exit code 4,
+and can still be saved with `-o`. `--timeout` counts for the download, and again for
+reading the text. To read only some pages, save the file with `-o` and use
+`kx pdf text --pages`.
 
 ```console
 $ kx http https://example.com/terms --find '(?i)refund' -C 1

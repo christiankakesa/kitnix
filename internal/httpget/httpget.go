@@ -26,6 +26,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/find"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/pdf"
 	"github.com/christiankakesa/kitnix/internal/pdf/pdffile"
 	"github.com/christiankakesa/kitnix/internal/query"
 )
@@ -37,7 +38,7 @@ const MaxRedirects = 5
 func Command() *core.Command {
 	return &core.Command{
 		Name:    "http",
-		Summary: "fetch a URL (get or head) with a size limit; HTML as text, JSON via jq",
+		Summary: "fetch a URL (get or head) with a size limit; HTML and PDF as text, JSON via jq",
 		Args: []core.Arg{
 			{Name: "method", Usage: "get (default) or head", Values: []string{"get", "head"}},
 			{Name: "url", Usage: "http or https URL", Required: true},
@@ -103,6 +104,7 @@ type response struct {
 	body      []byte
 	cut       bool          // body exceeded --max-size
 	query     *query.Output // of --jq
+	pdf       bool          // its text is shown
 	took      time.Duration
 }
 
@@ -167,9 +169,13 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		res.Lines = res.Lines[n:]
 		if res.Page != nil {
 			res.Page.Header -= n
+			for i := range res.Page.LineEnds {
+				res.Page.LineEnds[i] -= n
+			}
 		}
 	}
 	switch {
+	case resp.pdf && res.Width > 0:
 	case resp.query != nil:
 		resp.query.Fit(in, res)
 	case look == nil || res.Page == nil:
@@ -337,10 +343,10 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64, lo
 		return res, nil
 	}
 
-	if pdffile.IsPDF(r.body) { // whatever the server calls it
-		data["binary"] = true
-		return &core.Result{Lines: append(head, "a PDF: save it with -o <file>.pdf, then kx pdf text <file>.pdf shows its text"), Data: data,
-			Exit: max(exit, core.ExitPrecondition)}, nil
+	// Whatever the server calls it. Some send other bytes before the PDF.
+	if pdffile.IsPDF(r.body) || mediaType == "application/pdf" && bytes.Contains(r.body[:min(len(r.body), 1024)], []byte("%PDF-")) {
+		r.pdf = true
+		return presentPDF(ctx, in, r, maxSize, pdf.Source{Data: r.body, Look: look, Head: head, Info: data, Exit: exit})
 	}
 	if fsx.IsBinary(r.body) || isBinaryType(mediaType) {
 		data["binary"] = true
@@ -384,6 +390,38 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64, lo
 	return res, nil
 }
 
+// presentPDF shows the text of a PDF.
+func presentPDF(ctx context.Context, in *core.Input, r *response, maxSize int64, src pdf.Source) (*core.Result, error) {
+	src.Name = r.final
+	if r.status >= 400 {
+		src.Name = fmt.Sprintf("%d %s, %s", r.status, r.statusTxt, r.final)
+	}
+	if r.cut { // the list of its pages is at the end
+		next := "raise --max-size"
+		if size, err := strconv.ParseInt(r.header.Get("Content-Length"), 10, 64); err == nil && size > maxSize {
+			next = fmt.Sprintf("use --max-size %dMB", (size-1)>>20+1)
+		}
+		return nil, core.Errf(core.ExitLimit, next, "%s: a PDF larger than %s; kx needs all of it to show the text", src.Name, fsx.HumanSize(maxSize))
+	}
+	src.Again = again
+	src.Fewer = "save it with -o <file>.pdf, and kx pdf text <file>.pdf --pages 1:100 shows a part"
+	res, err := pdf.Text(ctx, in, src)
+	var why *core.Error
+	if errors.As(err, &why) && why.Code == core.ExitPrecondition { // encrypted or damaged: what came is still worth knowing
+		note := strings.Replace(why.Msg, src.Name, "the PDF", 1)
+		src.Info["binary"], src.Info["note"] = true, note
+		if src.Exit == core.ExitOK { // else -o does not save it
+			note += "; save it with -o <file>.pdf for another program"
+		}
+		res = &core.Result{Lines: append(src.Head, note), Data: src.Info, Exit: max(src.Exit, core.ExitPrecondition)}
+		res.Width, _, _ = core.FitWidth(in, res.Lines)
+		return res, nil
+	}
+	return res, err
+}
+
+const again = "it fetches the URL again"
+
 // newFinder reads --find and --context before anything is fetched. It returns nil
 // without --find.
 func newFinder(in *core.Input, head bool) (*find.Finder, error) {
@@ -399,7 +437,7 @@ func newFinder(in *core.Input, head bool) (*find.Finder, error) {
 	}
 	f, err := find.New(in)
 	if f != nil {
-		f.Again = "it fetches the URL again"
+		f.Again = again
 	}
 	return f, err
 }

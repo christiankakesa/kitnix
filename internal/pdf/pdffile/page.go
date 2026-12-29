@@ -265,8 +265,9 @@ func (f *File) notes(ctx context.Context, p *Page, all *shown) {
 		if look := f.look(ctx, d); look != nil {
 			all.add(f.form(ctx, look, p.resources, 0))
 		}
-		if !all.text && f.value(ctx, d) != "" {
-			all.text = true
+		if !all.text {
+			s, whole := f.value(ctx, d)
+			all.text, all.unknown = s != "", all.unknown || !whole
 		}
 	}
 }
@@ -296,49 +297,81 @@ func (f *File) inherited(ctx context.Context, field dict, key name) object {
 
 // value is the text of a note that a viewer has to draw itself, as the file has
 // no drawing of it: what is filled in, or a comment that is written on the page.
-func (f *File) value(ctx context.Context, note dict) string {
+// whole is false if a part of it cannot be read.
+func (f *File) value(ctx context.Context, note dict) (s string, whole bool) {
 	const password = 1 << 13
 	var v object
+	var shown map[string]text // of a choice: the text for what is stored
 	switch f.resolve(ctx, note["Subtype"]) {
 	case name("FreeText"):
 		v = f.resolve(ctx, note["Contents"])
 	case name("Widget"):
-		if kind := f.inherited(ctx, note, "FT"); kind == name("Tx") || kind == name("Ch") {
+		kind := f.inherited(ctx, note, "FT")
+		if kind == name("Tx") || kind == name("Ch") {
 			v = f.inherited(ctx, note, "V")
 		}
-		if flags, _ := f.inherited(ctx, note, "Ff").(int64); v != nil && flags&password != 0 {
-			return "********" // as a viewer shows it
+		if flags, _ := f.inherited(ctx, note, "Ff").(int64); kind == name("Tx") && v != nil && flags&password != 0 {
+			return "********", true // as a viewer shows it
+		}
+		if kind == name("Ch") && v != nil {
+			shown = f.choices(ctx, note)
 		}
 	}
 	switch v := v.(type) {
 	case text:
-		return strings.TrimSpace(f.string(ctx, v))
+		if t, ok := shown[string(v)]; ok {
+			v = t
+		}
+		return strings.TrimSpace(f.string(ctx, v)), true
 	case *stream: // a long one
-		data, _, err := f.decode(ctx, v)
+		data, whole, err := f.decode(ctx, v)
 		if stopped(err) {
 			f.halt(err)
 		}
 		if len(data) > maxPageText {
 			f.halt(errTooMuch)
-			return ""
+			return "", false
 		}
-		return strings.TrimSpace(f.string(ctx, text(data)))
+		return strings.TrimSpace(f.string(ctx, text(data))), whole && err == nil
 	case array: // several choices
 		var all strings.Builder
 		for _, o := range v {
 			if t, ok := f.resolve(ctx, o).(text); ok {
+				if s, ok := shown[string(t)]; ok {
+					t = s
+				}
 				if all.Len()+len(t) > maxPageText {
 					f.halt(errTooMuch)
 				}
 				all.WriteString(f.string(ctx, t) + "\n")
 			}
 			if !f.work(ctx, 1) {
-				return ""
+				return "", false
 			}
 		}
-		return strings.TrimSpace(all.String())
+		return strings.TrimSpace(all.String()), true
 	}
-	return ""
+	return "", true
+}
+
+// choices gives the texts that a field shows for what it stores, where the two
+// are not the same.
+func (f *File) choices(ctx context.Context, field dict) map[string]text {
+	options, _ := f.inherited(ctx, field, "Opt").(array)
+	out := map[string]text{}
+	for _, o := range options {
+		if pair := f.array(ctx, o); len(pair) == 2 {
+			stored, ok1 := f.resolve(ctx, pair[0]).(text)
+			shown, ok2 := f.resolve(ctx, pair[1]).(text)
+			if ok1 && ok2 && f.work(ctx, len(stored)) {
+				out[string(stored)] = shown
+			}
+		}
+		if !f.work(ctx, 10) {
+			break
+		}
+	}
+	return out
 }
 
 // look is the drawing of a note as it is now, or nil.

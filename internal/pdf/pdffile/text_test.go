@@ -127,6 +127,8 @@ func TestPageText(t *testing.T) {
 func TestPageTextParts(t *testing.T) {
 	t.Parallel()
 	const form = "/Type /XObject /Subtype /Form /BBox [0 0 100 100]"
+	half := pdftest.Deflate("Ada")
+	half = half[:len(half)-4] // without the sum at its end
 	for _, tt := range []struct {
 		name, resources, content, more string
 		objects                        []string // from number 3 on
@@ -164,7 +166,15 @@ func TestPageTextParts(t *testing.T) {
 		{name: "text_for_a_shading", content: "/Figure << /ActualText (Total) >> BDC /S sh EMC", want: "Total"},
 		{name: "text_for_a_picture_over_the_edge", content: "/Figure << /ActualText (Total) >> BDC -20 -20 640 840 re f EMC", want: "Total"},
 		{name: "text_for_a_picture_in_a_layer_that_is_off", resources: "/Properties << /L 1 0 R >>",
-			content: "/OC /L BDC /Figure << /ActualText (Total) >> BDC 1 1 9 9 re f EMC EMC " + at + "(a) Tj ET", want: "a", hidden: 1},
+			content: "/OC /L BDC /Figure << /ActualText (Total) >> BDC 1 1 9 9 re f EMC EMC " + at + "(a) Tj ET", want: "a", hidden: 5},
+		{name: "field_with_half_a_stream", more: "/Annots [<< /Subtype /Widget /FT /Tx /V 3 0 R /Rect [100 9 300 20] >>]",
+			objects: []string{"/Filter /FlateDecode\nstream\n" + half}, want: "Ada", broken: true},
+		{name: "field_with_an_unreadable_stream", more: "/Annots [<< /Subtype /Widget /FT /Tx /V 3 0 R /Rect [100 9 300 20] >>]",
+			objects: []string{"/Filter /Nope\nstream\nAda"}, want: "", broken: true},
+		{name: "field_that_is_hidden", more: "/Annots [<< /Subtype /Widget /F 2 /FT /Tx /V (secret) /Rect [100 9 300 20] >>]", want: "", hidden: 6},
+		{name: "choice_with_another_text", more: "/Annots [<< /Subtype /Widget /Parent 3 0 R /Rect [100 9 300 20] >>]",
+			objects: []string{"<< /FT /Ch /V (17) /Opt [[(16) (Blue)] [(17) (Red)] (Green)] >>"}, want: "Red"},
+		{name: "choices_with_other_texts", more: "/Annots [<< /Subtype /Widget /FT /Ch /V [(17) (Green)] /Opt [[(17) (Red)] (Green)] /Rect [100 9 300 20] >>]", want: "Red\nGreen"},
 		{name: "area_filled_with_something_unreadable", resources: "/Pattern << /P 3 0 R >>", content: at + "(a) Tj ET /P scn 0 0 9 9 re f",
 			objects: []string{"/PatternType 1 /Filter /Nope\nstream\n"}, want: "a", broken: true},
 		{name: "drawing_with_the_font_of_the_page", resources: "/XObject << /X 3 0 R >>", content: "BT /F 10 Tf ET /X Do",
@@ -488,7 +498,7 @@ func TestTextHostile(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute) // each takes about a second, but not with -race on a busy computer
 			defer cancel()
 			f, err := Open(ctx, pageOf(plainFonts+tt.resources, tt.content, "", append([]string{"null", "null"}, tt.objects...)...))
 			if err != nil {

@@ -1,0 +1,5 @@
+$ kx http get $URL/report.pdf --find quiet
+200 OK, application/pdf, 1.1 KB in DUR
+no matches in 4 lines
+note: no text on page 2: empty, a scan or a drawing; kx pdf does not read pictures
+[exit 1]
