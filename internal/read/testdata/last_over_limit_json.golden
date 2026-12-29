@@ -1,0 +1,3 @@
+$ kx read big.txt --lines -10: --limit 4 --json
+{"ok":true,"truncated":true,"data":{"end":250,"lines":["line 247","line 248","line 249","line 250"],"path":"big.txt","start":247,"total":250}}
+[exit 0]

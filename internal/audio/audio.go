@@ -263,7 +263,7 @@ func info(ctx context.Context, in *core.Input, given []string) (*core.Result, er
 		}
 	}
 	if late > 0 {
-		res.Exit = core.ExitTimeout
+		res.Exit, res.Truncated = core.ExitTimeout, true
 		fewer := "give fewer files"
 		if folders {
 			fewer = "lower --limit"

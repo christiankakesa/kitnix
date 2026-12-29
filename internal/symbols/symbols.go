@@ -423,10 +423,14 @@ func render(in *core.Input, files []*File, problems []string, filtered bool) *co
 		}
 	}
 	start, end := in.Window(len(items))
-	if in.JSON && !in.WholeLists() {
+	if in.JSON && in.WholeLists() {
+		start, end = 0, len(items)
+	}
+	res := &core.Result{}
+	if in.JSON && in.Mode != core.ModeScript { // a script gets it all
 		// Symbols are lists inside a list of files: only a page that fits has
 		// an end that can be told.
-		size := 4096
+		size, limit := 4096, end
 		for i, it := range items[start:end] {
 			var v any = it.symbol
 			if it.symbol == nil {
@@ -438,8 +442,17 @@ func render(in *core.Input, files []*File, problems []string, filtered bool) *co
 				break
 			}
 		}
+		if end < limit {
+			here := 0
+			for _, it := range items[start:end] {
+				if it.symbol != nil {
+					here++
+				}
+			}
+			res.Notes = append(res.Notes, fmt.Sprintf("output cut at %d KiB: it has %d of %s. next: the call in page.next, or kx.Data in kx eval, without --limit and --offset, which gets all",
+				core.MaxJSONBytes/1024, here, plural(total, "symbol")))
+		}
 	}
-	res := &core.Result{}
 	// Keep context: when a page starts inside a file, repeat its header.
 	if start > 0 && start < len(items) && !items[start].header {
 		for i := start - 1; i >= 0; i-- {

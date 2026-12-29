@@ -24,6 +24,7 @@ func TestGolden(t *testing.T) {
 		{Name: "dirs", Args: []string{"tree", "--dirs", "-d", "5"}},
 		{Name: "subdir", Args: []string{"tree", "util"}},
 		{Name: "max_entries", Args: []string{"tree", "--max-entries", "3", "-d", "1"}},
+		{Name: "max_entries_json", Args: []string{"tree", "--max-entries", "3", "-d", "1", "--json"}},
 		{Name: "hidden_noignore", Args: []string{"tree", "--hidden", "--no-ignore", "-d", "1"}},
 		{Name: "paged", Args: []string{"tree", "--limit", "4"}},
 		{Name: "several", Args: []string{"tree", "util/deep/", "util/", "-d", "1"}},

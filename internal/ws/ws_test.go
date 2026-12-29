@@ -345,6 +345,27 @@ func TestBadQueryDoesNotConnect(t *testing.T) {
 // What is not shown is in a file, and the hint is a call that reads it.
 func TestLogHoldsTheRest(t *testing.T) {
 	u := server(t)
+	for _, tt := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"/echo", "-n", "5", "-s", "a", "--timeout", "300ms"}, true},
+		{[]string{"/echo", "-n", "0", "-s", "a", "--timeout", "300ms"}, false},
+		{[]string{"/bye", "-n", "5"}, true},
+		{[]string{"/many", "-n", "20", "--max-size", "40B"}, true},
+		{[]string{"/many", "-n", "1", "--jq", "range(150000)", "--limit", "1000000"}, true},
+	} {
+		o := testutil.Exec(t, app.Registry(), t.TempDir(), append([]string{"ws", "--json", u + tt.args[0]}, tt.args[1:]...)...)
+		if got := strings.HasPrefix(o.Stdout, `{"ok":true,"truncated":true,`); got != tt.want {
+			t.Errorf("%q: truncated %t, want %t: %.200s%s", tt.args, got, tt.want, o.Stdout, o.Stderr)
+		}
+	}
+	for n, want := range map[string]bool{"3": false, "20": true} {
+		o := testutil.Exec(t, app.Registry(), t.TempDir(), "ws", u+"/many", "-n", n, "--limit", "10", "--json")
+		if got := strings.HasPrefix(o.Stdout, `{"ok":true,"truncated":true,`); got != want {
+			t.Errorf("%s messages with --limit 10: truncated %t, want %t: %.80s", n, got, want, o.Stdout)
+		}
+	}
 	o := testutil.Exec(t, app.Registry(), t.TempDir(), "ws", u+"/many", "-n", "500", "--limit", "10")
 	m := regexp.MustCompile(`next: kx read '?([^ ']+)'? --lines (\d+):`).FindStringSubmatch(o.Stdout)
 	if m == nil {

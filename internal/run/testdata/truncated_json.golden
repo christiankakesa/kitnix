@@ -1,0 +1,3 @@
+$ kx run --json --limit 8 -- $HELPER
+{"ok":true,"truncated":true,"exit":7,"data":{"duration_ms":0,"exit":3,"head":["line $LOG","omitted":24,"tail":["line 26","line 27","line 28","line 29","line 30"],"timed_out":false}}
+[exit 7]

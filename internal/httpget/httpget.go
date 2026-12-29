@@ -161,6 +161,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	res.Truncated = res.Truncated || resp.cut
 	if in.Bool("quiet") && res.Exit == core.ExitOK {
 		n := 1
 		if resp.final != raw {

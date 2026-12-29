@@ -240,6 +240,7 @@ func TestGolden(t *testing.T) {
 		{Name: "write_json", Args: []string{"psd", "write", "new.psd", "nothing.png", "deep.png", "a/eye.png", "eye.png", "--force", "--json"}},
 		{Name: "write_notes", Args: []string{"psd", "write", "new.psd", "nothing.png", "deep.png", "a/eye.png", "eye.png", "--force"}},
 		{Name: "write_limit", Args: []string{"psd", "write", "new.psd", "nothing.png", "deep.png", "a/eye.png", "eye.png", "--force", "--limit", "2"}},
+		{Name: "write_limit_json", Args: []string{"psd", "write", "new.psd", "a/eye.png", "eye.png", "--force", "--limit", "1", "--json"}},
 		{Name: "write_other_size", Args: []string{"psd", "write", "two.psd", "eye.png", "small.png"}},
 		{Name: "write_picture_first", Args: []string{"psd", "write", "eye.png", "ear.png"}},
 		{Name: "write_no_picture", Args: []string{"psd", "write", "two.psd"}},

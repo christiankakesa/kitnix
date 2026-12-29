@@ -139,6 +139,8 @@ func TestGolden(t *testing.T) {
 		{Name: "paged", Args: []string{"search", "line", "big.txt", "--limit", "3"}},
 		{Name: "paged_offset", Args: []string{"search", "line", "big.txt", "--limit", "3", "--offset", "3"}},
 		{Name: "max_per_file", Args: []string{"search", "line", "big.txt", "--max-per-file", "2"}},
+		{Name: "most_kept_json", Args: []string{"search", "x", "-o", "-", "--offset", "9998", "--json"}, Stdin: strings.Repeat("x", 10_050) + "\n"},
+		{Name: "max_per_file_json", Args: []string{"search", "line", "big.txt", "--max-per-file", "2", "--json"}},
 		{Name: "all_missing", Args: []string{"search", "x", "nope.go", "nada.go"}},
 		{Name: "one_missing", Args: []string{"search", "Greet", "main.go", "nope.go"}},
 		{Name: "anchored", Args: []string{"search", "^func", "-g", "*.go"}},

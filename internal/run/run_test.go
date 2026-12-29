@@ -111,6 +111,7 @@ func TestGolden(t *testing.T) {
 		{"timeout", "sleep:20", []string{"run", "--timeout", "300ms", self}},
 		{"not_found", "", []string{"run", "kx-no-such-program"}},
 		{"json", "lines:3", []string{"run", "--json", self}},
+		{"truncated_json", "lines:30", []string{"run", "--json", "--limit", "8", "--", self}},
 	}
 	reg := app.Registry()
 	for _, c := range cases {

@@ -284,12 +284,12 @@ loop:
 				out.Err = e
 				break loop
 			}
-			out.Count++
-			em.add(r)
 			if out.Count >= MaxResults && !o.All {
-				out.Capped = true
+				out.Capped = true // there is one more
 				break loop
 			}
+			out.Count++
+			em.add(r)
 		}
 	}
 	if errors.Is(context.Cause(ctx), core.ErrMemory) {
@@ -334,7 +334,8 @@ func (out *Output) Result(in *core.Input, hint string) (*core.Result, error) {
 	start, end := in.Window(len(out.Lines))
 	res.Lines = out.Lines[start:end]
 	if out.Capped {
-		res.Footer = append(res.Footer, fmt.Sprintf("stopped after %d results", MaxResults))
+		res.Truncated = true
+		res.Notes = append(res.Notes, CappedNote())
 	}
 	if out.Err != nil {
 		res.Partial = fmt.Sprintf("query error after %s: %v", plural(out.Count, "result"), out.Err)
@@ -347,6 +348,9 @@ func (out *Output) Result(in *core.Input, hint string) (*core.Result, error) {
 	res.Page.Items = items
 	return res, nil
 }
+
+// CappedNote says that there may be more results than MaxResults.
+func CappedNote() string { return fmt.Sprintf("stopped after %d results", MaxResults) }
 
 // Fit sets the characters to show per line of res, a page of out, and, if that
 // clips some, adds a hint on how to see them.

@@ -101,6 +101,7 @@ func writePSD(ctx context.Context, in *core.Input, out string, pictures []string
 		res.Footer = append(res.Footer, "note: "+s)
 	}
 	if shown < len(f.Layers) { // the next page is not another write
+		res.Truncated = true
 		res.Notes = []string{fmt.Sprintf("… %d of %d layers shown. next: kx psd info %s --offset %d", shown, len(f.Layers), core.Quote(out), shown)}
 	}
 	return res, nil

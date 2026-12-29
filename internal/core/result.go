@@ -26,6 +26,9 @@ type Result struct {
 	Exit   int      // ExitOK, ExitNoMatch, or a failure code when there is still output to show
 	Page   *Page    // nil when the output is complete by nature
 	Width  int      // characters shown per line; 0 = MaxLineRunes
+	// Truncated says that Data leaves out a part, where neither Page nor
+	// Partial tells: --json then starts with it, as it does for those.
+	Truncated bool
 	// Partial says why Data is not all there is, when nothing in Data does.
 	// kx.Data in kx eval returns it as an error, with the data.
 	Partial string
@@ -187,11 +190,14 @@ type jsonPage struct {
 }
 
 type jsonOK struct {
-	OK    bool      `json:"ok"`
-	Exit  int       `json:"exit,omitempty"` // non-zero: no result (1) or a result with a failure (HTTP >= 400, partial query)
-	Data  any       `json:"data"`
-	Page  *jsonPage `json:"page,omitempty"`
-	Notes []string  `json:"notes,omitempty"`
+	OK bool `json:"ok"`
+	// Truncated comes before the data: a reader who takes only a part of Data
+	// may never see Page and Notes, which are after it.
+	Truncated bool      `json:"truncated,omitempty"`
+	Exit      int       `json:"exit,omitempty"` // non-zero: no result (1) or a result with a failure (HTTP >= 400, partial query)
+	Data      any       `json:"data"`
+	Page      *jsonPage `json:"page,omitempty"`
+	Notes     []string  `json:"notes,omitempty"`
 	// Partial is for kx.Data only: Notes says it in other modes.
 	Partial string `json:"partial,omitempty"`
 }
@@ -206,7 +212,7 @@ func renderJSON(in *Input, r *Result) string {
 	if in.Mode != ModeScript {
 		data, cut = boundJSON(data, r.width())
 	}
-	out := jsonOK{OK: true, Exit: r.Exit, Data: data}
+	out := jsonOK{OK: true, Truncated: r.Truncated || r.Partial != "" || r.Page.More() || cut != "", Exit: r.Exit, Data: data}
 	if in.Whole {
 		out.Partial = r.Partial
 	}
@@ -219,6 +225,9 @@ func renderJSON(in *Input, r *Result) string {
 	} else if r.Exit > ExitNoMatch {
 		// The footer explains the failure (e.g. a query error after N results).
 		out.Notes = append(out.Notes, r.Footer...)
+	}
+	if r.Partial != "" && !in.Whole && r.Exit <= ExitNoMatch { // else the footer has it
+		out.Notes = append(out.Notes, r.Partial)
 	}
 	out.Notes = append(out.Notes, r.Notes...)
 	out.Notes = append(out.Notes, pastEnd(in, r.Page)...)

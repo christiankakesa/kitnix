@@ -95,6 +95,7 @@ func repeat(ctx context.Context, in *core.Input, o Options, okCode func(int) boo
 	res.Lines[0] = label + ": " + res.Lines[0]
 	res.Lines = append([]string{head}, res.Lines...)
 	res.Data = s
+	res.Truncated = res.Truncated || s.TimedOut // it need not be the run that is shown
 	return res, nil
 }
 
