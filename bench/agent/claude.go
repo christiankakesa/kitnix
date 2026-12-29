@@ -19,12 +19,14 @@ import (
 // variant is what the agent has besides its own tools.
 type variant struct {
 	name         string
-	instructions string // file copied to CLAUDE.md, relative to the repository; "" without kx
+	kx           bool   // on the PATH and over MCP
+	instructions string // file copied to CLAUDE.md, relative to the repository; "" for none
 }
 
 var variants = []variant{
 	{name: "none"},
-	{name: "kx", instructions: "docs/agents/CLAUDE.md"},
+	{name: "mcp", kx: true},
+	{name: "kx", kx: true, instructions: "docs/agents/CLAUDE.md"},
 }
 
 // record is one run, a line of runs.jsonl.
@@ -109,7 +111,7 @@ func one(ctx context.Context, o options, t task, v variant, log string) (record,
 	if p.apiError != "" {
 		return r, errors.New(p.apiError) // the next runs would fail too
 	}
-	if v.instructions != "" && !p.kxServer {
+	if v.kx && !p.kxServer {
 		return r, fmt.Errorf("the kx MCP server did not connect; see %s", log)
 	}
 	if r.Why == "" {
@@ -147,11 +149,14 @@ func command(ctx context.Context, o options, v variant, tmp, work string) (*exec
 		if err := os.WriteFile(filepath.Join(work, "CLAUDE.md"), b, 0o644); err != nil {
 			return nil, nil, err
 		}
+	}
+	if v.kx {
 		kx := filepath.Join(bin, "kx")
 		if runtime.GOOS == "windows" {
 			kx += ".exe"
 		}
-		if b, err = os.ReadFile(o.kx); err != nil {
+		b, err := os.ReadFile(o.kx)
+		if err != nil {
 			return nil, nil, err
 		}
 		if err := os.WriteFile(kx, b, 0o755); err != nil {

@@ -2,7 +2,7 @@
 
 kx gives an agent bounded, numbered output and stable exit codes for
 reading, searching, editing, running programs and handling data and media
-files. An agent can use it in two ways, and you can set up both:
+files. An agent can use it in two ways:
 
 1. **As MCP tools.** Register `kx mcp` (stdio) once. The agent then sees one
    tool per command (`read`, `search`, `edit`, …) with a typed schema. The
@@ -11,6 +11,9 @@ files. An agent can use it in two ways, and you can set up both:
    PATH. An instruction file in your project (`AGENTS.md`, `CLAUDE.md`,
    `GEMINI.md`) tells it to prefer kx over `cat`, `grep`, `sed` and throwaway
    Python scripts.
+
+**Add the instruction file in both cases.** In our tests with Claude Code, an agent
+that had kx connected over MCP, but no instructions that name it, did not use it.
 
 Setup instructions change often. Everything below was checked against each
 tool's documentation on 2026-12-19. If a step no longer matches, the tool's
