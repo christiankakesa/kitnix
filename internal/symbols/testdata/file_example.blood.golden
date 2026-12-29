@@ -1,0 +1,19 @@
+$ kx symbols example.blood
+example.blood blood, 52 lines
+2 namespace shop.cart
+6 pub type Price = u64 where self > 0
+8-11 pub struct Cart
+13-16 enum Fault
+18-20 pub service shop.Store
+  19 fn load(id: u64) -> Cart fails { Fault }
+22-28 layer shop.Memory(): shop.Store
+  25-27 fn load(id: u64) -> Cart
+30 bundle shop.All = { shop.Memory, std.sys.Clock }
+32-34 pub trait Show
+  33 fn show(x: Self) -> str
+36-38 impl Show for Cart
+  37 fn show(x: Self) -> str { "cart {" }
+40-47 pub fn Cart.add<T>(mut c: Cart, item: str, raw: [u8; 16])
+49-52 test "adds an item. twice"
+15 symbols in 1 file
+[exit 0]

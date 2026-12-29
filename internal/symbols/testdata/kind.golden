@@ -16,6 +16,13 @@ broken.py python, 9 lines, unparsed code from line 4, outline may be incomplete
 1-2 def ok()
   5-6 def m(self)
 8-9 def after()
+example.blood blood, 52 lines
+  19 fn load(id: u64) -> Cart fails { Fault }
+  25-27 fn load(id: u64) -> Cart
+  33 fn show(x: Self) -> str
+  37 fn show(x: Self) -> str { "cart {" }
+40-47 pub fn Cart.add<T>(mut c: Cart, item: str, raw: [u8; 16])
+49-52 test "adds an item. twice"
 example.c c, 40 lines
 29 static int helper(int a);
 31-33 char **names(void)
@@ -89,5 +96,5 @@ example.zig zig, 34 lines
   23-25 pub fn len(self: @This()) usize
 29 extern fn puts(s: [*:0]const u8) c_int;
 31-34 test "point"
-75 symbols in 15 files
+81 symbols in 16 files
 [exit 0]

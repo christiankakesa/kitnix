@@ -17,9 +17,13 @@ import (
 // like the language.
 var grammarTags = map[string]string{"csharp": "c_sharp"}
 
+// ownGrammars are kept in this package, so no build tag selects them.
+var ownGrammars = map[string]bool{"blood": true}
+
 // docNames is what the documentation calls each language.
 var docNames = map[string]string{
-	"c": "C", "cpp": "C++", "csharp": "C#", "go": "Go", "java": "Java", "javascript": "JavaScript", "php": "PHP",
+	"blood": "Blood",
+	"c":     "C", "cpp": "C++", "csharp": "C#", "go": "Go", "java": "Java", "javascript": "JavaScript", "php": "PHP",
 	"python": "Python", "ruby": "Ruby", "rust": "Rust", "tsx": "TypeScript", "typescript": "TypeScript", "zig": "Zig",
 }
 
@@ -37,6 +41,9 @@ func readRepo(t *testing.T, name string) string {
 func TestGrammarTagLists(t *testing.T) {
 	var want []string
 	for lang := range tsLangs {
+		if ownGrammars[lang] {
+			continue
+		}
 		tag := grammarTags[lang]
 		if tag == "" {
 			tag = lang

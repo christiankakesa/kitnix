@@ -217,8 +217,8 @@ internal/query/query.go go, 514 lines
 ```
 
 Then `kx read` the range you need. Languages: Go, Python, Ruby, Rust,
-TypeScript, JavaScript, Java, C#, PHP, C, C++ and Zig. A `.h` file is read as
-C++.
+TypeScript, JavaScript, Java, C#, PHP, C, C++, Zig and Blood. A `.h` file is
+read as C++.
 
 ## Limits
 
@@ -231,6 +231,10 @@ C++.
   the shell, `kx json <(command)`, works on the command line.
 - `symbols` is exact for Go (`go/parser`), and lists its top-level declarations
   only. The other languages use tree-sitter.
+- In Blood, `fn Cart.add` at the top level is listed as a function: the source
+  does not say whether it is a method. The grammar is a pinned copy, and newer
+  Blood syntax may show as `unparsed code from line N` (91 of the 6,551 files of
+  the Blood repository, 2026-12-29).
 - Anonymous definitions (`export default function () {}`) and members of object
   literals have no name to show.
 - A file that takes tree-sitter over 10 seconds, or is one large syntax error,

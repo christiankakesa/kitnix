@@ -6,8 +6,9 @@ through proxy.golang.org, and a `CGO_ENABLED=0` build for all six targets
 (linux, darwin, windows × amd64, arm64). `make cgo-check` re-checks the cgo
 rule on every CI run. Last full check: 2026-12-18.
 
-Binary size (linux/amd64, stripped): 29.5 MB. Measured as each part was
-added: the core commands 13 MB; the code and data commands +10.5 MB
+Binary size (linux/amd64, stripped): 27.2 MB (2026-12-29). Measured as each
+part was added, before gotreesitter v1.0.0-rc.4: the core commands 13 MB; the
+code and data commands +10.5 MB
 (gotreesitter alone 8.6 MB; then gojq, yaml and x/net); the image commands
 with x/image, nativewebp and go-webp +1.6 MB, and go-webp's decoder later
 +0.5 MB; the video commands +1.5 MB; the audio commands with their four
@@ -33,7 +34,7 @@ Linux .tar.xz would have needed an xz decoder, so it is not used. Python is used
 | github.com/traefik/yaegi | v0.16.3 | Apache-2.0 | `kx eval`: a pure-Go Go interpreter. Only a curated part of its stdlib symbol table is linked (`internal/script/symbols`). | yaegi v2 (new engine, marked experimental). Full stdlib symbols: +9 MB and more startup cost. |
 | github.com/itchyny/gojq | v0.12.21 | MIT | `kx json/yaml/csv <query>` and `http get --jq`: jq, the query language agents already know, as a library. Active (Dec 2026). No file or network access from queries. | Our own path syntax: one more language for agents to learn. |
 | go.yaml.in/yaml/v4 | v4.0.0 | Apache-2.0; the libyaml port is MIT (its NOTICE) | `kx yaml`. Maintained by the YAML organization, successor of gopkg.in/yaml.v3. | gopkg.in/yaml.v3: repository archived (Apr 2025). |
-| github.com/odvcencio/gotreesitter | v1.0.0-rc.4 | MIT; grammars MIT (see below) | `kx symbols` for Python, Ruby, Rust, TypeScript, TSX, JavaScript, Java, C#, PHP, C, C++, Zig: a pure-Go tree-sitter runtime, no cgo. Policy: tree-sitter is the default for every language other than Go. Active (Dec 2026), no module dependencies of its own in the build. kx imports one package per grammar and builds with `-tags grammar_subset,…` (`GRAMMAR_TAGS` in the Makefile) so only those twelve are compiled in. **Cost: the largest dependency; v0.59.0 added about 9.3 MB to the binary, and rc.4 makes the whole binary smaller by over 5 MB. A process that outlines one C++ file takes about 30 ms and one C# file about 20 ms (250 and 150 ms with v0.59.0).** | smacker/go-tree-sitter and the official bindings: cgo. Regex outlines: wrong on nesting, decorators and multi-line signatures. |
+| github.com/odvcencio/gotreesitter | v1.0.0-rc.4 | MIT; grammars MIT (see below) | `kx symbols` for Python, Ruby, Rust, TypeScript, TSX, JavaScript, Java, C#, PHP, C, C++, Zig, Blood: a pure-Go tree-sitter runtime, no cgo. Policy: tree-sitter is the default for every language other than Go. Active (Dec 2026), no module dependencies of its own in the build. kx imports one package per grammar and builds with `-tags grammar_subset,…` (`GRAMMAR_TAGS` in the Makefile) so only those twelve are compiled in (Blood is in the repository). **Cost: the largest dependency; v0.59.0 added about 9.3 MB to the binary, and rc.4 makes the whole binary 5.8 MB smaller. A process that outlines one C++ file takes about 30 ms and one C# file about 20 ms (250 and 150 ms with v0.59.0).** | smacker/go-tree-sitter and the official bindings: cgo. Regex outlines: wrong on nesting, decorators and multi-line signatures. |
 | golang.org/x/image | v0.49.0 | BSD-3-Clause | `kx img`: Catmull-Rom resampling (`x/image/draw`) and WebP headers (`DecodeConfig`, also for WebP inside SVGs); `kx svg`: glyph outlines (`font/sfnt`). Go team. Its WebP decoder is no longer used: it converts lossy pictures as full-range YCbCr, up to 21 levels off per channel against libwebp. | Writing a resampler and font parser: large and risky. |
 | github.com/kolesa-team/go-webp/v2 | v2.1.0 | MIT; code adapted from libwebp 1.6 is BSD-3-Clause (its NOTICE) | `kx img` and `kx svg`: WebP decoding (stills and, through kx's own container code, animation frames: identical to libwebp 1.3.2 on the test files) and still WebP output, lossy (with alpha) and lossless, in pure Go plus Go assembly (SSE4.1/AVX2/AVX-512 on amd64, NEON on arm64, chosen at run time; `-tags purego` gives identical output), no cgo. Replaced ffmpeg for lossy WebP (maintainer decision, Dec 2026). Measured: same size as ffmpeg/libwebp at q80 on a 12 MP photo (932 vs 948 KB), byte-identical on the q75 fixture, 12 MP resize-and-encode 0.56 s (0.85 s via ffmpeg). Active: v2.0.0 Nov 2026, v2.1.0 Dec 2026; young, so pinned. **Cost: about +0.8 MB, no measurable startup change.** Its only dependency is golang.org/x/sys (CPU feature detection). | ffmpeg as a subprocess (the previous design): an external install and a temp file per image. chai2010/webp: cgo (libwebp), marked unmaintained. |
 | github.com/HugoSmits86/nativewebp | v1.3.0 | MIT | `kx img`: animated WebP output (lossless, VP8L), which go-webp does not write. Active (May 2026), its only dependency is x/image. | Dropping animated WebP output: GIF→WebP is a common size reduction. |
@@ -74,9 +75,20 @@ binary (2026-12-18) found only the nine grammars kx used then. Other modules in 
 ### gotreesitter is pinned to a release candidate
 
 v1.0.0-rc.4, because v0.59.0 (the last stable release, Dec 2026) built wrong
-trees from large grammars such as Blood's. The outlines of the other languages
-did not change on a sample of up to 700 files each. Move to v1.0.0 when it is
-out.
+trees from the Blood tables: 204 of 582 files of Blood's standard library had
+parse errors, against 3 with the C parser. With rc.4 the trees match the C
+parser's on every compared file that the C parser accepts. The other
+languages' outlines did not change on a sample of up to 700 files each, and
+the upgrade made the linux/amd64 binary smaller by over 5 MB. Move to v1.0.0
+when it is out.
+
+### The Blood grammar
+
+gotreesitter does not ship it. `internal/symbols/blood` holds the tables
+(`blood.bin`, 182 KB) made from
+[tree-sitter-blood](https://github.com/anomalyco/tree-sitter-blood) (MIT,
+© 2026 Anomaly) at the commit pinned in `ci/blood-grammar.sh`, and a Go port of
+its external scanner. `make blood-grammar` rebuilds the tables.
 
 ### Grammars embedded by gotreesitter
 

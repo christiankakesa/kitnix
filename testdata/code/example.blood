@@ -1,0 +1,52 @@
+/// Every kind of Blood definition that kx symbols lists.
+namespace shop.cart
+
+const LIMIT: u64 = 16u64
+
+pub type Price = u64 where self > 0
+
+pub struct Cart {
+    items: Vec<str>
+    total: u64 = 0
+}
+
+enum Fault {
+    Full
+    Unknown(str)
+}
+
+pub service shop.Store {
+    fn load(id: u64) -> Cart fails { Fault }
+}
+
+layer shop.Memory(): shop.Store {
+    let carts = Map.new<u64, Cart>()
+
+    fn load(id: u64) -> Cart {
+        .{ items: Vec.new() }
+    }
+}
+
+bundle shop.All = { shop.Memory, std.sys.Clock }
+
+pub trait Show {
+    fn show(x: Self) -> str
+}
+
+impl Show for Cart {
+    fn show(x: Self) -> str { "cart {" }
+}
+
+@inline
+pub fn Cart.add<T>(mut c: Cart, item: str, raw: [u8; 16])
+    -> u64 needs { shop.Store } fails { Fault }
+{
+    let note = r#"a } brace and "quotes""#
+    if c.items.len() >= LIMIT { fail Fault.Full }
+    c.total
+}
+
+test "adds an item. twice" {
+    let c = Cart { items: Vec.new(), total: u(1) }
+    let d = Cart { items: Vec.new(), total: u(2) }
+}

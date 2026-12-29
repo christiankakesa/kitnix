@@ -44,7 +44,7 @@ func TestGolden(t *testing.T) {
 		{Name: "cpp_bare_name", Args: []string{"symbols", "example.cpp", "--name", "^~?Shape$"}},
 		{Name: "cpp_constructor", Args: []string{"symbols", "example.hpp", "example.cpp", "-k", "constructor"}},
 	}
-	for _, f := range []string{"example.go", "example.py", "example.rb", "example.rs", "example.ts", "example.js", "Example.java", "Example.cs", "example.php", "example.c", "example.hpp", "example.cpp", "example.zig"} {
+	for _, f := range []string{"example.go", "example.py", "example.rb", "example.rs", "example.ts", "example.js", "Example.java", "Example.cs", "example.php", "example.c", "example.hpp", "example.cpp", "example.zig", "example.blood"} {
 		cases = append(cases, testutil.Case{Name: "file_" + f, Args: []string{"symbols", f}})
 	}
 	testutil.RunGolden(t, app.Registry(), dir, cases, nil)
@@ -102,7 +102,7 @@ func TestLineComments(t *testing.T) {
 // A folder with code in other languages only says so; an empty one, or one
 // where the filter matches nothing, does not.
 func TestUnsupportedFolder(t *testing.T) {
-	const note = "note: 2 files, none in a supported language (c, cpp, csharp, go, "
+	const note = "note: 2 files, none in a supported language (blood, c, cpp, csharp, go, "
 	dir := t.TempDir()
 	for _, name := range []string{"other/a.swift", "other/b.kt", "mixed/a.swift", "mixed/b.go"} {
 		p := filepath.Join(dir, filepath.FromSlash(name))
