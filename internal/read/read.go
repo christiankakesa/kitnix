@@ -289,15 +289,20 @@ func single(in *core.Input, rng Range) (*core.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	fit(in, f)
+	fit(in, f, rng.Last > 0)
 	res := &core.Result{Data: f, Lines: block(f)}
 	if f.Total == 0 {
 		return res, nil
 	}
 	if rng.Last > 0 && f.Start > 1 && f.Start > f.Total-rng.Last+1 {
 		first := max(1, f.Total-rng.Last+1)
-		res.Footer = []string{fmt.Sprintf("… lines %d-%d of the requested range not shown (--limit %d). next: kx read %s --lines %d:%d",
-			first, f.Start-1, in.Limit, core.Quote(name), max(first, f.Start-in.Limit), f.Start-1)}
+		why := ""
+		if len(f.Lines) == in.Limit { // else the size of an output
+			why = fmt.Sprintf(" (--limit %d)", in.Limit)
+		}
+		res.Truncated = true
+		res.Footer = []string{fmt.Sprintf("… lines %d-%d of the requested range not shown%s. next: kx read %s --lines %d:%d",
+			first, f.Start-1, why, core.Quote(name), max(first, f.Start-in.Limit), f.Start-1)}
 	}
 	want := f.Total // last line the request covers
 	if rng.End > 0 {
@@ -318,9 +323,10 @@ func after(f *File, rng Range) string {
 	return fmt.Sprintf("%d:", f.End+1)
 }
 
-// fit drops the last lines of f that are over the size of one output, so that
-// f says which lines are shown. The first one always stays.
-func fit(in *core.Input, f *File) {
+// fit drops the last lines of f that are over the size of one output, or the
+// first ones if the end was asked for, so that f says which lines are shown.
+// One line always stays.
+func fit(in *core.Input, f *File, end bool) {
 	size, most := 2*len(f.Path)+1000, core.MaxBytes // for the header and the next: line
 	if in.JSON {
 		most = core.MaxJSONBytes
@@ -328,13 +334,22 @@ func fit(in *core.Input, f *File) {
 			return // a script gets it all
 		}
 	}
-	for i, l := range f.Lines {
-		l = core.ClipLine(l, in.Int("width"))
+	for i := range f.Lines {
+		at := i
+		if end {
+			at = len(f.Lines) - 1 - i
+		}
+		l := core.ClipLine(f.Lines[at], in.Int("width"))
 		if in.JSON {
 			b, _ := json.Marshal(l)
 			size += len(b) + 1 // json.Marshal escapes more than kx does, never less
 		} else {
-			size += len(l) + 1 + len(strconv.Itoa(f.Start+i)) + 1
+			size += len(l) + 1 + len(strconv.Itoa(f.Start+at)) + 1
+		}
+		if size > most && i > 0 && end {
+			f.Lines = f.Lines[at+1:]
+			f.Start += at + 1
+			return
 		}
 		if size > most && i > 0 {
 			f.Lines = f.Lines[:i]
@@ -400,6 +415,7 @@ func multi(in *core.Input, rng Range) (*core.Result, error) {
 			if len(more) == 0 {
 				break
 			}
+			res.Truncated = true
 			next := in.InvocationFor(more, nil)
 			if len(next) > core.MaxLineRunes {
 				next = "kx read with the files from " + core.Quote(more[0]) + " on"
@@ -423,7 +439,13 @@ func multi(in *core.Input, rng Range) (*core.Result, error) {
 		if rng.End > 0 {
 			last = min(rng.End, f.Total)
 		}
+		if first := max(1, f.Total-rng.Last+1); rng.Last > 0 && f.Start > first {
+			res.Truncated = true
+			res.Lines = append(res.Lines, fmt.Sprintf("… %d lines before these. next: %s",
+				f.Start-first, in.InvocationFor([]string{name}, map[string]string{"lines": fmt.Sprintf("%d:%d", first, f.Start-1)})))
+		}
 		if rng.Last == 0 && f.Total > 0 && f.End < last {
+			res.Truncated = true
 			res.Lines = append(res.Lines, fmt.Sprintf("… %d more lines. next: %s",
 				last-f.End, in.InvocationFor([]string{name}, map[string]string{"lines": after(f, rng)})))
 		}

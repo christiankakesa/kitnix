@@ -81,8 +81,9 @@ func TestNextShowsAll(t *testing.T) {
 				body, next := o.Stdout, ""
 				if asJSON {
 					var r struct {
-						Data any
-						Page struct{ Next string }
+						Truncated bool
+						Data      any
+						Page      struct{ Next string }
 					}
 					if err := json.Unmarshal([]byte(body), &r); err != nil {
 						t.Fatal(err)
@@ -92,6 +93,9 @@ func TestNextShowsAll(t *testing.T) {
 						t.Fatal(err)
 					}
 					body, next = string(data), r.Page.Next
+					if head := `{"ok":true,"truncated":true,`; r.Truncated != (next != "") || r.Truncated != strings.HasPrefix(o.Stdout, head) {
+						t.Errorf("%q: truncated %t at %.40s, next: %q", call, r.Truncated, o.Stdout, next)
+					}
 					if len(o.Stdout) > core.MaxJSONBytes {
 						t.Errorf("%q gives %d bytes", call, len(o.Stdout))
 					}
@@ -145,7 +149,7 @@ func TestReadManyFiles(t *testing.T) {
 		t.Errorf("%d lines of text; end: %s", n, o.Stdout[max(0, len(o.Stdout)-300):])
 	}
 	o = testutil.Exec(t, app.Registry(), dir, append(args, "--json")...)
-	if !strings.Contains(o.Stdout, `"not_shown":["f10.txt"`) {
+	if !strings.HasPrefix(o.Stdout, `{"ok":true,"truncated":true,`) || !strings.Contains(o.Stdout, `"not_shown":["f10.txt"`) {
 		t.Errorf("--json does not name the rest: %s", o.Stdout[max(0, len(o.Stdout)-300):])
 	}
 }

@@ -229,6 +229,9 @@ func TestJSONBounded(t *testing.T) {
 	if len(out) > core.MaxJSONBytes+1024 {
 		t.Fatalf("JSON output is %d bytes, cap %d", len(out), core.MaxJSONBytes)
 	}
+	if !strings.HasPrefix(out, `{"ok":true,"truncated":true,`) {
+		t.Errorf("starts with %.60s", out)
+	}
 	if !strings.Contains(out, "output cut at 64 KiB") || !strings.Contains(out, `"n":2000`) {
 		t.Fatalf("missing cut note or scalar field: %s", out[:200])
 	}

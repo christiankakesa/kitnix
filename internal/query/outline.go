@@ -229,9 +229,14 @@ func outline(in *core.Input, name string, d *doc) *core.Result {
 
 func paged(in *core.Input, head string, body []string, data map[string]any) *core.Result {
 	start, end := in.Window(len(body))
+	_, cuts := data["outline"]
+	cuts = cuts && !in.WholeLists()
+	if in.JSON && !cuts { // the data is all there
+		start, end = 0, len(body)
+	}
 	res := &core.Result{Lines: append([]string{head}, body[start:end]...), Data: data}
 	res.Page = core.OffsetPage("lines", start, end, len(body), 1)
-	if _, ok := data["outline"]; ok && !in.WholeLists() {
+	if cuts {
 		data["outline"] = body[start:end]
 		res.Page.Items = "outline"
 	}

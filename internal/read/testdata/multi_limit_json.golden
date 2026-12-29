@@ -1,0 +1,3 @@
+$ kx read main.go util/strings.go --limit 2 --json
+{"ok":true,"truncated":true,"data":{"failed":null,"files":[{"end":2,"lines":["package main",""],"path":"main.go","start":1,"total":26},{"end":2,"lines":["package util",""],"path":"util/strings.go","start":1,"total":15}]}}
+[exit 0]

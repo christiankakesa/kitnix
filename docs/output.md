@@ -24,13 +24,32 @@ to do next. It is a contract, held by golden tests
 | Result | Shape |
 |---|---|
 | success | `{"ok":true,"data":…,"page":{…}}` |
+| success, not all of it | `{"ok":true,"truncated":true,"data":…,"page":{…,"next":"…"}}` |
 | failure | `{"ok":false,"error":{"code","kind","message","next"}}` |
 
 Long strings are clipped as in text, and the whole is capped at 64 KiB: arrays
-and long objects are shortened, with a note. A command that failed but still has
-output (HTTP 404, a query error after some results) gives `"ok":true` with
-`"exit":N`, and the reason in `"notes"`. JSON has no infinity and no NaN: they
-become the largest number and `null`, as in jq.
+and long objects are shortened, with a note. A higher `--limit` does not lift the cap;
+[`kx.Data` in `kx eval`](commands/run.md) gets all of it, if you give it no `--limit`
+and no `--offset`.
+
+`"truncated":true` says that the output is not complete: a limit cut it (`--limit`, the
+64 KiB, `--max-per-file`, `--max-entries`, `--max-size`, the middle of a long `run`), or an
+error ended it early. It comes before the data, so look for it before you count on a saved
+file. `page.next` is the call for the rest, if there is one; else the data or `notes` say
+what is missing.
+
+It is about results that kx had and left out, or did not wait for. These do not set it:
+
+- the last page of an `--offset`, though the first ones are missing;
+- a string that is clipped: it ends with `…(+N chars)`;
+- `tree --depth`: a folder still counts all its files;
+- what a command could not or does not read: the data has it in a field such as `skipped`,
+  `failed`, `left_out` or `error`;
+- a program that `run` left running: the data has `"background":true`.
+
+A command that failed but still has output (HTTP 404, a query error after some
+results) gives `"ok":true` with `"exit":N`, and the reason in `"notes"`. JSON has no
+infinity and no NaN: they become the largest number and `null`, as in jq.
 
 ## Flags
 

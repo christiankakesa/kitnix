@@ -33,6 +33,8 @@ func TestGolden(t *testing.T) {
 		{Name: "multi", Args: []string{"read", "main.go", "util/strings.go", "--lines", "1:3"}},
 		{Name: "multi_missing", Args: []string{"read", "README.md", "nope.txt"}},
 		{Name: "json", Args: []string{"read", "main.go", "--lines", "1:2", "--json"}},
+		{Name: "last_over_limit_json", Args: []string{"read", "big.txt", "--lines", "-10:", "--limit", "4", "--json"}},
+		{Name: "multi_limit_json", Args: []string{"read", "main.go", "util/strings.go", "--limit", "2", "--json"}},
 		{Name: "json_error", Args: []string{"read", "nope.txt", "--json"}},
 	}, nil)
 }

@@ -185,6 +185,10 @@ func section(in *core.Input) (*core.Result, error) {
 		list = append(list, map[string]any{"line": h.line, "end": h.end, "level": h.level, "title": h.title})
 	}
 	if n := len(hs) - len(shown); n > 0 {
+		res.Truncated = true
+		if in.JSON {
+			res.Notes = []string{fmt.Sprintf("%d of %d headings left out. next: kx search '^#' %s", n, len(hs), core.Quote(name))}
+		}
 		res.Lines = append(res.Lines, fmt.Sprintf("… %d more. next: kx search '^#' %s", n, core.Quote(name)))
 	}
 	res.Footer = []string{fmt.Sprintf("next: kx read %s --lines a:b with one of the ranges above", core.Quote(name))}

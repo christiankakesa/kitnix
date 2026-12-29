@@ -631,9 +631,14 @@ func matchList(in *core.Input, sum *Summary) *core.Result {
 		capPer = in.Int("max-per-file")
 	}
 	var all []Match
+	more, crowded := 0, 0
 	shownPer := map[string]int{}
 	for _, f := range sum.Files {
 		m := f.Matches[:min(len(f.Matches), capPer)]
+		if n := f.Count - len(m); n > 0 {
+			more += n
+			crowded++
+		}
 		shownPer[f.Path] = len(m)
 		all = append(all, m...)
 	}
@@ -642,7 +647,14 @@ func matchList(in *core.Input, sum *Summary) *core.Result {
 		byPath[f.Path] = f
 	}
 	start := min(in.Offset, len(all))
-	res := &core.Result{}
+	res := &core.Result{Truncated: more > 0}
+	if in.JSON && more > 0 { // the text says it below each of the files
+		how := "raise --max-per-file"
+		if capPer >= MaxStored {
+			how = "narrow the pattern"
+		}
+		res.Notes = []string{fmt.Sprintf("%s in %s left out: at most %d per file (%s)", plural(more, "match"), plural(crowded, "file"), min(capPer, MaxStored), how)}
+	}
 	var ends []int
 	budget := in.MaxItems()
 	shown := start

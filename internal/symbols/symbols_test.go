@@ -3,6 +3,8 @@
 package symbols_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,6 +48,44 @@ func TestGolden(t *testing.T) {
 		cases = append(cases, testutil.Case{Name: "file_" + f, Args: []string{"symbols", f}})
 	}
 	testutil.RunGolden(t, app.Registry(), dir, cases, nil)
+}
+
+// A page that ends at the size cap, before --limit, says so.
+func TestJSONCap(t *testing.T) {
+	dir := t.TempDir()
+	src := "package a\n" + strings.Repeat("\nfunc F() {}\n", 1500)
+	for _, name := range []string{"a.go", "b.go"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"--limit", "100000"}, {"--limit", "100000", "--offset", "1400"}, {"--limit", "100"}, {"--limit", "100000", "--offset", "2990"}} {
+		o := testutil.Exec(t, app.Registry(), dir, append([]string{"symbols", "--json"}, args...)...)
+		var r struct {
+			Truncated bool
+			Data      struct{ Files []struct{ Symbols []any } }
+			Page      struct{ Next string }
+			Notes     []string
+		}
+		if err := json.Unmarshal([]byte(o.Stdout), &r); err != nil {
+			t.Fatal(err)
+		}
+		here := 0
+		for _, f := range r.Data.Files {
+			here += len(f.Symbols)
+		}
+		want, truncated := "[]", true
+		switch args[len(args)-1] {
+		case "100":
+		case "2990":
+			truncated = false
+		default:
+			want = fmt.Sprintf("[output cut at 64 KiB: it has %d of 3000 symbols. next: the call in page.next, or kx.Data in kx eval, without --limit and --offset, which gets all]", here)
+		}
+		if got := fmt.Sprint(r.Notes); got != want || r.Truncated != truncated || (r.Page.Next != "") != truncated {
+			t.Errorf("%q: notes %s, truncated %t, next %q; want %s", args, got, r.Truncated, r.Page.Next, want)
+		}
+	}
 }
 
 // Lines are those of the file, whatever a //line comment of a generator says.

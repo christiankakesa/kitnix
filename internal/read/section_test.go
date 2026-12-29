@@ -31,6 +31,7 @@ func TestSection(t *testing.T) {
 		{Name: "section_last", Args: sec("Other")},
 		{Name: "section_ambiguous", Args: sec("Notes")},
 		{Name: "section_none", Args: sec("Step 4")},
+		{Name: "section_none_json", Args: sec("Step 4", "--limit", "2", "--json")},
 		{Name: "section_not_markdown", Args: []string{"read", "main.go", "--section", "x"}},
 		{Name: "section_lines", Args: sec("Notes", "--lines", "1:2")},
 		{Name: "section_two_files", Args: []string{"read", "guide.md", "main.go", "--section", "x"}},

@@ -449,7 +449,7 @@ func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
 
 // show formats the outcome of one run.
 func show(in *core.Input, o Options, okCode func(int) bool, out *Outcome) *core.Result {
-	res := &core.Result{Data: out, Width: o.Width}
+	res := &core.Result{Data: out, Width: o.Width, Truncated: out.Omitted > 0 || out.TimedOut}
 	status := fmt.Sprintf("exit %d in %s", out.Exit, FormatDuration(out.Duration))
 	switch {
 	case out.TimedOut:

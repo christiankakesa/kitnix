@@ -1,0 +1,3 @@
+$ kx http get $URL/big --max-size 20B --json
+{"ok":true,"truncated":true,"exit":8,"data":{"bytes":20,"content_type":"text/plain","lines":["abcdefghi","abcdefghi"],"ms":N,"status":200,"truncated":true,"url":"$URL/big"},"page":{"unit":"lines","start":0,"end":2,"total":2},"notes":["body cut at 20 B (--max-size); use -o file with a larger --max-size for all of it"]}
+[exit 8]

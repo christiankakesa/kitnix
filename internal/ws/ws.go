@@ -389,6 +389,7 @@ func present(ctx context.Context, in *core.Input, o options, s *session) (*core.
 	data := map[string]any{"sent": s.sent, "received": len(s.msgs), "bytes": s.bytes, "ms": s.took.Milliseconds(), "stopped": s.stop}
 	res := &core.Result{Data: data}
 	res.Exit, res.Footer = verdict(o, s)
+	res.Truncated = res.Exit > core.ExitNoMatch // more was to come
 	if s.matched >= 0 {
 		data["matched"] = s.matched
 	}
@@ -418,6 +419,10 @@ func present(ctx context.Context, in *core.Input, o options, s *session) (*core.
 		if out.Err != nil {
 			res.Partial = fmt.Sprintf("query error after %s: %v", plural(out.Count, "result"), out.Err)
 		}
+		if out.Capped {
+			res.Truncated = true
+			res.Notes = append(res.Notes, query.CappedNote())
+		}
 		res.Footer = append(footer, res.Footer...)
 		if out.Err != nil {
 			res.Exit = max(res.Exit, core.ExitFailed)
@@ -444,7 +449,7 @@ func present(ctx context.Context, in *core.Input, o options, s *session) (*core.
 			if o.quiet { // for a script, which must not take them for the result
 				res.Exit = max(res.Exit, core.ExitNoMatch)
 			}
-		case len(footer) > 0:
+		case len(footer) > 0 || out.Capped:
 			log, err := saveLog(lines)
 			if err != nil {
 				res.Footer = append(res.Footer, "the messages could not be saved: "+err.Error())
@@ -602,9 +607,6 @@ func runJQ(ctx context.Context, o query.Options, msgs []message) (*query.Output,
 	if n := len(msgs) - len(vals); n > 0 {
 		footer = append(footer, plural(n, "message")+" left out: not JSON")
 	}
-	if out.Capped {
-		footer = append(footer, fmt.Sprintf("stopped after %d results", query.MaxResults))
-	}
 	if out.Err != nil {
 		footer = append(footer, fmt.Sprintf("query error after %s: %v", plural(out.Count, "result"), out.Err))
 	}
@@ -664,8 +666,11 @@ func fit(in *core.Input, res *core.Result, head string, body []string) {
 	}
 	data := res.Data.(map[string]any)
 	if in.JSON && in.Mode != core.ModeScript {
-		if shortenJSON(in, data) && first == last && cutFrom == 0 {
-			cutFrom, cutTo, longest = 1, len(body), res.Width
+		if shortenJSON(in, data) {
+			res.Truncated = true
+			if first == last && cutFrom == 0 {
+				cutFrom, cutTo, longest = 1, len(body), res.Width
+			}
 		}
 	}
 	if first == last && cutFrom == 0 {

@@ -286,6 +286,7 @@ func TestGolden(t *testing.T) {
 		{Name: "find_binary", Args: []string{"http", u + "/png", "--find", "x"}},
 		{Name: "html_byte_order_mark", Args: []string{"http", "get", u + "/bom"}},
 		{Name: "text_paged", Args: []string{"http", "get", u + "/text", "--limit", "5", "--offset", "10"}},
+		{Name: "max_size_json", Args: []string{"http", "get", u + "/big", "--max-size", "20B", "--json"}},
 		{Name: "max_size", Args: []string{"http", "get", u + "/big", "--max-size", "1KB", "--limit", "2"}},
 		{Name: "max_size_out", Args: []string{"http", "get", u + "/big", "--max-size", "1KB", "-o", "big.txt"}},
 		{Name: "binary", Args: []string{"http", "get", u + "/png"}},

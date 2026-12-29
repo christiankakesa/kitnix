@@ -1,0 +1,3 @@
+$ kx search line big.txt --max-per-file 2 --json
+{"ok":true,"truncated":true,"data":{"files":1,"matches":[{"col":1,"line":1,"path":"big.txt","text":"line 1"},{"col":1,"line":2,"path":"big.txt","text":"line 2"}],"scanned":1,"total":250},"page":{"unit":"matches","start":0,"end":2,"total":2},"notes":["248 matches in 1 file left out: at most 2 per file (raise --max-per-file)"]}
+[exit 0]

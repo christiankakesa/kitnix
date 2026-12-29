@@ -452,7 +452,7 @@ func listFiles(in *core.Input, dirs []folder, skipped []string, maxWalk int) (*c
 		data["now"] = rfc
 	}
 	start, end := in.Window(len(files))
-	res := &core.Result{Lines: []string{first}}
+	res := &core.Result{Lines: []string{first}, Truncated: truncated}
 	data["entries"] = files[start:end]
 	addRoots(data, in, listed, skipped)
 	if len(files) == 0 {
@@ -565,6 +565,7 @@ func list(in *core.Input, maxWalk int) (*core.Result, error) {
 	// first cut keep their place when it is raised, so the rest starts there.
 	// Only for a caller who set it: the default is there to keep a tree short.
 	first := slices.IndexFunc(all, func(e Entry) bool { return e.More > 0 })
+	res.Truncated = truncated || first >= 0
 	if in.IsSet("max-entries") && start > 0 && end == len(all) && first >= 0 {
 		most := 0
 		for _, e := range all {

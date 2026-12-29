@@ -44,7 +44,7 @@ func TestInfoTimeoutKeepsTheRest(t *testing.T) {
 	}{
 		{"text", args, []string{"tone.wav: WAV", "slow.aac: stopped after 1s\n", "tone.mp3: MP3", "slow2.aac: stopped after 1s\n",
 			"2 of 4 files could not be read", "the time was up for 2 of 4 files. next: raise --timeout"}},
-		{"json", append(args, "--json"), []string{`"path":"tone.wav"`, `"error":"slow.aac: stopped after 1s"`, `"path":"tone.mp3"`,
+		{"json", append(args, "--json"), []string{`{"ok":true,"truncated":true,`, `"path":"tone.wav"`, `"error":"slow.aac: stopped after 1s"`, `"path":"tone.mp3"`,
 			`"exit":6`, "the time was up for 2 of 4 files"}},
 	} {
 		o := testutil.Exec(t, app.Registry(), dir, tt.args...)

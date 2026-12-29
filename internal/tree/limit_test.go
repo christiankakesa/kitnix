@@ -58,6 +58,9 @@ func TestWalkLimit(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if res.Truncated != tt.partial {
+					t.Errorf("truncated %v, want %v", res.Truncated, tt.partial)
+				}
 				data, ok := res.Data.(map[string]any)
 				if !ok {
 					t.Fatalf("data is %T", res.Data)
