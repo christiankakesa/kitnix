@@ -11,7 +11,8 @@
 **The tools your coding agent keeps writing scripts for.**
 
 > [!WARNING]
-> Kitnix is in active development, and commands and output may still change before 1.0. kx does not save tokens today: in our tests with Claude Code, the agent often used more tokens with kx than with its own tools. What it offers is bounded, predictable output, and one program for files, data and media.
+> Kitnix is in active development, and commands and output may still change before 1.0.
+> kx does not save tokens today: in our tests with Claude Code, the agent often used more tokens with kx than with its own tools.
 
 Kitnix gives AI coding agents one command, `kx`, for video, audio, images, SVG,
 JSON, YAML and CSV, and for reading, searching and editing code. It runs on your
