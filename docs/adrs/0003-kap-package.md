@@ -1,0 +1,459 @@
+# ADR 0003: the commands as a Go package
+
+- **Status:** accepted, 2026-12-30. Built so far: [step](#steps) 0. The maintainer's answers
+  are in [Questions answered](#questions-answered).
+- **In short:** `github.com/christiankakesa/kitnix/kap` lets another Go program call the
+  commands in its own process. It is a thin layer over `internal/`, and the host is asked
+  before a command touches anything. `kx` stays as it is, but for two fixes: links that lead
+  out of a folder ([question 1](#questions-answered)), and stopping a program on Windows
+  ([question 8](#questions-answered)).
+- **Related:** the [output contract](../output.md) and [SECURITY.md](../../SECURITY.md).
+
+*Measured* marks what we ran ourselves; [Evidence](#evidence) says how.
+
+## Context
+
+The Kitnix Aspect Primitives (KAP) are commands of `kx`. All their code is under
+`internal/`, so a Go program can use them only by starting `kx` or `kx mcp`. A Go host should
+be able to offer them to a model as its own tools, behind its own permission prompts.
+
+A command is already a plain function from an `Input` to a `Result`, and `kx mcp` already
+does what a host needs for one call. What is missing is a public door, and good behaviour
+inside a program that is not `kx`:
+
+| # | Today, in the process of a host | Answer |
+|---|---|---|
+| 1 | Importing the commands silences the host's logger *(measured)* | `cmd/kx` does it, not an `init` |
+| 2 | `../x` is read, and an absolute path outside is edited *(measured)* | [The check](#the-check) |
+| 3 | No command says what it will touch | [The check](#the-check) |
+| 4 | `run -- env` shows the host's API keys *(measured)* | [The environment](#the-environment) |
+| 5, 6 | `eval` moves the host's working folder, or starts the host's `main` again *(measured)* | `eval` is [not in the first version](#questions-answered) |
+| 7 | A script calls commands past any check *(measured)* | [Scripts later](#scripts-later) |
+| 8 | The data of `search` is `[]search.Match`, an internal type *(measured)* | `Data` gives JSON |
+| 9 | `/dev/stdin` reads the host's input *(measured)* | [Question 3](#questions-answered) |
+| 10 | Memory that the host allocates stops a small query, exit 8 *(measured)* | [Question 3](#questions-answered) |
+| 11 | The version of kx is that of the host | [Question 3](#questions-answered) |
+| 12 | The tool descriptions are in a package that imports the MCP SDK | They move to `internal/tooldesc` |
+
+Looking for these, we found six more:
+
+| # | Today | Answer |
+|---|---|---|
+| 13 | `search`, `symbols`, `img info` and `audio info` on a folder followed a link in it to a file outside *(measured)* | [Links](#the-check), fixed in `kx`, too, as [step 0](#steps) |
+| 14 | A program is looked up in the host's `PATH`, whatever environment it is given *(measured)* | It is looked up in the chosen one |
+| 15 | kx reads the environment for itself, too: proxies, `KX_FFMPEG`, `KX_WHISPER_MODEL`, `KX_MAX_MEMORY`, the home and temporary folders | [The environment](#the-environment) |
+| 16 | ffmpeg opens what a playlist names: `video probe` on a `.m3u8` read a file outside *(measured)* | A [limit](#what-the-check-cannot-do) we document |
+| 17 | A panic in one of four goroutines (three in `ws`, one in `run`) would end the host | They get a guard, as the others have |
+| 18 | On Windows, stopping `run` stops the program but not what it started | A job object, see [question 8](#questions-answered) |
+
+## Decision
+
+**Goals**
+
+1. One implementation. Nothing is copied, and no public name shows an internal type.
+2. A host pays only for the aspects it imports.
+3. Nothing is read, written, run or contacted before the host has agreed.
+4. The host owns the process: its logger, signals, folder, environment and streams.
+
+**Not goals**
+
+- A sandbox. See [what the check cannot do](#what-the-check-cannot-do).
+- A typed Go function for each command. See [Alternatives](#alternatives).
+
+### The API
+
+This is the shape, not the last word. The signatures compile.
+
+```go
+package kap
+
+type Options struct {
+	Dir       string   // relative paths start here; required
+	Env       []string // for programs, and for kap itself; nil: DefaultEnv()
+	Check     func(ctx context.Context, c Call) error // nil: only reads inside Dir
+	Limit     int      // lines shown when a call gives no limit; 0: 200, as kx
+	LogDir    string   // for the whole output of a long run; "": as kx
+	MaxMemory int64    // that one query or PDF may take; 0: as kx
+}
+
+func New(o Options, aspects ...Aspect) (*Box, error)
+
+func (b *Box) Tools() []Tool        // name, summary, notes, examples, description, schema
+func (b *Box) Instructions() string // how to read hints; for the system prompt
+
+func (b *Box) Do(ctx context.Context, name string, args []byte) Result
+func (b *Box) Data(ctx context.Context, name string, args []byte) ([]byte, error)
+func DataAs[T any](ctx context.Context, b *Box, name string, args []byte) (T, error)
+
+type Tool struct {
+	Name, Summary   string
+	Notes, Examples []string
+	Description     string          // what kx mcp publishes: the three above in one text
+	Schema          json.RawMessage // JSON Schema of the arguments
+}
+
+type Result struct {
+	Text string // what kx mcp would send, errors included
+	Exit int    // the exit codes of kx
+	Cut  bool   // there is more
+	Next *Next  // the call for the next page, or nil
+}
+
+type Next struct {
+	Name string
+	Args json.RawMessage
+}
+```
+
+```go
+box, err := kap.New(kap.Options{Dir: workspace, Check: ask}, files.All(), run.All())
+res := box.Do(ctx, "search", []byte(`{"pattern":"TODO"}`))
+found, err := kap.DataAs[struct{ Total int }](ctx, box, "search", []byte(`{"pattern":"TODO"}`))
+```
+
+- **`Do` returns no error.** All that goes wrong has a text that the model must see and an
+  exit code, as in MCP. With an error beside it, a host could forget to pass on one of the two.
+- **`Next` comes from the renderer**, which alone knows where the 32 KiB cap fell. It has a
+  name because a next step can be another command: a long `run` continues with `read`. The
+  first version fills it for pages only.
+- **`Data` returns the `data` of `--json`, and `DataAs` decodes it.** One method with a pointer,
+  as `json.Unmarshal` has, would need `any` in the public API, and a script engine passes plain
+  values more easily. Exit codes over 1 give an error with the exit code, the message and the
+  next step; incomplete data gives an error that says why. Both come with the data there is.
+- **"Everything" has the exceptions of `kx.Data`:** `run` keeps the start and the end of the
+  output, `tree` its depth and entries per folder, `search` skips files over 50 MB. The data
+  says so.
+- **The contract is [output.md](../output.md).** `Do` gives the bytes of the MCP tool, but for the
+  [differences](#where-do-differs-from-mcp) that the check and the environment bring.
+- **Calls can overlap**, also on one `Box`. Two edits of one file wait for each other, as today.
+- **When `ctx` ends**, the call stops what it started and returns. Some steps cannot be
+  interrupted, such as the encoding of a large image: the call then returns after that step. A
+  program that `run` leaves in the background after a normal end stays, and the text says so.
+
+### Packages
+
+```text
+kap             Box, Options, Call, Access, Tool, Result
+kap/files       read, search, tree, edit, diff
+kap/symbols     symbols
+kap/run         run
+kap/data        json, yaml, csv, pdf, http, ws
+kap/media       img, psd, video, audio, svg; Programs()
+internal/...    everything they call, as today
+```
+
+`files.All()` returns a `kap.Aspect`, a struct without public fields. `kap` gives the function
+that makes one to a small internal package, and `kap/files` takes it from there. We built this
+outside the repository: a host in another module compiled, ran `search`, and `go doc` showed no
+internal type *(measured)*. `kap` never imports `internal/app`.
+
+### The check
+
+`Check` gets the command, its arguments and a list of accesses, before anything happens:
+
+```go
+type Call struct {
+	Name   string
+	Args   json.RawMessage // as the model sent them
+	Access []Access
+	Later  bool // the call is under way: a redirect
+}
+
+type Access struct {
+	Kind   Kind     // Read, Write, Run, Network
+	Target string   // absolute path without links, path of the program, or URL
+	Given  string   // the same, as the call has it
+	Tree   bool     // the folder and all that is in it
+	Inside bool     // in Options.Dir, or a log that this Box wrote
+	Args   []string // Run: what the program gets
+}
+```
+
+- **It is called once for each call**, also when the list is empty. The one exception is a
+  [redirect](#questions-answered). Concurrent calls ask at the same time; a host that shows prompts puts
+  them in a row itself.
+- **An error refuses the call.** The model sees its text, with exit code 4, and does not learn
+  whether the file exists.
+- **`Inside` is worked out by kap**, so that no host compares strings: links, `..` and file
+  systems that ignore case are easy to get wrong.
+- **A file that does not exist yet** has the real path of the nearest folder that does, and the rest
+  of the name as given.
+- **A host must refuse a `Kind` it does not know.** Later versions may add some.
+
+Two things work together. [Question 1](#questions-answered) has the reasons.
+
+1. **Each command declares its accesses** from its arguments: `Access(in) []Access`, next to
+   `Run`. This is what the host is asked about.
+2. **A gate holds commands to it.** All files are opened, all programs started and all
+   connections made through a layer that the input carries. It refuses what was not declared
+   and allowed. `kx` passes a gate that allows everything.
+
+| Command | Known from the arguments | Found on the way |
+|---|---|---|
+| `read`, `json`, `yaml`, `csv`, `pdf`, `img`, `psd`, `svg` | the files, `--with`, `--guide`, masks, `-o` | |
+| `search`, `tree`, `symbols`, `diff`, `img info`, `audio info` | the folders, each as a tree | links that lead out |
+| `edit` | every file that `--edits` names, `--old-file`, `--new-file` | |
+| `http`, `ws` | the URL, `--rawfile`, `-o` | redirects of `http`; `ws` follows none |
+| `run` | the program, its arguments, `--cwd`, `--save` | all that the program does |
+| `video`, `audio` | the files, ffmpeg or whisper.cpp, the model | files that a playlist names |
+
+**Links.** A link found in a folder, whose target is outside of what the call names, is left out,
+with a note that names it. `kx` does the same. To read it, the model names it, and the check then
+sees the real target. The other way, to ask again in the middle of a search, could ask a person
+once for each link.
+
+**What a command touches for itself:**
+
+| Access | Rule |
+|---|---|
+| The log of a long `run` or `ws`, outside `Dir`; the oldest are deleted | Not declared: it is kap's own file. Reading it back is declared, and is `Inside` |
+| A folder for whisper.cpp, and on Windows the locks of `edit`, both in the temporary folder | Not declared: kap's own files, and nothing of them is shown |
+| Temporary files beside a file that is written, and folders missing on the way to it | Part of the declared write |
+| `.gitignore` and `.git/info/exclude` above the folder | Not declared: they decide which names are shown, and nothing of them is |
+| Names like the missing one ("did you mean") | Only from a folder that is `Inside` or was allowed as a tree |
+| ffmpeg and whisper.cpp | `Run`, with the path that was found |
+
+### What the check cannot do
+
+It is a permission check, not a sandbox. The documentation will say so first.
+
+- **What a program does is unknown.** The check sees `go test ./...`, not what the tests open.
+  This is also true of ffmpeg.
+- **It is not proof against a program that runs at the same time** and replaces a folder by a
+  link between the check and the opening.
+- **A hard link** to a file outside looks like any file inside.
+- **Host names are not resolved.** The check sees `example.com`, not the address behind it. The
+  rule of `kx http` stays: a public server cannot redirect to a private address.
+
+### The environment
+
+`Env` is for the programs that `run`, `video` and `audio` start, and for kap itself: `PATH` to
+find them, `KX_FFMPEG`, the proxies, the home folder. Only `DefaultEnv()` reads the environment of
+the host. Proxies then need `httpproxy` from `golang.org/x/net`, which is a dependency already.
+
+### Where Do differs from MCP
+
+- No similar names from a folder that the check did not see.
+- What the environment decides follows `Options.Env`.
+- A call that the host refuses has an error of its own.
+
+### Scripts later
+
+`eval` can join as one more aspect, without a change in what is above:
+
+```go
+package script // kap/script, not in the first version
+
+// Engine runs a script. do and data are the methods of the Box.
+type Engine interface {
+	Run(ctx context.Context, src string, do DoFunc, data DataFunc, out io.Writer) error
+}
+
+func With(e Engine) kap.Aspect
+```
+
+- **Any interpreter fits.** `Do` and `Data` take and return plain values, so an engine can hand
+  them to a script as ordinary functions. A host can do this itself today, without `kap/script`.
+- **A call from a script is a call of the Box**, with the same check. This is problem 7 solved by
+  the structure.
+- **The script itself** would be a new `Kind`, with the source for the host to show.
+- **Problems 5 and 6 stay with the engine.** One that can move the working folder or end the
+  process, as yaegi with `os`, needs a process of its own. Then the host's `main` must take part.
+  This is why `eval` is left out now.
+
+## Alternatives
+
+| | Price |
+|---|---|
+| The host starts `kx mcp`, as today | A second program to install and update. The host sees a call only as text, and must work out by itself which files it touches |
+| Make the packages under `internal/` public | All their names become a contract, and `kx` could hardly change inside |
+| One typed Go function for each command, `Search(pattern)` | A second contract beside the JSON one. A model sends JSON; for a host's own code `DataAs` is enough. It can be added later |
+
+## Consequences
+
+- **Every command gets a second function to keep right.** The gate finds a mistake in the tests,
+  not at a user.
+- **About 120 places change** in the command packages: 56 direct calls of `os` and 62 of `fsx`
+  *(measured)*. This is the largest part of the work, and it is where `kx` itself could break.
+- **A new public contract**, see [question 7](#questions-answered).
+- **Importing `kap/media` registers image formats** with Go's `image` package, as the import of
+  any decoder does. `image.Decode` of the host then knows them, too.
+- **`kx` changes on Windows:** a timeout of `run` also ends what the program started.
+- **`kx` no longer follows links out of a folder.** A project that keeps shared files behind links
+  has to name them.
+
+### Size
+
+Stripped, linux/amd64 *(measured)*:
+
+| Commands | MB |
+|---|---|
+| an empty Go program; one with `net/http` | 1.5; 5.9 |
+| files | 5.6 |
+| files, run | 5.9 |
+| files, symbols | 10.1 |
+| files, symbols, data | 14.6 |
+| files, symbols, data, media, run | 19.8 |
+| `kx`, with yaegi and the MCP SDK | 27.4 |
+
+A host that has `net/http` already pays 1.8 MB for the files, not 5.6.
+
+**A host does not have to set the grammar build tags.** Without them a program is at most 21 KB
+larger, starts in the same time and gives the same outlines *(measured)*. The Makefile says that
+such a build is "only bigger"; step 5 corrects it.
+
+### Tests
+
+1. **Same text:** `TestSameOutputAsCLI` runs each case through `kap`, too.
+2. **Nothing undeclared:** the same cases run with a gate that fails the test. A second test reads
+   the source: a command package that calls `os.Open`, `exec.Command` or an HTTP client directly
+   fails, and so does a command without `Access`.
+3. **The check** sees the real target, and can refuse it: `../x`, an absolute path, a link named in
+   the call that leads out, a write, a program, an address, a redirect. A link found in a folder is
+   left out and named.
+4. **The host is left alone:** logger, working folder, environment and signals are the same after
+   an import and a call of each command. A key in the host's environment is not in `run -- env`.
+5. **Imports:** `kap/files` pulls in no yaegi, MCP SDK, tree-sitter or media library.
+6. **The API** is in a golden file, and no exported name has an internal type.
+7. A host **in a module of its own** builds in CI, lists its tools, searches and edits a file.
+8. **Many calls at once** on one `Box`, edits of one file among them, under `make test-race`.
+9. **The end of `ctx`** ends a `run` with all that it started.
+
+### Steps
+
+Effort as in the [roadmap](../roadmap.md): S is one small pull request, M a few, L more.
+
+| Step | What | Effort |
+|---|---|---|
+| 0 | Links that lead out of a folder, in `kx` itself (13) | S |
+| 1 | Problems 1, 11 and 17; the limits of 10 as a setting; tool descriptions out of `mcpserver`; the renderer says what it cut. No change in output | M |
+| 2 | The gate, which also solves 9, and `Access` for every command, with the tests. No change in output | L |
+| 3 | `kap`, `kap/files`, `kap/symbols`, the check, a host in a module of its own | M |
+| 4 | `kap/run` with the environment (14, 15) and the job object (18); `kap/data` with redirects; `kap/media` | M |
+| 5 | `docs/library.md`, a line in the README, sizes in `DEPENDENCIES.md` | S |
+
+Step 2 is one pull request for each aspect, not one for all. The hints of [question 4](#questions-answered)
+follow after step 3, as a change of their own.
+
+**Stop and think again** if step 2 makes `search` or `tree` on a large project more than 5% slower,
+or if a command needs an access that it cannot name before it runs, other than those above.
+
+## Questions answered
+
+By the maintainer, on 2026-12-30. Each has the answer and its price.
+
+**Module: in the Kitnix module, or one of its own?** **In the Kitnix module**, as proposed. A module
+of its own would need two tags for each release and gain little: it would still require this module
+for `internal/`. *Price:* a host with only the files has one third-party library in its binary, but
+30 modules in its graph and 56 lines in `go.sum` *(measured)*, and gets at least our versions of
+those it uses itself. This can change later: the import path would stay the same.
+
+**What is in the first version?** **All but `eval`, `mcp` and `doctor`.** The proposal was to leave
+out only `doctor --install`; [question 6](#questions-answered) says why all of `doctor`. *Price:* a host has
+no script tool until it brings an engine.
+
+**No check function given?** **Only reads that are `Inside`**, as proposed. A host that forgets it
+gets a safe tool, not a dangerous one. `Dir` is required, as the working folder of a host can change.
+*Price:* `edit`, `run` and `http` refuse to work until the host writes a function. The error says
+that the program does not allow it, so that a model does not try again.
+
+**No environment given?** **A short list**, as proposed: `PATH`, `HOME`, `USER`, `SHELL`, `LANG`,
+`LC_ALL`, `TZ`, `TERM`, `TMPDIR`, the `KX_` ones that name a program or a model, and on Windows what
+programs need to start and to find their folders. `go build` works with `PATH` and `HOME` alone
+*(measured)*. *Price:* no `SSH_AUTH_SOCK`, so `git push` over SSH fails; no `JAVA_HOME`; and no
+proxy, as its address can hold a password. The host adds what it wants to `DefaultEnv()`. One list
+serves kap and the programs, so a proxy added for `http` is also in `run -- env`. A host that minds
+makes two Boxes, one with `kap/run` and one with the rest.
+
+**1. Where is access checked?** **Both: declared before, held to it at the opening.** Only the
+declaration can ask a person before anything happens. Only the gate sees a link in a folder
+(problem 13), and only with it can a test find a missing declaration. *Price:* step 2, the largest.
+With the declaration alone it would be smaller, and a mistake in it would be a silent hole.
+
+*Links in a folder:* **left out if they lead out, also when the check allows everything**, because it
+was asked about the folder only. *Price:* the model needs a second call to read the link's target.
+
+*The same rule for `kx`, MCP and command line?* **Yes.** All modes give the same text. A person who
+allows a search in a project over MCP sees only the folder in the
+prompt, as a host does. `grep -r`, ripgrep and `git grep` do not follow links that they find in a
+folder either *(measured)*. A link is left out if its target is neither named by the call nor in a
+folder that it names; the note gives the link and its target. A link named in the call is followed.
+*Price:* the output of `kx` changes for such folders, so it is a minor version. A project that keeps
+shared files behind links has to name them. It keeps a search from reading more than it was asked to;
+it does not stop a model that names the link.
+
+*`os.Root`:* **not in the first version.** It would close the gap between check and opening. But it
+refuses absolute links and absolute paths that stay inside *(measured)*, covers one folder while a
+host can allow others, and does nothing for ffmpeg. All openings are in one place after step 2, so
+it can be added there without a change in the API. Opening a file takes 5 µs with it instead of 2
+*(measured)*.
+
+**2. How are redirects and WebSocket hosts checked?** **`Check` is called again before each redirect
+to another host or port**, with only the new address and `Later` set. From `http` to `https` on
+the same name it is not. The time limit of the call stands still meanwhile. `ws` follows no
+redirect, so its first check is enough. *Price:* a person can be asked twice for one call, and `http`
+needs a clock of its own. The simpler way, to refuse and let the model call the new address, costs a
+turn for every download that redirects to a file server, as those of GitHub do.
+
+**3. How does the state of the process become right?**
+
+- *`NoPipes`:* a field of the gate instead of a global. The command line allows the pipes it was
+  started with; MCP, `eval` and kap do not. *Price:* none beyond step 2.
+- *`LimitMemory`:* it keeps counting the whole process, because Go cannot tell whose memory it is.
+  The limit becomes an option. *Price:* a host that grows by over 3 GB (1.5 GB for a PDF) during one
+  call gets a wrong exit 8. Without the limit, one bad query could end the host, and nothing can
+  recover from that.
+- *`Version`:* if the program is not `kx`, the version of the Kitnix module in its build information.
+  A server then sees `kx/v0.10.0` and not the version of the host. *Price:* `dev` in a build with a
+  local copy.
+
+**4. What do hints say in a host without `kx`?** **The same text as MCP, for now.** 133 lines of the
+code have a hint such as `kx read a.go --lines 1:3`, in MCP, too, and 50 of them name `read`, `tree`
+or `search` *(measured)*. `Instructions()` tells the model that such a hint means its tool of that
+name, with the flags as parameters. *Price:* a hint can name a tool that the host did not import, and
+a model with a `run` tool may try to start `kx`. **A second change follows after step 3**, for MCP as
+well: hints as calls, written in the syntax of each mode, as `next:` for pages is.
+
+**5. Where is `symbols`?** **In `kap/symbols`**, on its own. It is 4.5 of the 10.1 MB. *Price:* the
+Files aspect of the documentation is two imports. The page says so.
+
+**6. Does a host need `doctor`?** **It needs the answer, not the tool.** `media.Programs(ctx, env)`
+returns the external programs with name, path and version, for a settings page or a start message.
+A model learns it from exit code 5. *Price:* the hint of that error names `kx doctor --install`,
+which such a host may not have; see question 4.
+
+**7. What do we promise before 1.0?** **The Go API can change in a minor version, never in a patch**,
+and the release notes name each change. Tool names, arguments, exit codes and the documented `--json`
+fields follow the rules that `kx` has: v0.9.0 changed the meaning of a field, and said so. `Text` is
+for a model and promises nothing to a program. `kap` has the version number of `kx`, and comes in
+**v0.10.0** at the earliest. *Price:* `kx` 1.0.0 also freezes the API of `kap`, unless `kap` becomes a
+module of its own before that.
+
+**8. On Windows, does the end of a call also end what the program started?** **Yes, with a job
+object.** Else a host that stops `run` leaves programs behind there. *Price:* `kx` changes, too: a
+timeout then ends more than today. Its output stays the same. `golang.org/x/sys`, now an indirect
+dependency, becomes a direct one. We have not tried it. The other way was to keep the limit, which
+[Run](../commands/run.md) documents already, and to repeat it for `kap`.
+
+## Evidence
+
+Taken on 2026-12-30 at 70775af, on Linux (WSL2, amd64), with throwaway programs in a copy of the
+repository.
+
+- **Problems:** one small host that calls the commands as `kx mcp` does. For memory, the same query
+  under a limit of 0.2 GB: exit 0 in an idle host, exit 8 while the host allocated 200 MB.
+- **Not run:** problems 3, 11, 12, 15, 17 and 18, which we read in the code, and anything on Windows or
+  macOS.
+- **Module:** a host in another folder with its own `go.mod`, a trial `kap/files`, `go mod tidy`,
+  `go list -m all`.
+- **Sizes:** `go build -trimpath -ldflags '-s -w'`, with and without the grammar tags. The outlines of
+  all test files were compared byte for byte.
+- **Start:** the median of 200 runs of `help`: files 1.4 ms, with `symbols` 2.1 ms, all of kap 3.3 ms,
+  `kx` 4.2 ms. With and without the tags, the difference is within 0.2 ms.
+- **`os.Root`:** 20,000 files, four folders deep, opened and closed: 44 ms with `os.Open`, 100 ms with
+  `Root.Open`, three times each.
+- **Playlist:** a `.m3u8` file that names a file outside by its absolute path. ffmpeg itself refused the
+  same in a `ffconcat` file, and a playlist with the name `.mp4`.
+- **Links:** a folder with a link to a file outside, searched with kx v0.9.0, GNU grep 3.11, ripgrep and
+  `git grep`. Only kx found the text behind the link. kx does not follow a link to a folder.
+- **Hints and calls** were counted by regular expression, so the numbers are close, not exact.
