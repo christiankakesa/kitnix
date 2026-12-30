@@ -20,6 +20,7 @@ func TestArchiveLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := regexp.MustCompile(`(?:\]\(|src="|srcset=")([^)\s#"]+)`)
+	code := regexp.MustCompile("(?ms)^```.*?^```$") // Go has ]( too
 	checked := 0
 	for _, d := range docs {
 		if !strings.HasSuffix(d, ".md") {
@@ -29,7 +30,8 @@ func TestArchiveLinks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range link.FindAllStringSubmatch(string(b), -1) {
+		page := strings.ReplaceAll(string(b), "\r\n", "\n")
+		for _, m := range link.FindAllStringSubmatch(code.ReplaceAllString(page, ""), -1) {
 			if strings.Contains(m[1], "://") || strings.HasPrefix(m[1], "mailto:") {
 				continue
 			}
