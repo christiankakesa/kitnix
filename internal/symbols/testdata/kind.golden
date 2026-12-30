@@ -82,6 +82,14 @@ example.rs rust, 44 lines
   29-31 fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result
   35-37 pub fn helper() -> u8
 42-44 fn main()
+example.rt rattle, 69 lines
+  28-29 fn len(&self) -> usize
+  35-39 fn len(&self) -> usize
+  43-50 pub fn add(&mut self, item: T) -> Result<(), Fault>
+  52 final fn is_empty(&self) -> bool { self.count == 0 }
+55-59 asm fn copy(from: &[u8], to: &mut [u8])
+61 safe fn quiet() {}
+  64 pub fn deep() -> &'static str { "fn not_this() {" }
 example.ts typescript, 32 lines
   2 area(): number;
   13 constructor(private r: number) {}
@@ -96,5 +104,5 @@ example.zig zig, 34 lines
   23-25 pub fn len(self: @This()) usize
 29 extern fn puts(s: [*:0]const u8) c_int;
 31-34 test "point"
-81 symbols in 16 files
+88 symbols in 17 files
 [exit 0]

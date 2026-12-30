@@ -27,6 +27,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/symbols/blood"
+	"github.com/christiankakesa/kitnix/internal/symbols/rattle"
 )
 
 // The tags queries below are kx's own: definitions only, in the tree-sitter
@@ -60,6 +61,11 @@ const rustTags = `
 (const_item name: (identifier) @name) @definition.constant
 (static_item name: (identifier) @name) @definition.variable
 (macro_definition name: (identifier) @name) @definition.macro
+`
+
+// Rattle is Rust with proofs: ghost items exist only for these.
+const rattleTags = rustTags + `
+(ghost_item name: (identifier) @name) @definition.constant
 `
 
 const jsTags = `
@@ -166,6 +172,7 @@ var tsLangs = map[string]*tsLang{
 	"cpp":        {lang: cpp.Language, query: cppTags},
 	"zig":        {lang: zig.Language, query: zigTags},
 	"blood":      {lang: blood.Language, query: bloodTags},
+	"rattle":     {lang: rattle.Language, query: rattleTags},
 }
 
 func (l *tsLang) get() (*ts.Outliner, error) {

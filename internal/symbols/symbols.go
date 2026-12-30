@@ -103,6 +103,7 @@ var byExt = map[string]extractor{
 	".zig":  {"zig", "tree-sitter", tsFor("zig")},
 
 	".blood": {"blood", "tree-sitter", tsFor("blood")},
+	".rt":    {"rattle", "tree-sitter", tsFor("rattle")},
 }
 
 // Supported lists the file extensions kx symbols understands.
