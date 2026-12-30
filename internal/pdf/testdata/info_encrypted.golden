@@ -1,4 +1,4 @@
 $ kx pdf info locked.pdf
 locked.pdf: PDF 1.4, 5 pages, 595x842 pt and 1 other size
-encrypted: kx cannot read its text or its title
+encrypted: encryption version 0 is not supported, and kx cannot read its text or its title
 [exit 0]

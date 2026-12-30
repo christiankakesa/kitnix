@@ -161,10 +161,15 @@ next</pre><p><a href="mailto:a@example.com">Write</a> to <a>nobody</a> or <a hre
 	}
 	book, bookTrailer := pdftest.Document(pages, "")
 	crowd, crowdTrailer := pdftest.Document([]pdftest.Page{{Content: "BT /F1 12 Tf 72 720 Td 0 Tz (" + strings.Repeat("a", 2_100_000) + ") Tj ET"}, {}}, "")
+	sealed, err := os.ReadFile(filepath.Join("..", "pdf", "pdffile", "testdata", "encrypted", "r6.pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for path, body := range map[string][]byte{
 		"/report.pdf": report.Classic(trailer),
 		"/scan.pdf":   scan.Classic(scanTrailer),
 		"/junk.pdf":   append([]byte("\x00\x01junk\n"), report.Classic(trailer)...),
+		"/sealed.pdf": sealed,
 		"/locked.pdf": scan.Classic(scanTrailer + " /Encrypt << /Filter /Standard >>"),
 		"/book.pdf":   book.Classic(bookTrailer),
 		"/crowd.pdf":  crowd.Classic(crowdTrailer),
@@ -302,6 +307,7 @@ func TestGolden(t *testing.T) {
 		{Name: "pdf_scan", Args: []string{"http", "get", u + "/scan.pdf"}},
 		{Name: "pdf_after_other_bytes", Args: []string{"http", "get", u + "/junk.pdf", "--limit", "1"}},
 		{Name: "pdf_find_none_long_url", Args: []string{"http", "get", u + "/long-url.pdf", "--find", "zebra"}},
+		{Name: "pdf_no_password", Args: []string{"http", "get", u + "/sealed.pdf"}},
 		{Name: "pdf_encrypted", Args: []string{"http", "get", u + "/locked.pdf"}},
 		{Name: "pdf_encrypted_error_page", Args: []string{"http", "get", u + "/locked.pdf?gone"}},
 		{Name: "pdf_encrypted_json", Args: []string{"http", "get", u + "/locked.pdf", "--json"}},

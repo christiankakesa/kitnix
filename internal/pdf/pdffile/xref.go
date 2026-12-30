@@ -54,7 +54,7 @@ func (f *File) table(ctx context.Context) bool {
 	if f.stop != nil {
 		return false
 	}
-	f.Encrypted = f.trailer["Encrypt"] != nil
+	f.unlock(ctx)
 	return f.catalog(ctx) != nil
 }
 
@@ -248,14 +248,15 @@ func (f *File) rebuild(ctx context.Context) {
 	// What the objects are, each looked at up to the next one, so that a file
 	// is read once.
 	var packs []int
-	var root object
+	var root, encrypt object
 	for i, o := range all {
 		end := len(f.data)
 		if i+1 < len(all) {
 			end = all[i+1].at
 		}
 		window := f.data[o.at:end]
-		if f.places[o.num].at != o.at || !bytes.Contains(window[:min(len(window), 1<<16)], []byte("/Type")) {
+		start := window[:min(len(window), 1<<16)]
+		if f.places[o.num].at != o.at || !bytes.Contains(start, []byte("/Type")) && !bytes.Contains(start, []byte("/Standard")) {
 			continue
 		}
 		l := f.lexer(ctx, window, bytes.Index(window, []byte("obj"))+len("obj"))
@@ -264,6 +265,9 @@ func (f *File) rebuild(ctx context.Context) {
 			return
 		}
 		d, _ := v.(dict)
+		if d["Filter"] == name("Standard") && d["O"] != nil && d["U"] != nil {
+			encrypt = ref{num: o.num}
+		}
 		switch d["Type"] {
 		case name("ObjStm"):
 			packs = append(packs, o.num)
@@ -288,8 +292,11 @@ func (f *File) rebuild(ctx context.Context) {
 			f.addTrailer(d)
 		}
 	}
-	f.Encrypted = f.trailer["Encrypt"] != nil
-	if f.Encrypted && len(packs) > 0 {
+	if len(f.trailer) == 0 && encrypt != nil { // the end is cut off, and what is there would be taken for text
+		f.trailer["Encrypt"] = encrypt
+	}
+	f.unlock(ctx)
+	if f.locked() && len(packs) > 0 {
 		f.hidden = true
 		packs = nil
 	}
@@ -323,7 +330,7 @@ func (f *File) rebuild(ctx context.Context) {
 
 // addTrailer takes what a later trailer says over what an earlier one did.
 func (f *File) addTrailer(d dict) {
-	for _, k := range []name{"Root", "Info", "Encrypt"} {
+	for _, k := range []name{"Root", "Info", "Encrypt", "ID"} {
 		if v := d[k]; v != nil {
 			f.trailer[k] = v
 		}

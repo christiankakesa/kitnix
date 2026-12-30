@@ -261,7 +261,8 @@ func FuzzFilters(f *testing.F) {
 // FuzzOpen: any file gives an error, or pages that can be looked at.
 func FuzzOpen(f *testing.F) {
 	b, trailer := pdftest.Document([]pdftest.Page{{Content: pdftest.Text("a")}, {Content: "0 0 9 9 re f", Extra: "/Rotate 90"}}, "<< /Title (T) >>")
-	for _, data := range [][]byte{b.Classic(trailer), b.Packed(trailer), b.Classic(trailer)[:900], b.Classic(trailer + " /Encrypt 1 0 R")} {
+	for _, data := range [][]byte{b.Classic(trailer), b.Packed(trailer), b.Classic(trailer)[:900], b.Classic(trailer + " /Encrypt 1 0 R"),
+		encrypted(f, "r3"), encrypted(f, "r4-aes"), encrypted(f, "r6-packed")} {
 		f.Add(data)
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {

@@ -170,8 +170,19 @@ func info(ctx context.Context, src string, data []byte) (*core.Result, error) {
 		}
 	}
 	if f.Encrypted {
-		res.Lines = append(res.Lines, "encrypted: kx cannot read its text or its title")
+		d["locked"] = f.Locked != nil
+	}
+	if f.Locked != nil {
+		res.Lines = append(res.Lines, "encrypted: "+f.Locked.Error()+", and kx cannot read its text or its title")
 	} else {
+		if f.Encrypted {
+			d["may_copy"] = f.MayCopy()
+			line := "encrypted: opens without a password"
+			if !f.MayCopy() {
+				line += "; its author does not allow to copy text"
+			}
+			res.Lines = append(res.Lines, line)
+		}
 		line, err := texts(ctx, f, d)
 		if err != nil {
 			return nil, err

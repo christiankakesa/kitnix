@@ -58,8 +58,12 @@ func IsPDF(data []byte) bool {
 type File struct {
 	// Version is that of the format, such as "1.7".
 	Version string
-	// Encrypted says that the texts and the pictures cannot be read.
+	// Encrypted says that the file is encrypted. Many such files open without a
+	// password.
 	Encrypted bool
+	// Locked says why the texts and the pictures of an encrypted file cannot be
+	// read: ErrPassword, ErrUnsupported or ErrDamaged. It is nil if they can.
+	Locked error
 	// Rebuilt says that the table of the objects was missing or wrong, so that
 	// they were looked for.
 	Rebuilt bool
@@ -80,7 +84,8 @@ type File struct {
 	held      int         // bytes of the packs
 	left      int         // objects that may still be read
 	stop      error       // of the context or of a limit: nothing more is read
-	hidden    bool        // an object is encrypted, so that something is missing
+	hidden    bool        // an object cannot be decrypted, so that something is missing
+	keys      *keys       // of an encrypted file that is not locked
 	found     map[int]int // places of objects that were looked for
 	freed     []int       // objects that the table being read calls free
 	nodes     int         // of the page tree, visited so far
@@ -123,14 +128,21 @@ func Open(ctx context.Context, data []byte) (*File, error) {
 func (f *File) forget() {
 	f.places, f.trailer, f.objects = map[int]place{}, dict{}, map[int]object{}
 	f.loading, f.packs, f.held = map[int]bool{}, map[int]*pack{}, 0
-	f.hidden, f.Pages, f.Encrypted, f.Rebuilt, f.Damaged = false, nil, false, false, false
+	f.hidden, f.Pages, f.Rebuilt, f.Damaged = false, nil, false, false
+	f.Encrypted, f.Locked, f.keys = false, nil, nil
 	f.found, f.freed, f.nodes, f.forms, f.fonts = nil, nil, 0, map[drawing]shown{}, map[int]*font{}
 	f.layers = nil
 	f.steps, f.formDatas = 0, map[int][]byte{}
 }
 
-// PagesKnown is false if the pages of an encrypted file could not be counted.
+func (f *File) locked() bool { return f.Locked != nil }
+
+// PagesKnown is false if the pages of a locked file could not be counted.
 func (f *File) PagesKnown() bool { return !f.hidden }
+
+// MayCopy is false if the author of an encrypted file does not allow to copy
+// its text. This is a wish: it does not keep anybody from reading it.
+func (f *File) MayCopy() bool { return f.keys == nil || f.keys.mayCopy }
 
 // halt remembers an error that ends all reading, and reports whether it is
 // one.

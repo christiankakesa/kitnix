@@ -103,7 +103,8 @@ p1: twice, on two days.
   `********`.
 - **Limits:** 2,000,000 letters or 16 MB of text on one page; more gives exit code 8.
 - **Scans** have no text. kx does not read pictures.
-- **Encrypted** files give exit code 4, also those that open without a password.
+- **Encrypted** files that open without a password are read like any other. One that needs
+  a password, or whose encryption is not a standard one, gives exit code 4 and the reason.
 - With `--json`, `lines` has the `page` and `text` of each line; with `--find`, `found`
   has the `page`, `line`, `text` and `match`.
 
@@ -122,8 +123,10 @@ text: on 2 of 5 pages; none on pages 2:3,5
   looks like that. A page counts as having text also if the text is hidden, lies
   outside of the page, or is in a form field or a comment whose appearance is in the
   file. If a part of a page cannot be read and the rest has no text, kx names the page.
-- **Encrypted:** kx says so. The title cannot be read then, and in some files not even
-  the number of pages.
+- **Encrypted:** kx says so, and whether the author allows to copy text. If the file needs
+  a password, or its encryption is not a standard one, the title cannot be read, and in
+  some files not even the number of pages. With `--json`, `locked` is true then; else
+  `may_copy` tells what the author allows.
 - **Damaged:** if the table of the objects is wrong, kx looks for the objects itself and
   says so, as it does if some objects cannot be read. If pages are missing, it tells how
   many the file should have.
@@ -157,7 +160,7 @@ A PDF is recognised, whatever the server calls it, and shown as [`kx pdf text`](
 shows it, with the same notes; `-q` keeps them, as they say what is missing. `--find`
 gives the page of each match. With `--json`, each of the `lines` has a `page` and a
 `text`. kx needs the whole file: one larger than `--max-size` (10MB) gives exit code 8, and
-the message says which size is enough. One that is encrypted or damaged gives exit code 4,
+the message says which size is enough. One that is damaged or cannot be decrypted gives exit code 4,
 and can still be saved with `-o`. `--timeout` counts for the download, and again for
 reading the text. To read only some pages, save the file with `-o` and use
 `kx pdf text --pages`.

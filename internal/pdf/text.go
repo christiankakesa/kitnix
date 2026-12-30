@@ -109,7 +109,7 @@ type Source struct {
 
 // Text shows the text of a PDF, page by page, as kx pdf text does. The command
 // has the flags --timeout and --width, and those of find.New. It fails if there
-// is nothing to show: with exit code 4 if the file is encrypted or damaged, with
+// is nothing to show: with exit code 4 if the file is locked or damaged, with
 // 6 or 8 if it takes too long or is too large.
 func Text(ctx context.Context, in *core.Input, src Source) (*core.Result, error) {
 	if src.Look != nil {
@@ -125,8 +125,8 @@ func text(ctx context.Context, in *core.Input, src Source) (*core.Result, error)
 	}
 	name := src.Name
 	switch {
-	case f.Encrypted:
-		return nil, core.Errf(core.ExitPrecondition, "use a copy without encryption", "%s is encrypted: kx cannot read its text", name)
+	case f.Locked != nil:
+		return nil, core.Errf(core.ExitPrecondition, "use a copy without encryption", "%s is encrypted: %v, and kx cannot read its text", name, f.Locked)
 	case len(f.Pages) == 0:
 		return nil, core.Errf(core.ExitPrecondition, "", "%s: no page can be found", name)
 	}

@@ -62,7 +62,16 @@ func TestGolden(t *testing.T) {
 	if !found {
 		t.Fatal("no object 8")
 	}
+	encrypted := func(name string) []byte { // see TestEncrypted
+		data, err := os.ReadFile(filepath.Join("pdffile", "testdata", "encrypted", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
 	for name, data := range map[string][]byte{
+		"sealed.pdf":    encrypted("r6.pdf"),
+		"password.pdf":  encrypted("password-r6.pdf"),
 		"mixed.pdf":     mixed,
 		"report.pdf":    report.Packed(reportTrailer),
 		"form.pdf":      form.Classic(formTrailer),
@@ -94,6 +103,9 @@ func TestGolden(t *testing.T) {
 		{Name: "info_encrypted", Args: []string{"pdf", "info", "locked.pdf"}},
 		{Name: "info_encrypted_pages", Args: []string{"pdf", "info", "packed.pdf"}},
 		{Name: "info_encrypted_json", Args: []string{"pdf", "info", "packed.pdf", "--json"}},
+		{Name: "info_no_password", Args: []string{"pdf", "info", "sealed.pdf"}},
+		{Name: "info_no_password_json", Args: []string{"pdf", "info", "sealed.pdf", "--json"}},
+		{Name: "info_password", Args: []string{"pdf", "info", "password.pdf"}},
 		{Name: "info_unreadable_page", Args: []string{"pdf", "info", "odd.pdf"}},
 		{Name: "info_cut_off", Args: []string{"pdf", "info", "cut.pdf"}},
 		{Name: "info_cut_off_json", Args: []string{"pdf", "info", "cut.pdf", "--json"}},
@@ -126,6 +138,8 @@ func TestGolden(t *testing.T) {
 		{Name: "text_none", Args: []string{"pdf", "text", "scan.pdf"}},
 		{Name: "text_none_json", Args: []string{"pdf", "text", "scan.pdf", "--json"}},
 		{Name: "text_encrypted", Args: []string{"pdf", "text", "locked.pdf"}},
+		{Name: "text_no_password", Args: []string{"pdf", "text", "sealed.pdf"}},
+		{Name: "text_password", Args: []string{"pdf", "text", "password.pdf"}},
 		{Name: "text_unreadable_page", Args: []string{"pdf", "text", "odd.pdf"}},
 		{Name: "text_cut_off", Args: []string{"pdf", "text", "cut.pdf"}},
 		{Name: "text_not_a_pdf", Args: []string{"pdf", "text", "note.txt"}},
