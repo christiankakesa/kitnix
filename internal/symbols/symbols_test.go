@@ -44,7 +44,8 @@ func TestGolden(t *testing.T) {
 		{Name: "cpp_bare_name", Args: []string{"symbols", "example.cpp", "--name", "^~?Shape$"}},
 		{Name: "cpp_constructor", Args: []string{"symbols", "example.hpp", "example.cpp", "-k", "constructor"}},
 	}
-	for _, f := range []string{"example.go", "example.py", "example.rb", "example.rs", "example.ts", "example.js", "Example.java", "Example.cs", "example.php", "example.c", "example.hpp", "example.cpp", "example.zig", "example.blood"} {
+	cases = append(cases, testutil.Case{Name: "rattle_all", Args: []string{"symbols", "example.rt", "--all"}})
+	for _, f := range []string{"example.go", "example.py", "example.rb", "example.rs", "example.ts", "example.js", "Example.java", "Example.cs", "example.php", "example.c", "example.hpp", "example.cpp", "example.zig", "example.blood", "example.rt"} {
 		cases = append(cases, testutil.Case{Name: "file_" + f, Args: []string{"symbols", f}})
 	}
 	testutil.RunGolden(t, app.Registry(), dir, cases, nil)

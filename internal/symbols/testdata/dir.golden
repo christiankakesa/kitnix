@@ -134,6 +134,22 @@ example.rs rust, 44 lines
   35-37 pub fn helper() -> u8
 40 type Pair = (i32, i32);
 42-44 fn main()
+example.rt rattle, 69 lines
+11-15 pub struct Cart<T>
+17-20 pub enum Fault
+22 pub type Price = u64;
+24-30 pub trait Shelf
+  28-29 fn len(&self) -> usize
+32-40 impl<T> Shelf for Cart<T> as ByCount
+  35-39 fn len(&self) -> usize
+42-53 impl<T> Cart<T>
+  43-50 pub fn add(&mut self, item: T) -> Result<(), Fault>
+  52 final fn is_empty(&self) -> bool { self.count == 0 }
+55-59 asm fn copy(from: &[u8], to: &mut [u8])
+61 safe fn quiet() {}
+63-65 mod inner
+  64 pub fn deep() -> &'static str { "fn not_this() {" }
+67-69 macro_rules! twice
 example.ts typescript, 32 lines
 1-3 export interface Shape
   2 area(): number;
@@ -156,5 +172,5 @@ example.zig zig, 34 lines
   23-25 pub fn len(self: @This()) usize
 29 extern fn puts(s: [*:0]const u8) c_int;
 31-34 test "point"
-141 symbols in 16 files
+156 symbols in 17 files
 [exit 0]

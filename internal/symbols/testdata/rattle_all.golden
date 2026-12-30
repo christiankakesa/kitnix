@@ -1,0 +1,24 @@
+$ kx symbols example.rt --all
+example.rt rattle, 69 lines
+5 const LIMIT: usize = 16;
+6 static NAME: &str = "cart";
+8 ghost Total = { ℕ };
+11-15 pub struct Cart<T>
+17-20 pub enum Fault
+22 pub type Price = u64;
+24-30 pub trait Shelf
+  25 ghost State: { Type };
+  28-29 fn len(&self) -> usize
+32-40 impl<T> Shelf for Cart<T> as ByCount
+  33 ghost State = { List T };
+  35-39 fn len(&self) -> usize
+42-53 impl<T> Cart<T>
+  43-50 pub fn add(&mut self, item: T) -> Result<(), Fault>
+  52 final fn is_empty(&self) -> bool { self.count == 0 }
+55-59 asm fn copy(from: &[u8], to: &mut [u8])
+61 safe fn quiet() {}
+63-65 mod inner
+  64 pub fn deep() -> &'static str { "fn not_this() {" }
+67-69 macro_rules! twice
+20 symbols in 1 file
+[exit 0]

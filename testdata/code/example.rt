@@ -1,0 +1,69 @@
+//! Every kind of Rattle definition that kx symbols lists.
+ghost { from std.List use map };
+
+/* The most items that a cart holds. */
+const LIMIT: usize = 16;
+static NAME: &str = "cart";
+
+ghost Total = { ℕ };
+
+/// A cart, with a proof that it is never too full.
+pub struct Cart<T> {
+    items: Vec<T>,
+    count: usize,
+    ghost fits: { count ≤ 16 }
+}
+
+pub enum Fault {
+    Full,
+    Unknown(u8),
+}
+
+pub type Price = u64;
+
+pub trait Shelf {
+    ghost State: { Type };
+
+    #[total]
+    fn len(&self) -> usize
+        ensures { result ≡ length self.now };
+}
+
+impl<T> Shelf for Cart<T> as ByCount {
+    ghost State = { List T };
+
+    fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        self.count
+    }
+}
+
+impl<T> Cart<T> {
+    pub fn add(&mut self, item: T) -> Result<(), Fault>
+        requires { length self.now < 16 }
+        ensures* { length self.new ≡ length self.now + 1 }
+    {
+        prove! { count < 16 };
+        self.items.push(item);
+        Ok(())
+    }
+
+    final fn is_empty(&self) -> bool { self.count == 0 }
+}
+
+asm fn copy(from: &[u8], to: &mut [u8])
+    requires { length from.now ≤ length to.now }
+    for "x86-64-v3" { specs.copy_avx2 }
+{
+}
+
+safe fn quiet() {}
+
+mod inner {
+    pub fn deep() -> &'static str { "fn not_this() {" }
+}
+
+macro_rules! twice {
+    ($e:expr) => { $e + $e };
+}

@@ -217,8 +217,8 @@ internal/query/query.go go, 514 lines
 ```
 
 Then `kx read` the range you need. Languages: Go, Python, Ruby, Rust,
-TypeScript, JavaScript, Java, C#, PHP, C, C++, Zig and Blood. A `.h` file is
-read as C++.
+TypeScript, JavaScript, Java, C#, PHP, C, C++, Zig, Blood and Rattle. A `.h` file
+is read as C++.
 
 ## Limits
 
@@ -235,6 +235,8 @@ read as C++.
   does not say whether it is a method. The grammar is a pinned copy, and newer
   Blood syntax may show as `unparsed code from line N` (91 of the 6,551 files of
   the Blood repository, 2026-12-29).
+- Rattle's `ghost` items, which exist only for proofs, are listed with `--all`, as
+  constants. `.antt` files are not read.
 - Anonymous definitions (`export default function () {}`) and members of object
   literals have no name to show.
 - A file that takes tree-sitter over 10 seconds, or is one large syntax error,

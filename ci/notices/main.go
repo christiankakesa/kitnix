@@ -115,6 +115,7 @@ Contents
 		b.WriteString("  - tree-sitter grammars embedded by gotreesitter\n")
 	}
 	b.WriteString("  - tree-sitter-blood (the Blood grammar)\n")
+	b.WriteString("  - tree-sitter-rattle (the Rattle grammar)\n")
 	b.WriteString("  - Liberation Fonts 2.1.5 (subset, renamed KX Serif, KX Sans, KX Mono)\n")
 
 	goroot, err := exec.Command("go", "env", "GOROOT").Output()
@@ -159,6 +160,19 @@ external scanner. See internal/symbols/blood and ci/blood-grammar.sh.
 		return err
 	}
 	b.WriteString(normalize(mit))
+
+	section(&b, "tree-sitter-rattle", "https://github.com/fakhrul62/tree-sitter-rattle")
+	b.WriteString(`kx embeds parse tables generated from this grammar, which is built on
+tree-sitter-rust. See internal/symbols/rattle and ci/rattle-grammar.sh. Below
+are its NOTICE, its license and the license of tree-sitter-rust.
+`)
+	for _, name := range []string{"NOTICE", "LICENSE", "LICENSE.rust"} {
+		text, err := os.ReadFile(filepath.Join("internal", "symbols", "rattle", name))
+		if err != nil {
+			return err
+		}
+		b.WriteString("\n" + normalize(text))
+	}
 
 	section(&b, "Liberation Fonts 2.1.5", "https://github.com/liberationfonts/liberation-fonts")
 	b.WriteString(`kx embeds subsets of Liberation Serif, Sans and Mono (Regular and Bold),
