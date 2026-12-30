@@ -6,6 +6,7 @@ tasks with each of these:
 | Variant | The agent has |
 |---|---|
 | `none` | its own tools |
+| `mcp` | also kx, on the PATH and over MCP, but no instructions that name it |
 | `kx` | also kx, on the PATH and over MCP, and [its instructions](../../docs/agents/CLAUDE.md) |
 
 To compare other instructions, add a line to `variants` in `claude.go`.
@@ -66,6 +67,8 @@ first request of each variant, and fails if
 
 - the variant without kx is told of kx, or finds one in its shell;
 - another one is not told, or cannot call kx in the shell or over MCP;
+- a variant gets the instructions of kx without having them in `variants`, or the other
+  way round;
 - a run can see the files that another one left in `/tmp`, or this repository, which
   has the answers;
 - a right answer to a task is not found right;

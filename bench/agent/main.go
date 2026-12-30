@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command agent measures what kx changes for a coding agent: the same tasks,
-// done by Claude Code without kx, and with kx and its instructions. For each
+// done by Claude Code without kx, with kx alone, and with its instructions. For each
 // run it records tokens, turns, time, cost and whether a script finds the
 // result right. See README.md in this folder.
 //

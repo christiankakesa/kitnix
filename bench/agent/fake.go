@@ -108,7 +108,8 @@ func (q request) results() []string {
 
 // checkAll starts the agent once per variant against a fake API and shows what
 // it is sent. It fails when the variant without kx is told of kx or finds one,
-// or another one is not or does not. Then it does each task with the right
+// or another one is not or does not, and when a variant gets instructions that
+// it should not have, or none. Then it does each task with the right
 // answer, which must be found right, and once with a key that is refused,
 // which must stop the runs.
 func checkAll(ctx context.Context, o options, ts []task, vs []variant) error {
@@ -134,7 +135,7 @@ func checkAll(ctx context.Context, o options, ts []task, vs []variant) error {
 			{"Bash", fmt.Sprintf(`{"command":"command -v kx || echo no-kx-here; test ! -e %s || echo shared-tmp; test ! -e %s/bench || echo sees-answers; echo $PWD $OLDPWD","description":"Look for kx"}`, left.Name(), o.root)},
 			{"Write", `{"file_path":"new.txt","content":"text"}`},
 		}
-		if v.instructions != "" {
+		if v.kx {
 			api.script = append(api.script, call{"ToolSearch", `{"query":"select:mcp__kx__read"}`}, call{"mcp__kx__read", `{"file":["new.txt"]}`})
 		}
 		if err := checkVariant(ctx, o, v, api); err != nil {
@@ -223,10 +224,13 @@ func checkVariant(ctx context.Context, o options, v variant, api *fakeAPI) error
 	}
 	fmt.Printf("%-6s first request %6d bytes: system %d, messages %d, %d tools %d (%d of kx); model %s, claude %s, kx server %t\n",
 		v.name, main.bytes, len(main.System), len(main.Messages), len(main.Tools), tools, kxTools, main.Model, p.Claude, p.kxServer)
-	want := v.instructions != ""
+	want := v.kx
 	told := strings.Contains(string(main.System)+string(main.Messages), "kx") || kxTools > 0
 	if told != want || p.kxServer != want {
 		return fmt.Errorf("told of kx: %t, kx server: %t, want both %t", told, p.kxServer, want)
+	}
+	if got := strings.Contains(string(main.System)+string(main.Messages), "This project uses **kx**"); got != (v.instructions != "") {
+		return fmt.Errorf("has the instructions of kx: %t, want %t", got, !got)
 	}
 	rs := last.results()
 	if len(rs) != len(api.script) {
