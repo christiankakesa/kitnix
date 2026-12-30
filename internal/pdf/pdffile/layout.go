@@ -35,7 +35,7 @@ func (f *File) PageText(ctx context.Context, p *Page) (PageText, error) {
 	if f.halt(ctx.Err()); f.stop != nil {
 		return PageText{}, f.stop
 	}
-	if f.Encrypted {
+	if f.locked() {
 		return PageText{Broken: true}, nil
 	}
 	data, whole := f.content(ctx, p)

@@ -171,7 +171,7 @@ const (
 // none.
 func (f *File) Text(ctx context.Context, p *Page) (Text, error) {
 	f.halt(ctx.Err())
-	if f.Encrypted || f.stop != nil {
+	if f.locked() || f.stop != nil {
 		return UnknownText, f.stop
 	}
 	data, whole := f.content(ctx, p)
@@ -522,11 +522,11 @@ func readable(b ...byte) bool {
 // About is what a file says about itself. Any of it may be missing, or wrong.
 type About struct{ Title, Author, Subject, Creator, Producer string }
 
-// About reads what the file says about itself. In an encrypted file, it cannot
-// be read.
+// About reads what the file says about itself. In a locked file, it cannot be
+// read.
 func (f *File) About(ctx context.Context) (About, error) {
 	var a About
-	if f.Encrypted {
+	if f.locked() {
 		return a, f.stop
 	}
 	d := f.dict(ctx, f.trailer["Info"])

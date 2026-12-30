@@ -27,7 +27,9 @@ type (
 // stream is a dictionary with data, still encoded.
 type stream struct {
 	dict
-	data []byte
+	data   []byte
+	id     ref
+	sealed bool // the data is encrypted
 }
 
 const (

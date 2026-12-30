@@ -41,15 +41,38 @@ func (f *File) decode(ctx context.Context, s *stream) (data []byte, whole bool, 
 		}
 	}
 	params := f.resolve(ctx, s.dict["DecodeParms"])
-	data, whole = s.data, true
-	for i, n := range filters {
-		if full := shortNames[n]; full != "" {
-			n = full
-		}
+	paramsOf := func(i int) dict {
 		p, _ := params.(dict)
 		if a, ok := params.(array); ok && i < len(a) {
 			p, _ = f.resolve(ctx, a[i]).(dict)
 		}
+		return p
+	}
+	data, whole = s.data, true
+	done := 0 // filters
+	if s.sealed {
+		m := f.keys.streams
+		if len(filters) > 0 && filters[0] == "Crypt" { // this one says how
+			n, _ := f.resolve(ctx, paramsOf(0)["Name"]).(name)
+			known := n == ""
+			if m = plain; !known {
+				m, known = f.keys.named[n]
+			}
+			if !known {
+				return nil, false, unsupported("encryption method %s", short(n))
+			}
+			done = 1
+		}
+		data, whole = decrypt(m, f.keys.key(m, s.id), data)
+	}
+	for i, n := range filters {
+		if i < done {
+			continue
+		}
+		if full := shortNames[n]; full != "" {
+			n = full
+		}
+		p := paramsOf(i)
 		number := func(key name, otherwise int) int {
 			if v, ok := f.resolve(ctx, p[key]).(int64); ok && v >= 0 && v <= maxNumber {
 				return int(v)

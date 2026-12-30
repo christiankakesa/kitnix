@@ -114,7 +114,8 @@ func (f *File) readAt(ctx context.Context, num, at int) (object, bool) {
 	if n, ok := l.plainInt(); !ok || n != num {
 		return nil, false
 	}
-	if _, ok := l.plainInt(); !ok {
+	gen, ok := l.plainInt()
+	if !ok {
 		return nil, false
 	}
 	l.space()
@@ -130,6 +131,12 @@ func (f *File) readAt(ctx context.Context, num, at int) (object, bool) {
 	if _, ok := o.(word); ok { // "endobj": nothing in it
 		return nil, true
 	}
+	id := ref{num, gen}
+	if f.keys != nil {
+		if o = f.decryptTexts(ctx, o, id); f.stop != nil {
+			return nil, false
+		}
+	}
 	d, ok := o.(dict)
 	if !ok {
 		return o, true
@@ -138,7 +145,7 @@ func (f *File) readAt(ctx context.Context, num, at int) (object, bool) {
 	if !bytes.HasPrefix(l.b[l.pos:], []byte("stream")) {
 		return d, true
 	}
-	return &stream{d, f.streamData(ctx, d, l.pos+len("stream"))}, true
+	return &stream{d, f.streamData(ctx, d, l.pos+len("stream")), id, f.keys != nil && d["Type"] != name("XRef")}, true
 }
 
 // streamData finds the data of a stream. Its length may be missing or wrong,
@@ -167,7 +174,7 @@ func (f *File) streamData(ctx context.Context, d dict, at int) []byte {
 
 // unpack reads an object of an object stream.
 func (f *File) unpack(ctx context.Context, num int, p place) (object, bool) {
-	if f.Encrypted {
+	if f.locked() {
 		f.hidden = true
 		return nil, true
 	}

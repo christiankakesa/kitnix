@@ -1,3 +1,3 @@
 $ kx http get $URL/locked.pdf --json
-{"ok":true,"exit":4,"data":{"binary":true,"bytes":634,"content_type":"application/pdf","ms":N,"note":"the PDF is encrypted: kx cannot read its text","status":200,"truncated":false,"url":"$URL/locked.pdf"}}
+{"ok":true,"exit":4,"data":{"binary":true,"bytes":634,"content_type":"application/pdf","ms":N,"note":"the PDF is encrypted: encryption version 0 is not supported, and kx cannot read its text","status":200,"truncated":false,"url":"$URL/locked.pdf"}}
 [exit 4]
