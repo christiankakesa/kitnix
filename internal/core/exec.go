@@ -23,6 +23,10 @@ type Env struct {
 	Dir   string
 	Mode  Mode
 	Whole bool // the caller wants all the data, see Input.WholeData
+	// MaxMemory is how many bytes a query or a PDF may take, see MaxMemory;
+	// 0: what the command allows by itself. The conditions of kx ws (--until,
+	// --wait-for) have no limit but its --timeout.
+	MaxMemory uint64
 }
 
 // Exec parses argv ([command, args...]) and runs the command.
@@ -62,6 +66,9 @@ func RunInput(ctx context.Context, in *Input, env Env) Outcome {
 	in.Stdin, in.Dir, in.Whole = env.Stdin, env.Dir, env.Whole
 	if in.Mode == ModeCLI {
 		in.Mode = env.Mode
+	}
+	if env.MaxMemory > 0 {
+		ctx = context.WithValue(ctx, maxMemoryKey{}, env.MaxMemory)
 	}
 	res, err := safeRun(ctx, in)
 	if err != nil {

@@ -364,7 +364,7 @@ func prefetch(ctx context.Context, s *Source, size int) (<-chan block, func([]fl
 	}
 	done := make(chan struct{})
 	finished := make(chan struct{})
-	go func() {
+	go func() { // no guard: Source.Read, where the decoders are, recovers
 		defer close(finished)
 		defer close(out)
 		for {

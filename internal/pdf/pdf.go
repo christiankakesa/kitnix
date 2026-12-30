@@ -5,6 +5,7 @@
 package pdf
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -97,14 +98,15 @@ func limited(ctx context.Context, in *core.Input, name, action, fewer string, wo
 		ctx, cancel = context.WithTimeout(ctx, limit)
 		defer cancel()
 	}
-	ctx, stop := core.LimitMemory(ctx, maxMemory)
+	most := cmp.Or(core.MaxMemory(ctx), maxMemory)
+	ctx, stop := core.LimitMemory(ctx, most)
 	defer stop()
 	res, err := work(ctx)
 	switch {
 	case err == nil:
 		return res, nil
 	case errors.Is(context.Cause(ctx), core.ErrMemory):
-		return nil, core.Errf(core.ExitLimit, fewer, "%s: reading it takes over %s of memory", name, fsx.HumanSize(maxMemory))
+		return nil, core.Errf(core.ExitLimit, fewer, "%s: reading it takes over %s of memory", name, fsx.HumanSize(int64(most)))
 	case errors.Is(err, context.DeadlineExceeded):
 		next := "raise --timeout"
 		if fewer != "" {

@@ -3,6 +3,7 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"runtime/debug"
 	"strings"
@@ -10,17 +11,36 @@ import (
 
 // Version is set at build time with -ldflags "-X github.com/christiankakesa/kitnix/internal/core.Version=…"
 // (make build, make dist). Without it, as after
-// `go install github.com/christiankakesa/kitnix/cmd/kx@v0.1.0`, it is the
-// module version Go recorded in the binary.
+// `go install github.com/christiankakesa/kitnix/cmd/kx@v0.1.0` or in another
+// program, it is the module version Go recorded in the binary.
 var Version = "dev"
+
+const modulePath = "github.com/christiankakesa/kitnix"
 
 func init() {
 	if Version != "dev" {
 		return
 	}
-	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
-		Version = bi.Main.Version
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		Version = cmp.Or(moduleVersion(bi), Version)
 	}
+}
+
+// moduleVersion is the version of the module of kx in a program, which can be
+// another one than kx. It is empty if it is not known, as for a local copy.
+func moduleVersion(bi *debug.BuildInfo) string {
+	for _, m := range append([]*debug.Module{&bi.Main}, bi.Deps...) {
+		if m.Path != modulePath {
+			continue
+		}
+		if m.Replace != nil {
+			m = m.Replace
+		}
+		if m.Version != "(devel)" {
+			return m.Version
+		}
+	}
+	return ""
 }
 
 // GeneralHelp is `kx help`. It must stay within 30 lines (tested).

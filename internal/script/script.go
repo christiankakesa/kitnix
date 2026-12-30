@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"reflect"
 	"regexp"
@@ -63,9 +62,6 @@ func init() {
 	delete(symbols.Symbols["os/os"], "FindProcess")
 	delete(symbols.Symbols["os/os"], "Process") // os.Process{Pid: n} needs no FindProcess
 	delete(symbols.Symbols["os/os"], "ProcAttr")
-	// yaegi reports some internal failures with log.Panic, which would print a
-	// stray timestamped line on stderr; the panic itself is still reported.
-	log.SetOutput(io.Discard)
 }
 
 // Packages lists the import paths available to scripts (besides "kx").

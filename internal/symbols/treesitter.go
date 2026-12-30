@@ -202,7 +202,9 @@ func tsFor(name string) func(context.Context, []byte) ([]Symbol, error) {
 		p := ts.NewParser(o.Language())
 		var stop uint32
 		p.SetCancellationFlag(&stop)
-		defer context.AfterFunc(ctx, func() { atomic.StoreUint32(&stop, 1) })()
+		defer context.AfterFunc(ctx, func() { // no guard: it only sets a number
+			atomic.StoreUint32(&stop, 1)
+		})()
 		p.SetTimeoutMicros(uint64(parseTime.Microseconds()))
 		tree, err := p.Parse(src)
 		if err != nil {

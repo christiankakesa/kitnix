@@ -12,6 +12,16 @@ import (
 // ErrMemory is the cause of a context that LimitMemory ended.
 var ErrMemory = errors.New("too much memory")
 
+type maxMemoryKey struct{}
+
+// MaxMemory is the limit for LimitMemory that the program set for this call with
+// Env.MaxMemory, or 0. It is for a program that uses much memory itself: Go
+// cannot tell whose memory it is, so all of it counts.
+func MaxMemory(ctx context.Context) uint64 {
+	n, _ := ctx.Value(maxMemoryKey{}).(uint64)
+	return n
+}
+
 // LimitMemory returns a context that ends when the memory in use grew by more
 // than max bytes, for work whose size nobody can tell in advance. Go cannot
 // recover from running out of memory: in kx mcp, that would end every other
@@ -19,7 +29,7 @@ var ErrMemory = errors.New("too much memory")
 func LimitMemory(ctx context.Context, maxBytes uint64) (limited context.Context, stop func()) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	before := heap()
-	go func() {
+	go func() { // no guard: it only reads a number
 		tick := time.NewTicker(20 * time.Millisecond)
 		defer tick.Stop()
 		for {

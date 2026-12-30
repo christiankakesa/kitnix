@@ -17,7 +17,9 @@ var peekNamedPipe = syscall.NewLazyDLL("kernel32.dll").NewProc("PeekNamedPipe")
 // from it, maybe forever (go.dev/issue/75949): no answer in time is a no.
 func givesText(f *os.File) bool {
 	answer := make(chan bool, 1)
-	go func() { answer <- hasText(f) }()
+	go func() { // no guard: it only asks the system
+		answer <- hasText(f)
+	}()
 	select {
 	case yes := <-answer:
 		return yes

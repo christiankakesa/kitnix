@@ -5,6 +5,8 @@
 package main
 
 import (
+	"io"
+	"log"
 	"os"
 
 	"github.com/christiankakesa/kitnix/internal/app"
@@ -13,6 +15,9 @@ import (
 )
 
 func main() {
+	// yaegi reports some internal failures with log.Panic, which would print a
+	// stray timestamped line on stderr; the panic itself is still reported.
+	log.SetOutput(io.Discard)
 	reg := app.Registry()
 	if script.Child(reg) {
 		return // it ran a script for another kx

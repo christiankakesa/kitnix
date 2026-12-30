@@ -58,7 +58,7 @@ func Text(ctx context.Context, src string, vars []Binding, next string) (string,
 		}
 		return "", err
 	}
-	most, err := memoryLimit()
+	most, err := memoryLimit(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -76,7 +76,7 @@ func Text(ctx context.Context, src string, vars []Binding, next string) (string,
 		}
 	}
 	if errors.Is(context.Cause(ctx), core.ErrMemory) {
-		return "", memoryErr(most)
+		return "", memoryErr(ctx, most)
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return "", core.Errf(core.ExitTimeout, "narrow the expression, or raise --timeout", "%s: timed out", core.Quote(src))

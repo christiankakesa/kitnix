@@ -212,7 +212,9 @@ func fetch(ctx context.Context, a asset, dir string) (file *os.File, err error) 
 	}()
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	stalled := time.AfterFunc(stallTime, func() { cancel(fmt.Errorf("nothing arrived for %s", stallTime)) })
+	stalled := time.AfterFunc(stallTime, func() { // no guard: it only cancels
+		cancel(fmt.Errorf("nothing arrived for %s", stallTime))
+	})
 	defer stalled.Stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.URL, nil)
 	if err != nil {
