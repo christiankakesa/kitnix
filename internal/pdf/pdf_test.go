@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/pdf/pdftest"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
@@ -26,6 +28,20 @@ func reportPages() []pdftest.Page {
 			Extra: "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [144 /quoteright] >> >> >> >>"},
 		{Content: start + "(Formula: ) Tj <0102> Tj 700 0 Td (far away) Tj ET"},
 		{Content: start + "(End) Tj ET"},
+	}
+}
+
+// Another program sets how much memory the work on one file may take.
+func TestMemoryOfTheProgram(t *testing.T) {
+	doc, trailer := pdftest.Document([]pdftest.Page{{Content: strings.Repeat("0 0 m\n", 5_000_000)}}, "")
+	file := filepath.Join(t.TempDir(), "long.pdf")
+	if err := os.WriteFile(file, doc.Classic(trailer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC() // what the test left counts until then
+	o := core.Exec(t.Context(), app.Registry(), []string{"pdf", "info", file}, core.Env{MaxMemory: 1 << 20})
+	if o.Code != core.ExitLimit || !strings.Contains(o.Stderr, "takes over 1.0 MB of memory") {
+		t.Errorf("exit %d\n%s%s", o.Code, o.Stdout, o.Stderr)
 	}
 }
 

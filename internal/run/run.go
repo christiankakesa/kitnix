@@ -60,6 +60,7 @@ type Options struct {
 	Tail    int
 	Save    string // keep the full output here; "" = temp file, kept only if output was cut
 	Width   int    // lines longer than this will be cut, see core.Clipped
+	crashAt int    // for a test, see collector
 }
 
 // Outcome of a run.
@@ -183,10 +184,11 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 		logErr = logFile.Truncate(0) // now that the program runs, its output replaces an older one
 	}
 
-	col := &collector{head: o.Head, tail: o.Tail, log: bufio.NewWriter(logFile)}
+	col := &collector{head: o.Head, tail: o.Tail, log: bufio.NewWriter(logFile), crashAt: o.crashAt}
 	done := make(chan struct{})
+	var crash error // to be read when done is closed
 	go func() {
-		col.consume(pr)
+		crash = col.consumeAll(pr) // no guard: consumeAll has it
 		close(done)
 	}()
 	waitErr := cmd.Wait()
@@ -201,6 +203,14 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 		<-done
 	}
 	pr.Close()
+	if crash != nil {
+		_ = col.log.Flush() // what came before the crash
+		logFile.Close()
+		e := core.AsError(crash)
+		e.Msg += "; the program itself ran"
+		e.Next = "check what the program did before you run it again; the start of its output: " + logPath + "; " + e.Next
+		return nil, e
+	}
 	// The writer keeps its first error, so Flush also reports earlier ones.
 	logErr = errors.Join(logErr, col.log.Flush(), logFile.Close())
 
@@ -246,6 +256,7 @@ type collector struct {
 	kept       int // bytes in headLines and ring
 	log        *bufio.Writer
 	maxLine    int // a longer line goes to the log in parts; 0 = maxLineBytes
+	crashAt    int // the line at which it panics, for a test; 0 = none
 }
 
 const (
@@ -253,6 +264,16 @@ const (
 	maxKeptBytes = 64 << 20 // the most memory for the lines to show
 	longPrefix   = 64 << 10 // what is kept of a line over one of these limits
 )
+
+// consumeAll is consume, whose panic it returns as an error. Even then it reads r
+// to its end: the program that writes there would wait forever.
+func (c *collector) consumeAll(r io.Reader) error {
+	crash := core.Guard("kx run", func() { c.consume(r) })
+	if crash != nil {
+		_, _ = io.Copy(io.Discard, r)
+	}
+	return crash
+}
 
 // consume reads r to its end, UTF-16 as well as UTF-8. The log gets every line
 // whole, whatever its length.
@@ -330,7 +351,9 @@ func clean(raw []byte) string {
 
 // keep counts a line and holds it if it may be shown.
 func (c *collector) keep(line string) {
-	c.n++
+	if c.n++; c.n == c.crashAt {
+		panic("a test wants this")
+	}
 	inHead := len(c.headLines) < c.head
 	if !inHead && c.tail == 0 {
 		return

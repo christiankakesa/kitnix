@@ -5,8 +5,14 @@ package run
 import (
 	"bufio"
 	"bytes"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/christiankakesa/kitnix/internal/core"
 )
 
 func collect(in string, maxLine, tail int) (*collector, string) {
@@ -39,6 +45,45 @@ func TestLongLinesInLog(t *testing.T) {
 				t.Errorf("%s, max %d: %d lines, want %d", c.name, maxLine, got.n, want)
 			}
 		}
+	}
+}
+
+// A bug while the output is read is the error of the call, and the output is
+// still read to its end.
+func TestConsumeAllCrash(t *testing.T) {
+	r := strings.NewReader(strings.Repeat("a line\n", 100_000))
+	var e *core.Error
+	if err := (&collector{head: 1, tail: 1}).consumeAll(r); !errors.As(err, &e) || e.Code != core.ExitInternal { // it has no log
+		t.Errorf("error %v, want exit %d", err, core.ExitInternal)
+	}
+	if r.Len() != 0 {
+		t.Errorf("%d bytes were not read", r.Len())
+	}
+	c := &collector{head: 1, tail: 1, log: bufio.NewWriter(io.Discard)}
+	if err := c.consumeAll(strings.NewReader("a\nb\n")); err != nil || c.n != 2 {
+		t.Errorf("%d lines, error %v", c.n, err)
+	}
+}
+
+// The program ran, so the error says that, and where its output is.
+func TestRunCrash(t *testing.T) {
+	t.Setenv("KX_TEST_HELPER", "lines:5000")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(t.TempDir(), "out.log")
+	_, err = Run(t.Context(), Options{Args: []string{self}, Head: 1, Tail: 1, Save: log, crashAt: 4})
+	var e *core.Error
+	if !errors.As(err, &e) || e.Code != core.ExitInternal {
+		t.Fatalf("error %v, want exit %d", err, core.ExitInternal)
+	}
+	if !strings.Contains(e.Msg, "the program itself ran") || !strings.Contains(e.Next, log) {
+		t.Errorf("error %s\nnext %s", e.Msg, e.Next)
+	}
+	b, err := os.ReadFile(log)
+	if want := "line 1\nline 2\nline 3\nline 4\n"; err != nil || string(b) != want {
+		t.Errorf("the log has %q, want %q (%v)", b, want, err)
 	}
 }
 

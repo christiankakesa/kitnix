@@ -155,7 +155,10 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := talk(session, c, o)
+	s, err := talk(session, c, o)
+	if err != nil {
+		return nil, err
+	}
 	s.took = time.Since(start)
 	return present(ctx, in, o, s)
 }
@@ -195,18 +198,26 @@ func parseURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// talk sends the messages while it collects the answers, then closes c.
-func talk(ctx context.Context, c *conn, o options) *session {
+// talk sends the messages while it collects the answers, then closes c. The error
+// is a crash: a bug in kx.
+func talk(ctx context.Context, c *conn, o options) (*session, error) {
 	s := &session{matched: -1}
 	type item struct {
 		m   message
 		err error
 	}
 	items := make(chan item)
+	// Each is to be read when its goroutine has ended. Closing the connection then
+	// ends the others.
+	var readCrash, sendCrash, closeCrash error
 	go func() {
 		defer close(items)
 		for {
-			m, err := c.next()
+			var m message
+			var err error
+			if readCrash = core.Guard("kx ws (reading)", func() { m, err = c.next() }); readCrash != nil {
+				err = readCrash
+			}
 			items <- item{m, err}
 			if err != nil {
 				return
@@ -220,18 +231,37 @@ func talk(ctx context.Context, c *conn, o options) *session {
 	sending := make(chan struct{})
 	go func() {
 		defer close(sending)
-		for i, m := range o.send {
-			if o.turns != nil {
-				o.turns.send(i)
+		sendCrash = core.Guard("kx ws (sending)", func() {
+			for i, m := range o.send {
+				if o.turns != nil {
+					o.turns.send(i)
+				}
+				if writeErr = c.write(opText, []byte(m)); writeErr != nil {
+					return // the reader sees the lost connection
+				}
+				sent.Add(1)
+				if o.turns != nil && i < o.turns.last() && !o.turns.wait(i) {
+					return
+				}
 			}
-			if writeErr = c.write(opText, []byte(m)); writeErr != nil {
-				return // the reader sees the lost connection
-			}
-			sent.Add(1)
-			if o.turns != nil && i < o.turns.last() && !o.turns.wait(i) {
-				return
-			}
+		})
+		if sendCrash != nil {
+			_ = c.rwc.Close() // the reader sees that, too
 		}
+	}()
+
+	noMore := sync.OnceFunc(func() {
+		if o.turns != nil {
+			close(o.turns.quit)
+		}
+	})
+	// Neither of the two stays behind, also when this one crashes.
+	defer func() {
+		noMore()
+		_ = c.rwc.Close()
+		for range items { // lets the reader end
+		}
+		<-sending
 	}()
 
 	open := true // no error from the reader yet
@@ -294,15 +324,15 @@ func talk(ctx context.Context, c *conn, o options) *session {
 			}
 		}
 	}
-	if o.turns != nil {
-		close(o.turns.quit)
-	}
-	force := time.AfterFunc(closeWait, func() { _ = c.rwc.Close() })
+	noMore()
+	force := time.AfterFunc(closeWait, func() { // no guard: it only closes the connection
+		_ = c.rwc.Close()
+	})
 	defer force.Stop()
 	closing := make(chan struct{})
 	go func() {
 		defer close(closing)
-		c.sendClose(closeCode(s.err))
+		closeCrash = core.Guard("kx ws (closing)", func() { c.sendClose(closeCode(s.err)) })
 	}()
 	if open {
 		for it := range items {
@@ -316,6 +346,9 @@ func talk(ctx context.Context, c *conn, o options) *session {
 	for range items { // lets the reader end
 	}
 	<-sending
+	if err := cmp.Or(readCrash, sendCrash, closeCrash); err != nil {
+		return nil, err
+	}
 	s.sent = int(sent.Load())
 	// A step that is missing is not a success, however well the rest went.
 	if early := s.stop == stopCount || s.stop == stopUntil || s.stop == stopReplies; early && o.turns != nil && s.sent < len(o.send) {
@@ -326,7 +359,7 @@ func talk(ctx context.Context, c *conn, o options) *session {
 			s.stop, s.err = stopError, writeErr
 		}
 	}
-	return s
+	return s, nil
 }
 
 func stopFor(err error) string {

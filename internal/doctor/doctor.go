@@ -51,14 +51,18 @@ func Check(ctx context.Context, tools []exttool.Tool) []Status {
 		go func() {
 			defer wg.Done()
 			s := Status{Name: t.Name, UsedBy: t.UsedBy}
-			p, err := exttool.Find(t)
-			if err != nil {
-				s.Install = installHint(t)
-				if !errors.Is(err, exttool.ErrNotFound) {
-					s.Problem = err.Error()
+			if crash := core.Guard("kx doctor", func() {
+				p, err := exttool.Find(t)
+				if err != nil {
+					s.Install = installHint(t)
+					if !errors.Is(err, exttool.ErrNotFound) {
+						s.Problem = err.Error()
+					}
+				} else {
+					s.Found, s.Path, s.Version = true, p, exttool.Version(ctx, t, p)
 				}
-			} else {
-				s.Found, s.Path, s.Version = true, p, exttool.Version(ctx, t, p)
+			}); crash != nil {
+				s.Problem = crash.Error()
 			}
 			out[i] = s
 		}()

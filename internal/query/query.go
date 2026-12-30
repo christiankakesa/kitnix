@@ -259,7 +259,7 @@ func Run(ctx context.Context, values []any, o Options) (*Output, error) { // any
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
-	most, err := memoryLimit()
+	most, err := memoryLimit(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +293,7 @@ loop:
 		}
 	}
 	if errors.Is(context.Cause(ctx), core.ErrMemory) {
-		return nil, memoryErr(most)
+		return nil, memoryErr(ctx, most)
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, core.Errf(core.ExitTimeout, "narrow the query, or raise --timeout",
@@ -304,7 +304,10 @@ loop:
 }
 
 // memoryLimit is how many bytes a query may use.
-func memoryLimit() (uint64, error) {
+func memoryLimit(ctx context.Context) (uint64, error) {
+	if n := core.MaxMemory(ctx); n > 0 {
+		return n, nil
+	}
 	s := os.Getenv("KX_MAX_MEMORY")
 	if s == "" {
 		return maxMemory, nil
@@ -316,9 +319,12 @@ func memoryLimit() (uint64, error) {
 	return uint64(gb * (1 << 30)), nil
 }
 
-func memoryErr(most uint64) error {
-	return core.Errf(core.ExitLimit, "narrow the query: let it print results one by one instead of collecting them in an array; or set KX_MAX_MEMORY to more GB",
-		"the query needs more than %s of memory", fsx.HumanSize(int64(most)))
+func memoryErr(ctx context.Context, most uint64) error {
+	next := "narrow the query: let it print results one by one instead of collecting them in an array"
+	if core.MaxMemory(ctx) == 0 {
+		next += "; or set KX_MAX_MEMORY to more GB"
+	}
+	return core.Errf(core.ExitLimit, next, "the query needs more than %s of memory", fsx.HumanSize(int64(most)))
 }
 
 // Result pages a query output. hint is a command that shows the input shape.
