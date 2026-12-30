@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/tooldesc"
 )
 
 // A call that runs for long says so to a client that asks for it, and to no
@@ -28,7 +29,7 @@ func TestProgress(t *testing.T) {
 		}
 	}}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "kx", Version: "1"}, nil)
-	srv.AddTool(&mcp.Tool{Name: slow.Name, InputSchema: Schema(slow, 200)}, handler(slow, 200, every))
+	srv.AddTool(&mcp.Tool{Name: slow.Name, InputSchema: tooldesc.Schema(slow, 200)}, handler(slow, 200, every))
 
 	var mu sync.Mutex
 	var got []*mcp.ProgressNotificationParams
@@ -92,7 +93,7 @@ func TestProgress(t *testing.T) {
 
 	// The messages end with stop, not with the context of the call.
 	var before, after int
-	srv.AddTool(&mcp.Tool{Name: "stopped", InputSchema: Schema(slow, 200)}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	srv.AddTool(&mcp.Tool{Name: "stopped", InputSchema: tooldesc.Schema(slow, 200)}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		stop := stillRunning(ctx, req, every)
 		for range 500 { // up to 10 s: a busy computer may need long for the first one
 			if count() > n {

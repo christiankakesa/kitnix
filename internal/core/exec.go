@@ -15,6 +15,12 @@ type Outcome struct {
 	Stdout string
 	Stderr string
 	Code   int
+	// Cut says that there is more than Stdout has: what "truncated" says with
+	// --json. Next is the call for the next page, if there are pages. The text can
+	// name another call for the rest, such as kx read with the log of a run; then
+	// Next is nil.
+	Cut  bool
+	Next *Call
 }
 
 // Env carries what a mode passes to every command.
@@ -74,7 +80,7 @@ func RunInput(ctx context.Context, in *Input, env Env) Outcome {
 	if err != nil {
 		return errOutcome(in.JSON, err)
 	}
-	return Outcome{Stdout: Render(in, res), Code: res.Exit}
+	return Render(in, res)
 }
 
 func safeRun(ctx context.Context, in *Input) (res *Result, err error) {

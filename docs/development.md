@@ -31,6 +31,7 @@ input and render the result, so all three print the same text.
 
 Layout: `cmd/kx` (entry point), `internal/core` (command contract, parsing,
 rendering, exit codes), `internal/{cli,mcpserver,script}` (the three modes),
+`internal/tooldesc` (the commands as tools for a model),
 `internal/<command>` (one package per command), `internal/{fsx,gitignore,exttool}`
 (shared helpers), `testdata/` (test trees and fixtures; `testdata/libwebp`
 is generated), `ci/` (the development image, CI script and Go tools:

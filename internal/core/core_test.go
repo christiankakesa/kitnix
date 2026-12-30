@@ -154,9 +154,34 @@ func TestRenderByteCap(t *testing.T) {
 	for range 200 {
 		r.Lines = append(r.Lines, strings.Repeat("z", 299))
 	}
-	out := core.Render(in, r)
-	if len(out) > core.MaxBytes+200 || !strings.Contains(out, "output cut at 32 KiB") {
-		t.Errorf("len=%d, tail=%q", len(out), out[len(out)-120:])
+	o := core.Render(in, r)
+	if out := o.Stdout; !o.Cut || len(out) > core.MaxBytes+200 || !strings.Contains(out, "output cut at 32 KiB") {
+		t.Errorf("cut %t, len=%d, tail=%q", o.Cut, len(out), out[len(out)-120:])
+	}
+}
+
+// A line that is clipped at the width is not a cut output. One that the size of an
+// output shortens is: the caller asked for more of it.
+func TestRenderCutLine(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		res  core.Result
+		want bool
+	}{
+		{"Render_line_over_the_width_is_clipped", core.Result{Lines: []string{strings.Repeat("z", 900)}}, false},
+		{"Render_line_over_the_size_is_cut", core.Result{Lines: []string{strings.Repeat("z", core.MaxBytes+9)}, Width: 1 << 20}, true},
+		{"Render_lines_after_the_last_item_are_cut", core.Result{Page: core.OffsetPage("items", 0, 1, 1, 0),
+			Lines: []string{"item", strings.Repeat("z", core.MaxBytes-7), "z"}, Width: 1 << 20}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			in, err := core.ParseArgs(testCmd(), []string{"A"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if o := core.Render(in, &tt.res); o.Cut != tt.want {
+				t.Errorf("cut is %t; the text ends with %q", o.Cut, o.Stdout[max(0, len(o.Stdout)-100):])
+			}
+		})
 	}
 }
 
@@ -167,7 +192,7 @@ func TestRenderByteCapPerLine(t *testing.T) {
 	for range 200 {
 		r.Lines = append(r.Lines, strings.Repeat("z", 299))
 	}
-	out := core.Render(in, r)
+	out := core.Render(in, r).Stdout
 	shown := strings.Count(out, strings.Repeat("z", 299))
 	want := fmt.Sprintf("items 11-%d of 500 shown. next: ", 10+shown)
 	if shown >= 200 || !strings.Contains(out, want) || !strings.Contains(out, fmt.Sprintf("--offset %d", 10+shown)) {
@@ -202,7 +227,7 @@ func TestRenderPastEnd(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			in := &core.Input{Offset: 9, Limit: 5, Mode: c.mode, JSON: c.json}
-			out := core.Render(in, &core.Result{Data: []string{}, Page: core.OffsetPage("lines", c.start, c.total, c.total, 0)})
+			out := core.Render(in, &core.Result{Data: []string{}, Page: core.OffsetPage("lines", c.start, c.total, c.total, 0)}).Stdout
 			if strings.Contains(out, "past the end") != c.want || c.want && !strings.Contains(out, note) {
 				t.Error(out)
 			}
@@ -225,7 +250,7 @@ func TestJSONBounded(t *testing.T) {
 	for i := range items {
 		items[i] = strings.Repeat("q", 1000) // clipped to 300 runes each
 	}
-	out := core.Render(in, &core.Result{Data: map[string]any{"items": items, "n": 2000}})
+	out := core.Render(in, &core.Result{Data: map[string]any{"items": items, "n": 2000}}).Stdout
 	if len(out) > core.MaxJSONBytes+1024 {
 		t.Fatalf("JSON output is %d bytes, cap %d", len(out), core.MaxJSONBytes)
 	}
@@ -256,7 +281,7 @@ func TestRenderJSONCutPage(t *testing.T) {
 			Next string `json:"next"`
 		} `json:"page"`
 	}
-	if err := json.Unmarshal([]byte(core.Render(in, r)), &env); err != nil {
+	if err := json.Unmarshal([]byte(core.Render(in, r).Stdout), &env); err != nil {
 		t.Fatal(err)
 	}
 	n := len(env.Data.Things)
@@ -272,9 +297,28 @@ func TestRenderCutDropsNext(t *testing.T) {
 	for range 200 {
 		r.Lines = append(r.Lines, strings.Repeat("z", 299))
 	}
-	out := core.Render(in, r)
+	o := core.Render(in, r)
+	out := o.Stdout
 	if strings.Contains(out, "--offset") || !strings.Contains(out, "900 matches in all") {
 		t.Errorf("tail=%q", out[len(out)-200:])
+	}
+	if !o.Cut || o.Next != nil {
+		t.Errorf("cut is %t, next is %v", o.Cut, o.Next)
+	}
+}
+
+// The next page of piped text needs the text again: there is no call that has it.
+func TestRenderPipedHasNoNext(t *testing.T) {
+	for _, args := range [][]string{{"A"}, {"A", "--json"}} {
+		in, err := core.ParseArgs(testCmd(), args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.Piped = true
+		o := core.Render(in, &core.Result{Lines: []string{"a"}, Page: core.OffsetPage("lines", 0, 1, 5, 0)})
+		if !o.Cut || o.Next != nil || !strings.Contains(o.Stdout, "pipe the same text again to kx t") {
+			t.Errorf("%q: cut is %t, next is %v\n%s", args, o.Cut, o.Next, o.Stdout)
+		}
 	}
 }
 
@@ -372,7 +416,7 @@ func TestJSONBoundedShapes(t *testing.T) {
 	}
 	for name, v := range map[string]any{"object": keys, "arrays in an array": small, "objects in an object": nested,
 		"in a list": []any{keys, nested}} {
-		out := core.Render(in, &core.Result{Data: map[string]any{"v": v, "z": "last"}})
+		out := core.Render(in, &core.Result{Data: map[string]any{"v": v, "z": "last"}}).Stdout
 		if len(out) > core.MaxJSONBytes+1024 || !strings.Contains(out, "output cut at 64 KiB") || !strings.Contains(out, `"z":"last"`) {
 			t.Errorf("%s: %d bytes, ends %s", name, len(out), out[max(0, len(out)-200):])
 		}
@@ -385,7 +429,7 @@ func TestJSONBoundedShapes(t *testing.T) {
 // Infinity and NaN, which YAML has and JSON has not, become what jq prints.
 func TestJSONNumbers(t *testing.T) {
 	in, _ := core.ParseArgs(testCmd(), []string{"A", "--json"})
-	out := core.Render(in, &core.Result{Data: map[string]any{"v": []any{math.Inf(1), math.Inf(-1), math.NaN(), 1.5}}})
+	out := core.Render(in, &core.Result{Data: map[string]any{"v": []any{math.Inf(1), math.Inf(-1), math.NaN(), 1.5}}}).Stdout
 	if want := `"v":[1.7976931348623157e+308,-1.7976931348623157e+308,null,1.5]`; !strings.Contains(out, want) {
 		t.Errorf("%s", out)
 	}
@@ -395,7 +439,7 @@ func TestJSONNumbers(t *testing.T) {
 func TestRenderHugeLine(t *testing.T) {
 	in, _ := core.ParseArgs(testCmd(), []string{"A"})
 	line := strings.Repeat("é", 40000)
-	out := core.Render(in, &core.Result{Lines: []string{"head", line}, Width: 50000})
+	out := core.Render(in, &core.Result{Lines: []string{"head", line}, Width: 50000}).Stdout
 	if len(out) > core.MaxBytes+200 || len(out) < core.MaxBytes-200 || !strings.HasPrefix(out, "head\néé") || !strings.Contains(out, "…(+") {
 		t.Errorf("%d bytes: %.40q … %q", len(out), out, out[len(out)-60:])
 	}
@@ -423,7 +467,7 @@ func TestJSONAlwaysBounded(t *testing.T) {
 		"a long key":          map[string]any{strings.Repeat("k", 200_000): 1},
 		"a long key inside":   []any{map[string]any{"a": map[string]any{strings.Repeat("\x01", 200_000): 1}}},
 	} {
-		out := core.Render(in, &core.Result{Data: data, Notes: []string{"note: kept"}})
+		out := core.Render(in, &core.Result{Data: data, Notes: []string{"note: kept"}}).Stdout
 		if len(out) > core.MaxJSONBytes+1024 || !strings.Contains(out, "output cut at 64 KiB") || !strings.Contains(out, "note: kept") || !json.Valid([]byte(out)) {
 			t.Errorf("%s: %d bytes, end: %q", name, len(out), out[max(0, len(out)-200):])
 		}

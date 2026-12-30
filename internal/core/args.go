@@ -3,6 +3,7 @@
 package core
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -374,15 +375,39 @@ func (in *Input) InvocationFor(args []string, overrides map[string]string) strin
 	return other.Invocation(overrides)
 }
 
-// Invocation renders how to call this command again with some flags changed,
-// in the syntax of the current mode. It is used for "next:" hints.
-// A value of "" in overrides removes that flag.
-func (in *Input) Invocation(overrides map[string]string) string {
-	type kv struct {
-		k string
-		v any
+// Call is a call of a command as MCP has it: the arguments by name, with _ for -.
+type Call struct {
+	Name string
+	Args json.RawMessage // an object
+}
+
+// String is the call as text: the name, then the arguments.
+func (c Call) String() string { return c.Name + " " + string(c.Args) }
+
+// call is this command again with some flags changed, as in Invocation.
+func (in *Input) call(overrides map[string]string) Call {
+	args := map[string]any{}
+	maps.Copy(args, in.named)
+	for _, f := range in.flagsWith(overrides) {
+		args[strings.ReplaceAll(f.k, "-", "_")] = jsonValue(in.Cmd.Flag(f.k), f.v)
 	}
-	var flags []kv
+	// No HTML escaping: a jq query like .a > 1 must read as typed.
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(args)
+	return Call{Name: in.Cmd.Name, Args: bytes.TrimSuffix(b.Bytes(), []byte("\n"))}
+}
+
+type flagValue struct {
+	k string
+	v any
+}
+
+// flagsWith are the flags of this call with some changed: first those that it
+// has, in their order. A value of "" removes a flag.
+func (in *Input) flagsWith(overrides map[string]string) []flagValue {
+	var flags []flagValue
 	seen := map[string]bool{}
 	for _, name := range in.order {
 		if name == "help" {
@@ -396,7 +421,7 @@ func (in *Input) Invocation(overrides map[string]string) string {
 			}
 			v = o
 		}
-		flags = append(flags, kv{name, v})
+		flags = append(flags, flagValue{name, v})
 	}
 	extra := make([]string, 0, len(overrides))
 	for name := range overrides {
@@ -406,23 +431,17 @@ func (in *Input) Invocation(overrides map[string]string) string {
 	}
 	sort.Strings(extra)
 	for _, name := range extra {
-		flags = append(flags, kv{name, overrides[name]})
+		flags = append(flags, flagValue{name, overrides[name]})
 	}
+	return flags
+}
 
+// Invocation renders how to call this command again with some flags changed,
+// in the syntax of the current mode. It is used for "next:" hints.
+// A value of "" in overrides removes that flag.
+func (in *Input) Invocation(overrides map[string]string) string {
 	if in.Mode == ModeMCP {
-		m := map[string]any{}
-		for k, v := range in.named {
-			m[k] = v
-		}
-		for _, f := range flags {
-			m[strings.ReplaceAll(f.k, "-", "_")] = jsonValue(in.Cmd.Flag(f.k), f.v)
-		}
-		// No HTML escaping: a jq query like .a > 1 must read as typed.
-		var b strings.Builder
-		enc := json.NewEncoder(&b)
-		enc.SetEscapeHTML(false)
-		_ = enc.Encode(m)
-		return in.Cmd.Name + " " + strings.TrimSuffix(b.String(), "\n")
+		return in.call(overrides).String()
 	}
 	parts := []string{"kx", in.Cmd.Name}
 	// Arguments that look like flags go last, after "--".
@@ -433,7 +452,7 @@ func (in *Input) Invocation(overrides map[string]string) string {
 		}
 		parts = append(parts, Quote(a))
 	}
-	for _, f := range flags {
+	for _, f := range in.flagsWith(overrides) {
 		fl := in.Cmd.Flag(f.k)
 		switch v := f.v.(type) {
 		case bool:
