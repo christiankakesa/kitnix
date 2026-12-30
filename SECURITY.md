@@ -18,6 +18,10 @@ user or agent that starts it. It is not a sandbox:
   user number) of the temporary folder. Only you can read it. The next log
   written removes those older than 7 days.
 - `kx edit` and the file-writing actions change files where they are told.
+- `kx search`, `symbols`, `img info` and `audio info` read the files in the folder they
+  are given. They do not follow a link there to a file elsewhere; they do follow one
+  that is given to them by name. Of a `.gitignore` or `.ignore` that is such a link, the
+  patterns count, but are not shown.
 - `kx eval` interprets Go code with a curated standard library that
   includes `os` (files), but not `os/exec`, `net` or `reflect`; it reaches
   other commands only through `kx.Do`, with the same privileges.

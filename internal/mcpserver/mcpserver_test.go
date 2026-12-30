@@ -191,6 +191,10 @@ func TestSameOutputAsCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Where links can be made, the calls for the whole folder meet one that leads out.
+	if err := os.Symlink(filepath.Join(testutil.RepoRoot(), "go.mod"), filepath.Join(dir, "leads.go")); err != nil {
+		t.Log("without a link:", err)
+	}
 	t.Chdir(dir)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -219,6 +223,7 @@ func TestSameOutputAsCLI(t *testing.T) {
 		{"diff", map[string]any{"a": "main.go", "b": "package.json", "context": 1}, []string{"diff", "main.go", "package.json", "-C", "1"}},
 		{"diff", map[string]any{"a": "-", "b": "main.go"}, []string{"diff", "-", "main.go"}},
 		{"symbols", map[string]any{"path": []any{"main.go"}}, []string{"symbols", "main.go"}},
+		{"symbols", map[string]any{"json": true}, []string{"symbols", "--json"}},
 		{"json", map[string]any{"file": "package.json", "query": ".name"}, []string{"json", "package.json", ".name"}},
 		{"yaml", map[string]any{"file": "ci.yml"}, []string{"yaml", "ci.yml"}},
 		{"csv", map[string]any{"file": "sales.csv", "query": "length"}, []string{"csv", "sales.csv", "length"}},

@@ -94,6 +94,7 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 	type item struct{ osPath, display, short string }
 	var items []item
 	var problems []string
+	links := in.LinksOut(paths)
 	// One directory argument: print its path once and list files under it.
 	root := ""
 	for _, p := range paths {
@@ -120,7 +121,9 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 				if p != "." {
 					disp = fsx.Display(p, e.Rel)
 				}
-				items = append(items, item{e.Path, disp, e.Rel})
+				if !links.LeadOut(e, disp) {
+					items = append(items, item{e.Path, disp, e.Rel})
+				}
 			}
 			return nil
 		})
@@ -134,6 +137,7 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 	start, end := in.Window(len(items))
 	res := &core.Result{}
 	entries := []any{}
+	alone := len(items) == 1 && len(links.Found) == 0 // then what is wrong with it is the error
 	for _, it := range items[start:end] {
 		shown := it.display
 		if root != "" {
@@ -147,12 +151,12 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 				res.Lines = append(res.Lines, shown+": "+inf.Line())
 				continue
 			}
-			if len(items) == 1 {
+			if alone {
 				return nil, unreadable(it.display, data, err)
 			}
 		} else {
 			e := core.PathErr(it.display, err)
-			if len(items) == 1 {
+			if alone {
 				return nil, e
 			}
 			// The line starts with the path already.
@@ -167,11 +171,14 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 	for _, p := range problems {
 		res.Footer = append(res.Footer, "skipped: "+p)
 	}
+	if note := links.Note(); note != "" {
+		res.Footer = append(res.Footer, "skipped: "+note)
+	}
 	if len(items) == 0 {
 		res.Lines = append(res.Lines, "no images (PNG, JPEG, GIF, WebP) found")
 		res.Exit = core.ExitNoMatch
 	}
-	res.Data = map[string]any{"images": entries, "skipped": nonNil(problems)}
+	res.Data = map[string]any{"images": entries, "skipped": nonNil(append(problems, links.List(in.WholeData())...))}
 	res.Page = core.OffsetPage("images", start, end, len(items), 0)
 	res.Page.Items = "images"
 	return res, nil
