@@ -175,20 +175,33 @@ func countLines(src []byte) int {
 	return n
 }
 
-// signature returns the first line of a definition, trimmed of its body opener.
-func signature(lines []string, start int) string {
-	if start < 1 || start > len(lines) {
-		return ""
-	}
-	s := strings.TrimSpace(lines[start-1])
-	for _, suffix := range []string{"{", ":", " do"} {
-		s = strings.TrimSpace(strings.TrimSuffix(s, suffix))
-	}
-	return core.ClipLine(s, 160)
+// source is the text of a file by lines.
+type source struct {
+	lines      []string
+	signatures map[int]string // by line, those asked for so far
 }
 
-func splitLines(src []byte) []string {
-	return strings.Split(strings.ReplaceAll(string(src), "\r\n", "\n"), "\n")
+func newSource(src []byte) *source {
+	return &source{strings.Split(strings.ReplaceAll(string(src), "\r\n", "\n"), "\n"), map[int]string{}}
+}
+
+// signature returns the first line of a definition, trimmed of its body opener.
+// It is made once for each line: a line can hold all the definitions of a file,
+// and shortening it takes time by its length.
+func (s *source) signature(start int) string {
+	if start < 1 || start > len(s.lines) {
+		return ""
+	}
+	if sig, ok := s.signatures[start]; ok {
+		return sig
+	}
+	l := strings.TrimSpace(s.lines[start-1])
+	for _, suffix := range []string{"{", ":", " do"} {
+		l = strings.TrimSpace(strings.TrimSuffix(l, suffix))
+	}
+	sig := core.ClipLine(l, 160)
+	s.signatures[start] = sig
+	return sig
 }
 
 type job struct {

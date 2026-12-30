@@ -29,7 +29,7 @@ func goSymbols(_ context.Context, src []byte) ([]Symbol, error) {
 	if f == nil {
 		return nil, err
 	}
-	lines := splitLines(src)
+	text := newSource(src)
 	line := func(p token.Pos) int { return fset.PositionFor(p, false).Line } // as in the file: no //line directives
 	var out []Symbol
 	for _, d := range f.Decls {
@@ -40,10 +40,10 @@ func goSymbols(_ context.Context, src []byte) ([]Symbol, error) {
 				kind = "method"
 			}
 			out = append(out, Symbol{Kind: kind, Name: funcName(d), Start: line(d.Pos()), End: line(d.End()),
-				Signature: signature(lines, line(d.Name.Pos()))})
+				Signature: text.signature(line(d.Name.Pos()))})
 		case *ast.GenDecl:
 			for _, spec := range d.Specs {
-				out = append(out, specSymbols(d, spec, lines, line)...)
+				out = append(out, specSymbols(d, spec, text, line)...)
 			}
 		}
 	}
@@ -73,11 +73,11 @@ func funcName(d *ast.FuncDecl) string {
 	}
 }
 
-func specSymbols(d *ast.GenDecl, spec ast.Spec, lines []string, line func(token.Pos) int) []Symbol {
+func specSymbols(d *ast.GenDecl, spec ast.Spec, text *source, line func(token.Pos) int) []Symbol {
 	keyword := d.Tok.String()
 	// In a grouped declaration the spec's own line lacks the keyword.
 	sig := func(p token.Pos) string {
-		s := signature(lines, line(p))
+		s := text.signature(line(p))
 		if !strings.HasPrefix(s, keyword+" ") {
 			s = keyword + " " + s
 		}

@@ -222,7 +222,7 @@ func tsFor(name string) func(context.Context, []byte) ([]Symbol, error) {
 		if report.Declined() {
 			return nil, fmt.Errorf("outline declined: %s", report.DeclineReason)
 		}
-		lines := splitLines(src)
+		text := newSource(src)
 		var walk func(syms []ts.OutlineSymbol, depth int, parentKind, parentName string)
 		walk = func(syms []ts.OutlineSymbol, depth int, parentKind, parentName string) {
 			for _, s := range syms {
@@ -253,18 +253,18 @@ func tsFor(name string) func(context.Context, []byte) ([]Symbol, error) {
 					end--
 				}
 				nameLine := int(s.NameRange.StartPoint.Row) + 1
-				sig := signature(lines, nameLine)
+				sig := text.signature(nameLine)
 				if (name == "c" || name == "cpp") && (kind == "function" || kind == "method") && isStatement(sig) {
 					continue
 				}
 				if last := int(s.NameRange.EndPoint.Row) + 1; last > nameLine {
 					// "Class::" and "method(int x)" on two lines, as in GNU code.
 					s.Name = joinLines(s.Name)
-					sig = joinLines(strings.Join(lines[nameLine-1:last-1], "\n") + "\n" + signature(lines, last))
+					sig = joinLines(strings.Join(text.lines[nameLine-1:last-1], "\n") + "\n" + text.signature(last))
 					sig = core.ClipLine(sig, 160)
 				}
 				if i := strings.LastIndexByte(sig, '}'); kind == "type" && nameLine > start && i >= 0 {
-					sig = signature(lines, start) + " … " + sig[i:]
+					sig = text.signature(start) + " … " + sig[i:]
 				}
 				out = append(out, Symbol{Kind: kind, Name: s.Name, Start: start, End: end,
 					Signature: sig, Depth: depth})
