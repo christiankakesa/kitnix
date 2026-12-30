@@ -228,8 +228,8 @@ backslashes in JSON).
 
 ### Small or local models
 
-For example through Ollama. All 17 kx tools
-take about 24 KB of tool descriptions, 6,000 to 7,000 tokens, before the
+For example through Ollama. All 20 kx tools
+take about 31 KB of tool descriptions, 8,000 to 9,000 tokens, before the
 agent's own prompt. Four settings help:
 
 - Serve only the core tools (`read`, `search`, `tree`, `edit`, `run`, about
@@ -289,7 +289,42 @@ exclude Unity scenes, prefabs and assets, lockfiles and generated code from
 `kx edit`), and keep kx's exit codes apart from those of your build tools. The files ask the agent to use kx for system tasks,
 and to stop writing throwaway Python, Ruby or Node scripts for them.
 
-## 4. Check that it works
+## 4. Choose what may run without asking
+
+**Your agent's permission rules do not look inside a kx call.** Tested with Claude Code
+2.1.358, with all of kx approved:
+
+- With `Bash(touch:*)` denied, `touch f` is blocked, but `kx run -- touch f` is not, nor
+  is the same command through the MCP tool `run`. `kx eval` can write the file, too.
+- With `Read(./secret.txt)` denied, Claude Code's own Read tool and `cat` are blocked, but
+  `kx read secret.txt` shows the file, in the shell and over MCP.
+
+So do not approve all of kx at once (`mcp__kx` or `Bash(kx:*)`). Approve the commands
+that only read, and let the agent ask for the others. For Claude Code, in
+`.claude/settings.json`:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(kx read:*)", "Bash(kx search:*)", "Bash(kx tree:*)", "Bash(kx symbols:*)",
+      "mcp__kx__read", "mcp__kx__search", "mcp__kx__tree", "mcp__kx__symbols"
+    ]
+  }
+}
+```
+
+- `kx run` starts any program, and `kx eval` and `kx edit` can change files: approve them
+  case by case.
+- If some files must stay unread, leave these commands out of `allow` as well: they read
+  any file that you can. Denying `kx read` alone is not enough, because `search`, `diff`,
+  `json`, `eval` and others read files, too.
+- Other agents have rules of their own. Try them with a harmless command first.
+
+kx is not a sandbox: [SECURITY.md](../../SECURITY.md) says what it can do. For work that
+nobody watches, use a container or a virtual machine.
+
+## 5. Check that it works
 
 Ask the agent: *"Run `kx doctor` and show me the output."* Over MCP, it
 calls the `doctor` tool; through the shell, it runs `kx doctor`. Either way

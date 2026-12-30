@@ -91,7 +91,7 @@ claude mcp add kx -- kx mcp
 [docs/agents](docs/agents/README.md) has the exact command or file for every
 other agent, and instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) to
 copy into your project, so the agent uses kx without being asked. For a small or
-local model, `kx mcp --tools core` serves 5 tools instead of 17.
+local model, `kx mcp --tools core` serves 5 tools instead of 20.
 
 ## Three ways to call them
 
