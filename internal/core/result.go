@@ -26,8 +26,9 @@ type Result struct {
 	Exit   int      // ExitOK, ExitNoMatch, or a failure code when there is still output to show
 	Page   *Page    // nil when the output is complete by nature
 	Width  int      // characters shown per line; 0 = MaxLineRunes
-	// Truncated says that Data leaves out a part, where neither Page nor
-	// Partial tells: --json then starts with it, as it does for those.
+	// Truncated says that what the caller gets leaves out a part, where neither
+	// Page nor Partial tells: Lines, or Data with --json. That can differ. It ends
+	// up in Outcome.Cut, and --json starts with it.
 	Truncated bool
 	// Partial says why Data is not all there is, when nothing in Data does.
 	// kx.Data in kx eval returns it as an error, with the data.
@@ -94,10 +95,11 @@ func OffsetPage(unit string, start, end, total, header int) *Page {
 func (p *Page) More() bool { return p != nil && p.End < p.Total }
 
 // Render formats a successful result for the given input.
-func Render(in *Input, r *Result) string {
+func Render(in *Input, r *Result) Outcome {
 	if in.JSON {
 		return renderJSON(in, r)
 	}
+	o := Outcome{Code: r.Exit, Cut: r.incomplete()}
 	width := r.width()
 	var b strings.Builder
 	cut := 0
@@ -111,6 +113,7 @@ func Render(in *Input, r *Result) string {
 			// The first line, after a header, is too long alone: show its
 			// start, or a next: call would show nothing again.
 			l = clipBytes(r.Lines[i], MaxBytes-b.Len()-1)
+			o.Cut = true
 		}
 		if b.Len()+len(l)+1 > MaxBytes {
 			cut = len(r.Lines) - i
@@ -121,10 +124,11 @@ func Render(in *Input, r *Result) string {
 	}
 	page := r.Page
 	if shown := page.upTo(len(r.Lines) - cut); cut > 0 && shown != nil {
-		page, cut = shown, 0
+		page, cut, o.Cut = shown, 0, true
 		fmt.Fprintf(&b, "… output cut at %d KiB\n", MaxBytes/1024)
 	}
 	if cut > 0 {
+		o.Cut = true
 		total := ""
 		if page != nil {
 			// Where the cut falls in items is unknown, and a next: computed
@@ -141,8 +145,16 @@ func Render(in *Input, r *Result) string {
 	if page.More() {
 		b.WriteString(truncationLine(in, page))
 		b.WriteByte('\n')
+		o.Cut, o.Next = true, in.nextPage(page)
 	}
-	return b.String()
+	o.Stdout = b.String()
+	return o
+}
+
+// incomplete reports whether the command left something out, before the
+// renderer shortens anything.
+func (r *Result) incomplete() bool {
+	return r.Truncated || r.Partial != "" || r.Page.More()
 }
 
 // pastEnd is the note for a page that starts after the last item, which else
@@ -164,6 +176,16 @@ func (in *Input) nextCall(p *Page) string {
 		return "pipe the same text again to " + call
 	}
 	return call
+}
+
+// nextPage is nextCall as data. It is nil if there is no such call, or if it
+// needs the same standard input again.
+func (in *Input) nextPage(p *Page) *Call {
+	if p.Next == nil || in.Piped {
+		return nil
+	}
+	c := in.call(p.Next)
+	return &c
 }
 
 func (r *Result) width() int {
@@ -202,7 +224,7 @@ type jsonOK struct {
 	Partial string `json:"partial,omitempty"`
 }
 
-func renderJSON(in *Input, r *Result) string {
+func renderJSON(in *Input, r *Result) Outcome {
 	// The 64 KiB bound protects an agent's context. A script (kx.Data in
 	// kx eval) gets the whole payload: what it prints is capped anyway.
 	data, cut := r.Data, ""
@@ -212,7 +234,8 @@ func renderJSON(in *Input, r *Result) string {
 	if in.Mode != ModeScript {
 		data, cut = boundJSON(data, r.width())
 	}
-	out := jsonOK{OK: true, Truncated: r.Truncated || r.Partial != "" || r.Page.More() || cut != "", Exit: r.Exit, Data: data}
+	out := jsonOK{OK: true, Truncated: r.incomplete() || cut != "", Exit: r.Exit, Data: data}
+	var next *Call
 	if in.Whole {
 		out.Partial = r.Partial
 	}
@@ -245,10 +268,11 @@ func renderJSON(in *Input, r *Result) string {
 		jp := &jsonPage{Unit: page.Unit, Start: page.Start, End: page.End, Total: page.Total}
 		if page.More() && page.Next != nil {
 			jp.Next = in.nextCall(page)
+			next = in.nextPage(page)
 		}
 		out.Page = jp
 	}
-	return marshal(out)
+	return Outcome{Stdout: marshal(out), Code: r.Exit, Cut: out.Truncated, Next: next}
 }
 
 // itemsKept returns the length of the array key in the (bounded) data.

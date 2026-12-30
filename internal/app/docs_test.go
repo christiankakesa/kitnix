@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/app"
-	"github.com/christiankakesa/kitnix/internal/mcpserver"
 	"github.com/christiankakesa/kitnix/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/tooldesc"
 )
 
 // docPages returns the text of every Markdown page of the repository's
@@ -147,7 +147,7 @@ func TestDocCommands(t *testing.T) {
 				t.Errorf("%s: no such command: %s", f, l)
 				continue
 			}
-			if _, ok := mcpserver.ExampleCall(c, l); !ok {
+			if _, ok := tooldesc.ExampleCall(c, l); !ok {
 				t.Errorf("%s: does not parse: %s", f, l)
 			}
 			parsed++

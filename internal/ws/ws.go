@@ -706,6 +706,9 @@ func fit(in *core.Input, res *core.Result, head string, body []string) {
 			}
 		}
 	}
+	if first < last && !in.JSON { // --json has the messages themselves, see above
+		res.Truncated = true
+	}
 	if first == last && cutFrom == 0 {
 		return
 	}

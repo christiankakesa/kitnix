@@ -27,6 +27,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/mcpserver"
 	"github.com/christiankakesa/kitnix/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/tooldesc"
 )
 
 func connect(t *testing.T) *mcp.ClientSession {
@@ -85,7 +86,7 @@ func TestListTools(t *testing.T) {
 func TestSchemaGolden(t *testing.T) {
 	reg := app.Registry()
 	for _, name := range []string{"search", "img"} {
-		b, _ := json.MarshalIndent(mcpserver.Schema(reg.Get(name), core.DefaultLimit), "", "  ")
+		b, _ := json.MarshalIndent(tooldesc.Schema(reg.Get(name), core.DefaultLimit), "", "  ")
 		testutil.Golden(t, name+"_schema", string(b)+"\n")
 	}
 }
@@ -102,7 +103,7 @@ func TestExamplesAsCalls(t *testing.T) {
 			continue
 		}
 		for _, e := range c.Examples {
-			call, ok := mcpserver.ExampleCall(c, e)
+			call, ok := tooldesc.ExampleCall(c, e)
 			if ok == shellOnly[e] {
 				t.Errorf("%s: example %q: MCP form %v, want %v", c.Name, e, ok, !shellOnly[e])
 				continue
@@ -124,7 +125,7 @@ func TestExamplesAsCalls(t *testing.T) {
 		}
 	}
 	img := app.Registry().Get("img")
-	call, _ := mcpserver.ExampleCall(img, "kx img resize photo.jpg --max 1024 -o small.webp")
+	call, _ := tooldesc.ExampleCall(img, "kx img resize photo.jpg --max 1024 -o small.webp")
 	if want := `img {"action":"resize","max":1024,"out":"small.webp","path":["photo.jpg"]}`; call != want {
 		t.Errorf("call = %s, want %s", call, want)
 	}

@@ -3,6 +3,7 @@
 package app_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/testutil"
+	"github.com/christiankakesa/kitnix/internal/tooldesc"
 )
 
 // words splits a command line as core.Quote quotes it.
@@ -129,6 +131,128 @@ func TestNextShowsAll(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("%s: %d items in %d pages, want %d; first %.60q", first, len(got), pages, len(want), got)
 			}
+		}
+	}
+}
+
+// The call for the next page is there as data, too, and is the one in the text.
+// Following it shows every item and ends with the last page. The caps on the size
+// of an output cut some pages: read ends its page itself, for search and json the
+// renderer does.
+func TestNextAsData(t *testing.T) {
+	dir := t.TempDir()
+	var text strings.Builder
+	for i := range 900 {
+		fmt.Fprintf(&text, "- item%04d <%s>\n", i, strings.Repeat("y", i%7*40))
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a b.txt"), []byte(text.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "n.json"), []byte("900"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg := app.Registry()
+	item := regexp.MustCompile(`item\d{4}`)
+	for _, tt := range []struct {
+		name  string
+		tool  string
+		args  string
+		pages int // at least
+		items int
+	}{
+		{"Next_of_lines", "read", `{"path":["a b.txt"]}`, 5, 900},
+		{"Next_after_the_size_cap", "read", `{"path":["a b.txt"],"limit":5000}`, 3, 900},
+		{"Next_of_matches", "search", `{"pattern":"<y*>","path":["a b.txt"],"glob":["*.txt","!x"],"max_per_file":2000}`, 5, 900},
+		{"Next_of_matches_over_the_size_cap", "search", `{"pattern":"item","path":["a b.txt"],"limit":5000,"max_per_file":2000}`, 2, 900},
+		{"Next_of_a_query", "json", `{"file":"n.json","query":"range(.) | select(. > 1)"}`, 5, 0},
+		{"Next_of_a_query_over_the_size_cap", "json", `{"file":"n.json","query":"range(.) | \"item\\(1000 + .) \" + \"y\" * 150","limit":5000}`, 3, 900},
+		{"Next_is_nil_for_one_page", "read", `{"path":["a b.txt"],"lines":"1:9"}`, 1, 9},
+	} {
+		for _, asJSON := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s_json_%t", tt.name, asJSON), func(t *testing.T) {
+				cmd, args, pages := reg.Get(tt.tool), []byte(tt.args), 0
+				known, ok := tooldesc.Schema(cmd, core.DefaultLimit)["properties"].(map[string]any)
+				if !ok {
+					t.Fatal("a schema without properties")
+				}
+				run := func(mode core.Mode) core.Outcome {
+					var params map[string]any
+					dec := json.NewDecoder(bytes.NewReader(args))
+					dec.UseNumber()
+					if err := dec.Decode(&params); err != nil {
+						t.Fatal(err)
+					}
+					if asJSON {
+						params["json"] = true
+					}
+					in, err := core.ParseParams(cmd, params)
+					if err != nil {
+						t.Fatalf("%s: %v", args, err)
+					}
+					in.Mode = mode
+					o := core.RunInput(t.Context(), in, core.Env{Dir: dir, Mode: mode})
+					if o.Code != core.ExitOK {
+						t.Fatalf("%s: exit %d: %s", args, o.Code, o.Stderr)
+					}
+					return o
+				}
+				seen := map[string]bool{}
+				for more := true; more; {
+					if pages++; pages > 20 {
+						t.Fatal("no end after 20 pages")
+					}
+					o := run(core.ModeMCP)
+					for _, m := range item.FindAllString(o.Stdout, -1) {
+						seen[m] = true
+					}
+					// It is the same whatever the text looks like.
+					if cli := run(core.ModeCLI); cli.Cut != o.Cut || (cli.Next == nil) != (o.Next == nil) || cli.Next != nil && cli.Next.String() != o.Next.String() {
+						t.Errorf("%s: next is %v on the command line, %v over MCP", args, cli.Next, o.Next)
+					}
+					more = o.Next != nil
+					if o.Cut != more {
+						t.Errorf("%s: cut is %t, next is %v", args, o.Cut, o.Next)
+					}
+					if !more {
+						if strings.Contains(o.Stdout, "next: ") || strings.Contains(o.Stdout, `"next":`) {
+							t.Errorf("%s: the text has a next call:\n%s", args, o.Stdout[max(0, len(o.Stdout)-200):])
+						}
+						continue
+					}
+					said := " next: " + o.Next.String() + "\n"
+					if asJSON {
+						var r struct{ Page struct{ Next string } }
+						if err := json.Unmarshal([]byte(o.Stdout), &r); err != nil {
+							t.Fatal(err)
+						}
+						if r.Page.Next != o.Next.String() {
+							t.Errorf("page.next is %s, want %s", r.Page.Next, o.Next)
+						}
+					} else if !strings.HasSuffix(o.Stdout, said) {
+						t.Errorf("%s: the text ends with %s, want %s", args, o.Stdout[max(0, len(o.Stdout)-200):], said)
+					}
+					if o.Next.Name != tt.tool {
+						t.Errorf("next is a call of %s", o.Next.Name)
+					}
+					args = o.Next.Args
+					// Clients check a call against the schema, which kx itself does not.
+					var names map[string]any
+					if err := json.Unmarshal(args, &names); err != nil {
+						t.Fatal(err)
+					}
+					for name := range names {
+						if _, ok := known[name]; !ok {
+							t.Errorf("%s: the schema has no %s", args, name)
+						}
+					}
+				}
+				if pages < tt.pages {
+					t.Errorf("%d pages, want at least %d", pages, tt.pages)
+				}
+				if len(seen) != tt.items {
+					t.Errorf("%d items in all pages, want %d", len(seen), tt.items)
+				}
+			})
 		}
 	}
 }

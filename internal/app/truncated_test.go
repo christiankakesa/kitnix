@@ -5,11 +5,16 @@ package app_test
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/websocket"
 
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/testutil"
@@ -47,6 +52,14 @@ func TestTruncated(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	web := httptest.NewServer(websocket.Server{Handler: func(c *websocket.Conn) {
+		for i := range 400 {
+			_, _ = fmt.Fprintf(c, "message %d", i+1)
+		}
+		_, _ = io.Copy(io.Discard, c)
+	}})
+	t.Cleanup(web.Close) // the subtests run after this function
+	socket := "ws" + strings.TrimPrefix(web.URL, "http")
 	const yes, no = `{"ok":true,"truncated":true,`, `{"ok":true,`
 	tests := []struct {
 		name  string
@@ -64,13 +77,30 @@ func TestTruncated(t *testing.T) {
 		{"query_last_page_is_whole", []string{"json", "one.json", "range(20)", "--offset", "10"}, no, []string{`"end":20`}},
 		{"csv_columns_are_all_there", []string{"csv", "wide.csv"}, no, []string{`"end":304,"total":304`}},
 		{"outline_over_limit", []string{"json", "big.json"}, yes, []string{`"next":`}},
+		{"query_error_after_a_result", []string{"json", "one.json", `1, error("no")`}, yes, []string{"query error after 1 result"}},
+		{"search_over_max_per_file", []string{"search", "line", "short.txt", "--max-per-file", "3"}, yes, []string{"497"}},
+		{"search_under_max_per_file", []string{"search", "line 49", "short.txt", "--max-per-file", "30"}, no, []string{`"total":11`}},
+		{"tree_over_max_entries", []string{"tree", "--max-entries", "2"}, yes, []string{`"more":`}},
+		{"tree_that_fits_is_whole", []string{"tree"}, no, []string{"wide.csv"}},
+		{"run_with_a_middle_left_out", []string{"run", "--head", "1", "--tail", "1", "--", "go", "help"}, yes, []string{`"omitted":`}},
+		{"run_that_fits_is_whole", []string{"run", "go", "version"}, no, []string{"go version"}},
+		{"ws_with_messages_left_out", []string{"ws", socket, "--count", "400"}, yes, []string{"message 400"}},
+		{"ws_that_fits_is_whole", []string{"ws", socket, "--count", "5"}, no, []string{"message 5"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			o := testutil.Exec(t, app.Registry(), dir, append(tt.args, "--json")...)
+			o := testutil.Exec(t, app.Registry(), dir, slices.Insert(slices.Clone(tt.args), 1, "--json")...)
 			if strings.HasPrefix(o.Stdout, yes) != (tt.start == yes) || !strings.HasPrefix(o.Stdout, tt.start) {
 				t.Errorf("starts with %.60s", o.Stdout)
+			}
+			// The program that called it learns the same, also of the text.
+			if o.Cut != (tt.start == yes) {
+				t.Errorf("cut is %t", o.Cut)
+			}
+			text := testutil.Exec(t, app.Registry(), dir, tt.args...)
+			if text.Cut != (tt.start == yes || strings.Contains(text.Stdout, "… truncated: ")) { // it has fewer columns of a table
+				t.Errorf("cut is %t for the text, which ends with %s", text.Cut, text.Stdout[max(0, len(text.Stdout)-200):])
 			}
 			for _, w := range tt.want {
 				if !strings.Contains(o.Stdout, w) {
