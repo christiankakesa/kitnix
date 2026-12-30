@@ -22,14 +22,28 @@ import (
 
 // Display is the path shown for the entry rel (with slashes) found under the
 // folder root, as the caller gave it. It keeps the two leading slashes of a
-// Windows network path, //server/share, which path.Join makes one.
+// Windows network path, //server/share, which path.Join makes one, and a root
+// such as link/../dir, which without link/.. can be another folder.
 func Display(root, rel string) string {
 	root = filepath.ToSlash(root)
+	if ups(path.Clean(root)) < ups(root) {
+		return strings.TrimRight(root, "/") + "/" + rel
+	}
 	p := path.Join(root, rel)
 	if strings.HasPrefix(root, "//") && !strings.HasPrefix(root, "///") {
 		p = "/" + p
 	}
 	return p
+}
+
+// ups counts the parts of a path with slashes that are "..".
+func ups(p string) (n int) {
+	for part := range strings.SplitSeq(p, "/") {
+		if part == ".." {
+			n++
+		}
+	}
+	return n
 }
 
 // WriteFileAtomic replaces path with data so that readers see either the old

@@ -250,6 +250,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	}
 	var jobs []job
 	var problems []string
+	links := in.LinksOut(paths)
 	var firstErr error // of a path given on the command line
 	walked := false
 	others := 0 // files found by walking, in no supported language
@@ -281,7 +282,9 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 			if p != "." && p != "./" {
 				disp = fsx.Display(p, e.Rel)
 			}
-			jobs = append(jobs, job{osPath: e.Path, display: disp})
+			if !links.LeadOut(e, disp) {
+				jobs = append(jobs, job{osPath: e.Path, display: disp})
+			}
 			return nil
 		})
 		if err != nil {
@@ -314,7 +317,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	for _, f := range files {
 		f.Symbols = filter.apply(f.Symbols)
 	}
-	res := render(in, files, problems, filter.active())
+	res := render(in, files, problems, links, filter.active())
 	// "0 symbols" alone would read as "no code here".
 	if len(jobs) == 0 && others > 0 {
 		res.Notes = append(res.Notes, fmt.Sprintf("note: %s, none in a supported language (%s); kx search reads any text file",
@@ -401,7 +404,7 @@ func (f *filter) apply(syms []Symbol) []Symbol {
 	return out
 }
 
-func render(in *core.Input, files []*File, problems []string, filtered bool) *core.Result {
+func render(in *core.Input, files []*File, problems []string, links *fsx.LinksOut, filtered bool) *core.Result {
 	// Flatten to items: one header per file plus one line per symbol.
 	type item struct {
 		text   string
@@ -492,6 +495,9 @@ func render(in *core.Input, files []*File, problems []string, filtered bool) *co
 	for _, p := range problems {
 		res.Footer = append(res.Footer, "skipped: "+p)
 	}
+	if note := links.Note(); note != "" {
+		res.Footer = append(res.Footer, "skipped: "+note)
+	}
 	if total == 0 {
 		res.Exit = core.ExitNoMatch
 	}
@@ -516,7 +522,7 @@ func render(in *core.Input, files []*File, problems []string, filtered bool) *co
 	if files == nil {
 		files = []*File{}
 	}
-	res.Data = map[string]any{"files": files, "symbols": total, "skipped": nonNil(problems)}
+	res.Data = map[string]any{"files": files, "symbols": total, "skipped": nonNil(append(problems, links.List(in.WholeData())...))}
 	res.Page = core.OffsetPage("lines", start, end, len(items), head)
 	return res
 }

@@ -52,6 +52,9 @@ func Walk(root string, opt WalkOptions, fn func(Entry) error) error {
 	if !st.IsDir() {
 		return errors.New(root + ": not a directory")
 	}
+	if root, err = plainRoot(root, st); err != nil {
+		return err
+	}
 	w := &walker{opt: opt, fn: fn}
 	m := &gitignore.Matcher{}
 	if !opt.NoIgnore {
@@ -62,6 +65,24 @@ func Walk(root string, opt WalkOptions, fn func(Entry) error) error {
 		return nil
 	}
 	return err
+}
+
+// plainRoot is a path of the folder root, which st describes, that stays right
+// when it is cleaned, as filepath.Join does for all paths below it. For link/..
+// the text without link/.. can be that of another folder.
+func plainRoot(root string, st fs.FileInfo) (string, error) {
+	same := func(p string) bool {
+		there, err := os.Stat(p)
+		return err == nil && os.SameFile(st, there)
+	}
+	if clean := filepath.Clean(root); clean == root || same(clean) {
+		return root, nil
+	}
+	real, err := filepath.EvalSymlinks(root)
+	if err == nil && !same(real) { // as beyond some links in /proc
+		err = &fs.PathError{Op: "open", Path: root, Err: errors.New("goes up from a link to a folder that has no path of its own")}
+	}
+	return real, err
 }
 
 type walker struct {

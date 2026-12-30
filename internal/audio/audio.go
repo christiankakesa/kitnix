@@ -155,12 +155,16 @@ func channels(n int) string {
 var audioExts = map[string]bool{".wav": true, ".mp3": true, ".flac": true, ".ogg": true, ".oga": true, ".opus": true,
 	".m4a": true, ".aac": true, ".aif": true, ".aiff": true, ".wma": true}
 
-// expand replaces the folders in paths by the audio files below them. One that
-// cannot be read is in skipped, or the error when there is nothing else.
-func expand(in *core.Input, paths []string) (files, skipped []string, folders bool, err error) {
+// source is a file for info: its path for the system, and as it is shown.
+type source struct{ path, name string }
+
+// expand replaces the folders in paths by the audio files below them, but not by
+// links that lead out. One that cannot be read is in skipped, or the error when
+// there is nothing else.
+func expand(in *core.Input, paths []string, links *fsx.LinksOut) (files []source, skipped []string, folders bool, err error) {
 	for _, p := range paths {
 		if st, statErr := os.Stat(in.Path(p)); statErr != nil || !st.IsDir() {
-			files = append(files, p) // info says what is wrong with it
+			files = append(files, source{in.Path(p), p}) // info says what is wrong with it
 			continue
 		}
 		folders = true
@@ -168,8 +172,8 @@ func expand(in *core.Input, paths []string) (files, skipped []string, folders bo
 			skipped = append(skipped, fsx.Display(p, rel)+"/: not readable")
 		}}
 		walkErr := fsx.Walk(in.Path(p), opt, func(e fsx.Entry) error {
-			if !e.Dir && audioExts[strings.ToLower(filepath.Ext(e.Rel))] {
-				files = append(files, fsx.Display(p, e.Rel))
+			if name := fsx.Display(p, e.Rel); !e.Dir && audioExts[strings.ToLower(filepath.Ext(name))] && !links.LeadOut(e, name) {
+				files = append(files, source{e.Path, name})
 			}
 			return nil
 		})
@@ -185,7 +189,8 @@ func expand(in *core.Input, paths []string) (files, skipped []string, folders bo
 }
 
 func info(ctx context.Context, in *core.Input, given []string) (*core.Result, error) {
-	paths, skipped, folders, err := expand(in, given)
+	links := in.LinksOut(given)
+	paths, skipped, folders, err := expand(in, given, links)
 	if err != nil {
 		return nil, err
 	}
@@ -203,10 +208,11 @@ func info(ctx context.Context, in *core.Input, given []string) (*core.Result, er
 	}
 	items := []any{}
 	failed, late := 0, 0
-	for _, p := range paths {
-		s, err := Open(ctx, in.Path(p), p)
+	for _, f := range paths {
+		p := f.name
+		s, err := Open(ctx, f.path, p)
 		if err == nil {
-			m, merr := measure(ctx, s, in.Path(p), p)
+			m, merr := measure(ctx, s, f.path, p)
 			if merr == nil {
 				s = m
 			} else if ctx.Err() != nil {
@@ -246,7 +252,7 @@ func info(ctx context.Context, in *core.Input, given []string) (*core.Result, er
 	}
 	switch {
 	case folders:
-		res.Data = map[string]any{"files": items, "skipped": append([]string{}, skipped...)}
+		res.Data = map[string]any{"files": items, "skipped": append(append([]string{}, skipped...), links.List(in.WholeData())...)}
 	case len(paths) == 1:
 		res.Data = items[0]
 	default:
@@ -272,6 +278,9 @@ func info(ctx context.Context, in *core.Input, given []string) (*core.Result, er
 	}
 	for _, s := range skipped {
 		res.Footer = append(res.Footer, "skipped: "+s)
+	}
+	if note := links.Note(); note != "" {
+		res.Footer = append(res.Footer, "skipped: "+note)
 	}
 	return res, nil
 }

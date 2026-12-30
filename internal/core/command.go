@@ -17,6 +17,8 @@ import (
 	"sort"
 	"strconv"
 	"time"
+
+	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // Kind is the type of a flag value.
@@ -198,6 +200,16 @@ func (in *Input) Path(p string) string {
 		return p
 	}
 	return filepath.Join(in.Dir, p)
+}
+
+// LinksOut judges the links below the folders among paths, which are all that
+// the call names.
+func (in *Input) LinksOut(paths []string) *fsx.LinksOut {
+	opened := make([]string, len(paths))
+	for i, p := range paths {
+		opened[i] = in.Path(p)
+	}
+	return fsx.NewLinksOut(in.Dir, opened)
 }
 
 // Window returns the [start,end) slice of total items selected by --offset and

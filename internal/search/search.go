@@ -104,11 +104,12 @@ type Summary struct {
 	Scanned       int
 	SkippedBinary int
 	SkippedLarge  int
-	Total         int      // matching lines, or with Options.Only matches, all files
-	Missing       []string // given paths that could not be read, when others could
-	Unreadable    []string // files and directories found below them that could not be read
-	Names         []string // without any match: files whose path matches the pattern
-	GlobHint      string   // when the globs left no file to search: which files there are
+	Total         int           // matching lines, or with Options.Only matches, all files
+	Missing       []string      // given paths that could not be read, when others could
+	Unreadable    []string      // files and directories found below them that could not be read
+	Links         *fsx.LinksOut // links found below them that lead out and were not followed
+	Names         []string      // without any match: files whose path matches the pattern
+	GlobHint      string        // when the globs left no file to search: which files there are
 }
 
 type job struct {
@@ -125,6 +126,20 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		return nil, core.UsageErr(fsx.GlobHelp, "bad --glob %q", bad)
 	}
 	var jobs []job
+	resolve := func(p string) string {
+		if filepath.IsAbs(p) || o.Dir == "" {
+			return p
+		}
+		return filepath.Join(o.Dir, p)
+	}
+	piped := func(p string) bool { return p == "-" && o.Stdin != nil }
+	var named []string
+	for _, p := range o.Paths {
+		if !piped(p) {
+			named = append(named, resolve(p))
+		}
+	}
+	links := fsx.NewLinksOut(o.Dir, named)
 	var missing, unreadable []string
 	// One bad path among several should not hide the others: it is only an
 	// error when all are bad.
@@ -133,19 +148,16 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		failed = core.PathErr(p, err)
 		missing = append(missing, core.AsError(failed).Msg)
 	}
-	piped := false
+	read := false // the piped text, which can be read once
 	for _, p := range o.Paths {
-		if p == "-" && o.Stdin != nil {
-			if !piped { // it can be read once
+		if piped(p) {
+			if !read {
 				jobs = append(jobs, job{display: p, idx: len(jobs), named: true, stdin: o.Stdin})
 			}
-			piped = true
+			read = true
 			continue
 		}
-		osPath := p
-		if !filepath.IsAbs(p) && o.Dir != "" {
-			osPath = filepath.Join(o.Dir, p)
-		}
+		osPath := resolve(p)
 		st, err := os.Stat(osPath)
 		if err != nil {
 			giveUp(p, err)
@@ -167,7 +179,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 			if e.Dir || !e.D.Type().IsRegular() && e.D.Type()&os.ModeSymlink == 0 {
 				return nil
 			}
-			if !globs.Match(e.Rel, display(e.Rel)) {
+			if !globs.Match(e.Rel, display(e.Rel)) || links.LeadOut(e, display(e.Rel)) {
 				return nil
 			}
 			jobs = append(jobs, job{display: display(e.Rel), osPath: e.Path, idx: len(jobs)})
@@ -180,8 +192,8 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 
 	pre := prefilter(o.Pattern)
 	results := make([]scanResult, len(jobs)) // each written by one worker
-	sum := &Summary{Unreadable: unreadable}
-	if len(jobs) == 0 {
+	sum := &Summary{Unreadable: unreadable, Links: links}
+	if len(jobs) == 0 && len(links.Found) == 0 {
 		sum.GlobHint = globs.Hint()
 	}
 	work := make(chan job)
@@ -505,7 +517,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 func result(in *core.Input, sum *Summary) *core.Result {
 	if sum.Total == 0 {
 		res := &core.Result{Exit: core.ExitNoMatch, Lines: []string{"no matches (" + scanned(sum) + ")"}}
-		data := withSkipped(map[string]any{"matches": []Match{}, "total": 0, "files": 0, "scanned": sum.Scanned}, sum)
+		data := withSkipped(in, map[string]any{"matches": []Match{}, "total": 0, "files": 0, "scanned": sum.Scanned}, sum)
 		hint := nameHint(in.Arg(0), sum.Names)
 		if sum.GlobHint != "" {
 			hint = sum.GlobHint
@@ -564,11 +576,14 @@ func scanned(s *Summary) string {
 		}
 		parts = append(parts, fmt.Sprintf("%d not readable: %s", n, names))
 	}
+	if note := s.Links.Note(); note != "" {
+		parts = append(parts, note)
+	}
 	return strings.Join(parts, ", ")
 }
 
 // withSkipped adds what was not searched to a --json payload, if anything.
-func withSkipped(data map[string]any, s *Summary) map[string]any {
+func withSkipped(in *core.Input, data map[string]any, s *Summary) map[string]any {
 	skipped := map[string]any{}
 	if s.SkippedBinary > 0 {
 		skipped["binary"] = s.SkippedBinary
@@ -581,6 +596,9 @@ func withSkipped(data map[string]any, s *Summary) map[string]any {
 	}
 	if len(s.Unreadable) > 0 {
 		skipped["unreadable"] = s.Unreadable
+	}
+	if len(s.Links.Found) > 0 {
+		skipped["links"] = s.Links.List(in.WholeData())
 	}
 	if len(skipped) > 0 {
 		data["skipped"] = skipped
@@ -615,7 +633,7 @@ func fileList(in *core.Input, sum *Summary) *core.Result {
 		data = append(data, fc{f.Path, f.Count})
 	}
 	res.Footer = []string{fmt.Sprintf("%s in %s (%s)", plural(sum.Total, "match"), plural(len(sum.Files), "file"), scanned(sum))}
-	res.Data = withSkipped(map[string]any{"files": data, "total": sum.Total, "file_count": len(sum.Files), "scanned": sum.Scanned}, sum)
+	res.Data = withSkipped(in, map[string]any{"files": data, "total": sum.Total, "file_count": len(sum.Files), "scanned": sum.Scanned}, sum)
 	res.Page = core.OffsetPage("files", start, end, len(sum.Files), 0)
 	res.Page.Items = "files"
 	return res
@@ -733,7 +751,7 @@ func matchList(in *core.Input, sum *Summary) *core.Result {
 	}
 	// The lines are cut already: leave room for the line number and the marks.
 	res.Width = max(core.MaxLineRunes, 2*min(in.Int("width"), MaxFileSize))
-	res.Data = withSkipped(map[string]any{"matches": nonNil(window), "total": sum.Total, "files": len(sum.Files), "scanned": sum.Scanned}, sum)
+	res.Data = withSkipped(in, map[string]any{"matches": nonNil(window), "total": sum.Total, "files": len(sum.Files), "scanned": sum.Scanned}, sum)
 	res.Page = &core.Page{Unit: "matches", Start: start, End: shown, Total: len(all), Items: "matches", LineEnds: ends,
 		Next: map[string]string{"offset": strconv.Itoa(shown)}}
 	return res

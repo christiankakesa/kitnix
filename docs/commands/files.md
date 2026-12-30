@@ -54,8 +54,23 @@ hint names the N that shows the matching lines whole, up to 16 KB. Without a pat
 kx searches the folder also when text is piped to it, and a note says so.
 
 The last line also counts what was not searched: binary files, files over 50 MB,
-and files and directories that cannot be read. With `--json` they are under
-`skipped`. If nothing you named can be read, the exit code is 3, not 1.
+files and directories that cannot be read, and [links that lead out](#links). With
+`--json` they are under `skipped`. If nothing you named can be read, the exit code is 3,
+not 1.
+
+### Links
+
+`search` and `symbols` read what a link in a folder leads to only if it is a file in one of
+the folders you name, or a file you name. Of the others they show the link and its target:
+
+```console
+$ kx search 'func Setup' tests
+no matches (12 files scanned, 1 link leads out, followed only if named: tests/setup.go -> shared/setup.go)
+```
+
+To read such a file, name the link or its target: `kx search 'func Setup' tests shared`.
+Links to folders are not followed either, and are not listed. `kx img info` and
+`kx audio info` do the same with a folder.
 
 ## tree
 
