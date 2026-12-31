@@ -67,4 +67,8 @@ func TestVolumeAlone(t *testing.T) {
 			g.Stat(p) //nolint:errcheck // it only must not panic
 		}
 	}
+	null := gate.Hold(t.Context(), filepath.Join(root, "ws"), []gate.Access{{Kind: gate.Read, Path: "NUL"}})
+	if b, err := null.ReadFile("NUL", 99); err != nil || len(b) > 0 {
+		t.Errorf("NUL: %q, %v", b, err)
+	}
 }

@@ -52,7 +52,7 @@ func OpenWith(path string, pipes bool) (*os.File, error) {
 
 func isNull(path string, st fs.FileInfo) bool {
 	if path == os.DevNull || runtime.GOOS == "windows" { // where SameFile takes all devices for one
-		return path == os.DevNull
+		return path == os.DevNull || strings.EqualFold(path, `\\.\NUL`) // its whole name
 	}
 	null, err := os.Stat(os.DevNull)
 	return err == nil && os.SameFile(st, null)

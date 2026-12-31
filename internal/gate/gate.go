@@ -235,7 +235,7 @@ func (g *Gate) lets(k Kind, target string, all bool) bool {
 			return true
 		}
 	}
-	if k == Write && runtime.GOOS == "windows" { // A.TXT is a.txt there, and declared as that
+	if runtime.GOOS == "windows" { // A.TXT is a.txt there, and declared as that
 		if st, err := os.Lstat(target); err == nil && !isLink(st) {
 			if real, err := fsx.RealPath(target); err == nil && real != target {
 				return g.lets(k, real, all)

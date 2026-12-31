@@ -173,8 +173,8 @@ func (w *walk) down(part string) {
 		return
 	}
 	to, err := os.Readlink(next)
-	if err != nil || to == "" {
-		w.fail(cmp.Or(err, errors.New("goes through a link that does not say where it leads")))
+	if err != nil || to == "" { // macOS has links without a text, which lead nowhere
+		w.fail(cmp.Or[error](err, syscall.ENOENT))
 		w.at = next
 		return
 	}

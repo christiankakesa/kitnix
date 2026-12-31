@@ -41,18 +41,22 @@ func TestLinksInACircle(t *testing.T) {
 					t.Skip("no such links here:", err)
 				}
 			}
-			start := time.Now()
 			for _, p := range []string{"l", "l/.", "l/..", "l/x", strings.Repeat("l/", 500) + "x", strings.Repeat("n/", 1900) + "x", strings.Repeat("n/", 1e6), strings.Repeat("n/", 1e6) + "x"} {
 				path := dir + "/" + p
+				start := time.Now()
 				g := gate.Hold(t.Context(), dir, []gate.Access{{Kind: gate.Read, Path: path}, {Kind: gate.Write, Path: path}})
 				_, held := g.Stat(path)
+				looked := time.Since(start)
 				if _, free := os.Stat(path); (free == nil) != (held == nil) {
 					t.Errorf("%.20s: %v, and held to it %v", p, free, held)
 				}
-				g.MkdirAll(path) //nolint:errcheck // only the time counts
-			}
-			if d := time.Since(start); d > 5*time.Second {
-				t.Errorf("took %v", d)
+				start = time.Now()
+				if p[0] == 'l' || fsx.TooLong(path) != nil { // else it does make them, which is slow on Windows
+					g.MkdirAll(path) //nolint:errcheck // only the time counts
+				}
+				if made := time.Since(start); max(looked, made) > 2*time.Second {
+					t.Errorf("%.20s, %d bytes: looked for %v, and to make it took %v", p, len(p), looked, made)
+				}
 			}
 		})
 	}
