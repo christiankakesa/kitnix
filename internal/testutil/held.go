@@ -47,7 +47,7 @@ func Held(t testing.TB, reg *core.Registry, args []string, env core.Env) core.Ou
 		if a.Kind == gate.Network {
 			target = "http" + strings.TrimPrefix(strings.TrimPrefix(target, "http"), "ws") // that is how a WebSocket begins
 		}
-		if a.Kind == gate.Write && o.Code == core.ExitNoMatch {
+		if a.Kind == gate.Write && o.Code == core.ExitNoMatch && (args[0] == "ws" || args[0] == "psd") {
 			continue // there was nothing to save
 		}
 		if !slices.ContainsFunc(touched[a.Kind], func(t string) bool {

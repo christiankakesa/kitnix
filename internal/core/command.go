@@ -208,6 +208,11 @@ func (in *Input) Path(p string) string {
 	return filepath.Join(in.Dir, p)
 }
 
+// Folder is Path for a folder that files are written to under names of the command's own.
+// These are put together by the text, for which a/.. is nothing, also if a is a link. So the
+// folder that is told, looked at and written to must be the one of the text, too.
+func (in *Input) Folder(p string) string { return in.Path(filepath.Clean(p)) }
+
 // Access is the access to the files that a call names, for Command.Access; tree
 // says that a folder is listed, with all that is in it.
 func (in *Input) Access(k gate.Kind, tree bool, names ...string) []gate.Access {

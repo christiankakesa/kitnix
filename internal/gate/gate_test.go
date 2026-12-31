@@ -337,13 +337,21 @@ func TestWriteUp(t *testing.T) {
 	if err := g.MkdirAll(in(root, "to-nothing")); err == nil || made == nil {
 		t.Errorf("a folder in the place of a link to nothing: %v, %v", err, made)
 	}
-	for _, p := range []string{"to-nothing/n.txt", "to-nothing/a/n.txt", "sub/to-to-nothing/n.txt"} {
+	if err := os.Symlink("nowhere", filepath.Join(root, "out/inner/dangles")); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"to-nothing/n.txt", "to-nothing/a/n.txt", "sub/to-to-nothing/n.txt", "to-inner/dangles/n.txt", "to-inner/../inner/dangles/n.txt"} {
 		n := in(root, p)
 		one, both := hold(root, gate.Write, p, false), hold(root, gate.Write, ".", true)
 		for call, err := range map[string]error{"WriteFile": one.WriteFile(n, nil, 0o600), "WriteTogether": one.WriteTogether([]fsx.File{{Path: n}}, 0o600),
 			"WriteFile, free": gate.Free(false).WriteFile(n, nil, 0o600), "WriteFile in a folder": both.WriteFile(n, nil, 0o600)} {
+			if strings.HasSuffix(call, "free") && strings.Contains(p, "..") {
+				continue // it goes by the text for some steps
+			}
 			if err == nil || strings.Contains(err.Error(), "is a link to nothing") == errors.Is(err, gate.ErrRefused) {
 				t.Errorf("%s of %s: %v", call, p, err)
+			} else if strings.Contains(err.Error(), filepath.ToSlash(filepath.Join(root, "out"))) {
+				t.Errorf("%s of %s names a place that the call did not: %v", call, p, err)
 			}
 			var pe *fs.PathError
 			if strings.HasPrefix(call, "WriteTogether") && (!errors.As(err, &pe) || pe.Path != n) {
@@ -351,7 +359,15 @@ func TestWriteUp(t *testing.T) {
 			}
 		}
 	}
-	for _, p := range []string{"ws/nope", "ws/n.txt", "out/planted", "out/not-there"} {
+	p = "to-inner/dangles"
+	if _, err := hold(root, gate.Write, p+"/n.txt", false).MakeFolders(in(root, p)); err == nil || !strings.Contains(err.Error(), "the folder "+filepath.ToSlash(in(root, p))+" is a link to nothing") {
+		t.Errorf("MakeFolders: %v", err)
+	}
+	t.Chdir(filepath.Join(root, "ws"))
+	if err := gate.Free(false).WriteFile("to-nothing/n.txt", nil, 0o600); err == nil || !strings.HasSuffix(err.Error(), ": the folder to-nothing is a link to nothing") {
+		t.Errorf("WriteFile of a gate that lets all through: %v", err)
+	}
+	for _, p := range []string{"ws/nope", "ws/n.txt", "out/planted", "out/not-there", "out/inner/nowhere"} {
 		if exists(filepath.Join(root, p)) {
 			t.Errorf("%s was made", p)
 		}

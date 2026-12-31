@@ -163,6 +163,12 @@ func TestCheckHoldsTheCall(t *testing.T) {
 			return []string{"diff", root + "/ws/to-inner/..", root + "/other", "--json"}
 		},
 			[]string{"out", "other"}, core.ExitNoMatch, "x.txt", "b.txt", nil},
+		// The names of the parts are put to the folder by the text, so that is the one to tell.
+		{"psd_cut_folder_by_its_text", func(root string) []string {
+			return []string{"psd", "cut", "a.txt", "--guide", "a.txt", "-o", root + "/ws/to-inner/../parts"}
+		}, []string{"+ws/a.txt", "+ws/parts"}, core.ExitPrecondition, "not a PSD", "", nil},
+		{"psd_cut_of_nothing", func(string) []string { return []string{"psd", "cut", "", "--guide", "a.txt", "-o", "parts"} },
+			[]string{"+ws", "+ws/a.txt", "+ws/parts"}, core.ExitNotFound, "is a directory", "", nil},
 		{"read_names_nothing_outside", func(string) []string { return []string{"read", "../out/secre.txt"} },
 			[]string{"out/secre.txt"}, core.ExitNotFound, "no such file", "secret", nil},
 		{"read_names_what_is_inside", func(string) []string { return []string{"read", "a.tx"} },

@@ -172,8 +172,15 @@ func MakeFolders(dir string) (made []string, err error) {
 	return made, os.MkdirAll(dir, 0o755) // an error if a file is there
 }
 
-// MissingFolders are those that MakeFolders would make. It is an error if one of them is a
-// link to nothing: the link is not replaced, and where it leads is not for kx to make.
+// NothingError is the error for a folder that is a link to nothing.
+type NothingError struct{ Folder string }
+
+func (e *NothingError) Error() string {
+	return fmt.Sprintf("the folder %s is a link to nothing", filepath.ToSlash(e.Folder))
+}
+
+// MissingFolders are those that MakeFolders would make. It is a NothingError if one of them
+// is a link to nothing: the link is not replaced, and where it leads is not for kx to make.
 func MissingFolders(dir string) (missing []string, err error) {
 	if err := TooLong(dir); err != nil {
 		return nil, err
@@ -183,7 +190,7 @@ func MissingFolders(dir string) (missing []string, err error) {
 			return missing, nil //nolint:nilerr // the first one that is there, or an error that making the next one gives
 		}
 		if st, err := os.Lstat(d); err == nil && st.Mode()&fs.ModeSymlink != 0 {
-			return nil, &fs.PathError{Op: "mkdir", Path: d, Err: fmt.Errorf("the folder %s is a link to nothing", filepath.ToSlash(d))}
+			return nil, &fs.PathError{Op: "mkdir", Path: d, Err: &NothingError{d}}
 		}
 		missing = append([]string{d}, missing...)
 	}

@@ -363,19 +363,20 @@ func nonNil(s []string) []string {
 	return s
 }
 
+// same reports whether two paths lead to one name of a file.
 func same(g *gate.Gate, a, b string) bool {
-	aa, err1 := filepath.Abs(a)
-	bb, err2 := filepath.Abs(b)
-	if err1 != nil || err2 != nil {
-		return a == b
+	leads := func(p string) string {
+		if !filepath.IsAbs(p) { // Abs also takes link/.. for nothing, so an absolute path stays as it is
+			if abs, err := filepath.Abs(p); err == nil {
+				p = abs
+			}
+		}
+		if to, err := g.EvalSymlinks(p); err == nil {
+			return to
+		}
+		return p
 	}
-	if ea, err := g.EvalSymlinks(aa); err == nil {
-		aa = ea
-	}
-	if eb, err := g.EvalSymlinks(bb); err == nil {
-		bb = eb
-	}
-	return aa == bb
+	return leads(a) == leads(b)
 }
 
 // targetSize computes the output size from --max, --width/--height or --scale.

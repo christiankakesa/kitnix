@@ -45,7 +45,7 @@ func cutParts(ctx context.Context, in *core.Input, src string) (*core.Result, er
 		}
 	}
 	if out != "" {
-		if st, err := in.Gate.Stat(in.Path(out)); err == nil && !st.IsDir() {
+		if st, err := in.Gate.Stat(in.Folder(out)); err == nil && !st.IsDir() {
 			return nil, core.UsageErr("-o is a folder, for one PNG per part", "%s is a file", filepath.ToSlash(out))
 		}
 	}
@@ -432,13 +432,13 @@ func islands(ctx context.Context, far []int, owner []cut.Part, ps []part, width 
 // strangers names the pictures in the folder that are not from this cut: a
 // part that has got another name since the last round stays there.
 func strangers(in *core.Input, out string, files []string) []string {
-	entries, err := in.Gate.ReadDir(in.Path(out))
+	entries, err := in.Gate.ReadDir(in.Folder(out))
 	if err != nil {
 		return nil // it was just written to, so this is not worth an error
 	}
 	ours := map[string]bool{}
 	for _, p := range files { // the preview may be there, too
-		if filepath.Dir(in.Path(p)) == filepath.Clean(in.Path(out)) {
+		if filepath.Dir(in.Path(p)) == in.Folder(out) {
 			ours[strings.ToLower(filepath.Base(p))] = true
 		}
 	}

@@ -223,7 +223,7 @@ func (g *Gate) MakeFolders(dir string) (made []string, err error) {
 	for _, d := range made {
 		g.made.Store(d, true)
 	}
-	return made, g.missing(err)
+	return made, g.missing(asGiven(dir, err))
 }
 
 // RemoveFolders is fsx.RemoveFolders, for those that MakeFolders of this gate made.

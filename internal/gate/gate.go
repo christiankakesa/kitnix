@@ -362,9 +362,22 @@ func (g *Gate) mayWrite(path string) (string, error) {
 		_, err = fsx.MissingFolders(dir)
 	}
 	if err != nil {
-		return "", &fs.PathError{Op: "mkdir", Path: path, Err: reason(err)}
+		return "", &fs.PathError{Op: "mkdir", Path: path, Err: reason(asGiven(filepath.Dir(path), err))}
 	}
 	return at, nil
+}
+
+// asGiven names the folder that is a link to nothing by the path dir that the call gave, and
+// not by its target, which can be a place that nobody has named.
+func asGiven(dir string, err error) error {
+	var at, given *fsx.NothingError
+	if !errors.As(err, &at) {
+		return err
+	}
+	if _, err := fsx.MissingFolders(dir); !errors.As(err, &given) { // it goes up from a link
+		given = &fsx.NothingError{Folder: dir}
+	}
+	return &fs.PathError{Op: "mkdir", Path: given.Folder, Err: given}
 }
 
 // unheld is the answer of a gate that holds nothing: no error if it lets everything

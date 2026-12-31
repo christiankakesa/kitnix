@@ -61,14 +61,17 @@ func access(in *core.Input) []gate.Access {
 	case "export":
 		return append(in.Access(gate.Read, false, src), in.Access(gate.Write, false, given(in.String("out"))...)...)
 	case "cut":
-		read := []string{src, in.String("guide")}
+		read := append([]string{src}, given(in.String("guide"))...)
 		for _, spec := range in.Strings("part") {
 			if _, value, ok := splitPart(spec); ok && !strings.HasPrefix(value, "#") {
 				read = append(read, value)
 			}
 		}
-		return slices.Concat(in.Access(gate.Read, false, given(read...)...),
-			in.Access(gate.Write, true, given(in.String("out"))...), in.Access(gate.Write, false, given(in.String("preview"))...))
+		list := in.Access(gate.Read, false, read...)
+		if out := in.String("out"); out != "" {
+			list = append(list, gate.Access{Kind: gate.Write, Given: out, Path: in.Folder(out), Tree: true})
+		}
+		return append(list, in.Access(gate.Write, false, given(in.String("preview"))...)...)
 	case "write":
 		return append(in.Access(gate.Write, false, src), in.Access(gate.Read, false, in.Args[2:]...)...)
 	}
