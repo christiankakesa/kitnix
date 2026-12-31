@@ -3,6 +3,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -64,30 +65,116 @@ func TestAccess(t *testing.T) {
 	}
 }
 
-// The name that a host is told is the one that is looked up.
-func TestToldIsWhatIsLookedUp(t *testing.T) {
-	names := []string{"example.com", "EXAMPLE.com", "example.com.", "127.1", "0x7f.1", "[::1]", "b\u00fccher.example", "stra\u00dfe.example", "\u0435xample.com",
-		"\uff45\uff58ample.com", "a\u3002b", "a\u200db.com", "\u2460.com", "xn--a.com", "a_b.com", "\u05d0.com", "-\u00fc.com", "\u00fc-.com", "a..\u00fc", "\U0001f600.com", "\u0130.com"}
-	for _, name := range names {
-		u := &url.URL{Scheme: "http", Host: name, Path: "/"}
-		c := New(gate.Free(false), Options{Redirect: follow})
-		dialed := ""
-		c.http.Transport.(*http.Transport).DialContext = func(_ context.Context, _, addr string) (net.Conn, error) {
-			dialed = addr
-			return nil, errors.New("not in a test")
-		}
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, u.String(), nil)
-		if err != nil {
-			t.Fatal(name, err)
-		}
-		if resp, err := c.Do(req); err == nil {
-			resp.Body.Close()
-			t.Fatal("there was an answer")
-		}
-		if want := net.JoinHostPort(target(req.URL).Hostname(), "80"); dialed != want {
-			t.Errorf("%q: told %s, looked up %s", name, want, dialed)
+// What the host is told is what is looked up, what the server gets, and what a proxy is asked
+// for. Or nothing is sent.
+func TestToldIsWhatIsSent(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = append(got, r.Host, r.URL.Host) }))
+	defer srv.Close()
+	for _, tt := range []struct {
+		host, header string
+		want         string // the names told; empty: nothing is sent
+	}{
+		{"example.com", "", "example.com"},
+		{"EXAMPLE.com:80", "", "EXAMPLE.com:80"},
+		{"example.com.", "", "example.com."},
+		{"example.com:", "", "example.com"},
+		{"0x7f.1", "", "0x7f.1"},
+		{"[::1]", "", "[::1]"},
+		{"b\u00fccher.example", "", "xn--bcher-kva.example"},
+		{"stra\u00dfe.example", "", "xn--strae-oqa.example"},
+		{"\uff4cocalhost:81", "", "localhost:81"},
+		{"a\u3002b", "", "a.b"},
+		{"\u212aitnix.test", "", "kitnix.test"},
+		{"a\u00adb.test", "", "ab.test"},
+		{"localhost\u3002xn--", "", ""},
+		{"\u2100.test", "", ""},
+		{"a\uff0fb.test", "", ""},
+		{"a\u200db.test", "", ""},
+		{"-\u00fc.test", "", ""},
+		{"\U0001f600.test", "", "xn--e28h.test"},
+		{":80", "", ""},
+		{"\u00ad:80", "", ""},
+		{"a.test", "b.test", "a.test b.test"},
+		{"a.test", "a.test:80", "a.test a.test:80"},
+		{"a.test", "A.test", "a.test"},
+		{"localhost", "localho\u017ft", "localhost"},
+		{"kitnix.test", "\u212aitnix.test", "kitnix.test"},
+		{"a.test", "\uff45xample.com", "a.test example.com"},
+		{"a.test", "\u0435xample.com:81", "a.test xn--xample-2of.com:81"},
+		{"a.test", "a:b", ""}, {"a.test", "a b", ""}, {"a.test", "a/b", ""}, {"a.test", "me@b", ""}, {"a.test", "::1", ""}, {"a.test", ":81", ""},
+		{"a.test", "a:80:90", ""}, {"a.test", "a\r\nX: y", ""}, {"a.test", "\u2100.test", ""}, {"a.test", "a%2eb", ""},
+	} {
+		for _, proxy := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%q_%q_%v", tt.host, tt.header, proxy), func(t *testing.T) {
+				req := (&http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: "http", Host: tt.host, Path: "/"}, Host: tt.header}).WithContext(t.Context())
+				list := Access("", req.URL, req.Host)
+				var names []string
+				for _, a := range list {
+					names = append(names, parse(t, a.Path).Host)
+				}
+				o := Options{Redirect: follow, Timeout: 10 * time.Second}
+				if proxy {
+					o.Proxy = func(*http.Request) (*url.URL, error) { return url.Parse(srv.URL) }
+				}
+				c := New(gate.Hold(t.Context(), t.TempDir(), list), o)
+				defer c.CloseIdleConnections()
+				dialed := ""
+				c.http.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+					dialed = addr
+					return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+				}
+				got = nil
+				resp, err := c.Do(req)
+				if tt.want == "" {
+					if err == nil || dialed != "" || got != nil {
+						t.Errorf("told %q, looked up %q, sent %q, error %v; want nothing sent", names, dialed, got, err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				if strings.Join(names, " ") != tt.want {
+					t.Errorf("told %q, want %q", names, tt.want)
+				}
+				site := names[len(names)-1]
+				if got[0] != site || proxy && got[1] != site {
+					t.Errorf("told %q, sent %q", names, got)
+				}
+				if u := (&url.URL{Host: names[0]}); !proxy && dialed != net.JoinHostPort(u.Hostname(), cmp.Or(u.Port(), "80")) {
+					t.Errorf("told %q, looked up %s", names, dialed)
+				}
+			})
 		}
 	}
+}
+
+// A name that is told can be read again, and is the same then: that is how a gate compares.
+func FuzzAccess(f *testing.F) {
+	for _, s := range []string{"example.com", "\uff4cocalhost:81", "localhost\u3002xn--", "[::1%25a]:80", ":80", "a\"b<c", "a%C3%BC.b", "\u212a_x.test"} {
+		f.Add(s, "")
+		f.Add("a.test:8080", s)
+	}
+	f.Fuzz(func(t *testing.T, host, header string) {
+		u, err := url.Parse("http://" + host + "/")
+		if err != nil || u.Host == "" {
+			t.Skip("not a URL")
+		}
+		list := Access("", u, header)
+		req := &http.Request{URL: u, Host: header}
+		if reach(gate.Hold(t.Context(), "", list), req) != nil {
+			return
+		}
+		told := map[string]bool{}
+		for _, a := range list {
+			told[parse(t, a.Path).Host] = true
+		}
+		if !told[req.URL.Host] || !told[req.Host] || !isASCII(req.URL.Host+req.Host) || req.URL.Hostname() == "" {
+			t.Errorf("%q, %q: told %v, asks %q for %q", host, header, told, req.URL.Host, req.Host)
+		}
+	})
 }
 
 // Each request is checked, also one that a server or a proxy is asked for later.

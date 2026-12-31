@@ -36,6 +36,7 @@ func TestReach(t *testing.T) {
 		{"http://[::1]:80", "http://[::1]/", true},
 		{"http://[::1]", "http://[::2]/", false},
 		{"http://127.0.0.1", "http://127.1/", false},
+		{"http://k_x.test", "http://\u212a_x.test/", false}, // the Kelvin sign
 		{"ws://example.com/a", "http://example.com/a", true},
 		{"wss://example.com/a", "https://example.com/a", true},
 		{"wss://example.com/a", "http://example.com/a", false},
@@ -48,7 +49,7 @@ func TestReach(t *testing.T) {
 		g := gate.Hold(t.Context(), t.TempDir(), []gate.Access{{Kind: gate.Network, Given: tt.declared, Path: tt.declared}})
 		var seen []bool
 		g.Seen = func(k gate.Kind, target string, ok bool) {
-			if k != gate.Network || target != tt.to {
+			if k != gate.Network || target != to.String() {
 				t.Errorf("seen kind %d, %s", k, target)
 			}
 			seen = append(seen, ok)

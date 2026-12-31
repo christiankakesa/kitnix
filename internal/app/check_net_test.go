@@ -48,6 +48,7 @@ func TestCheckOfTheNetwork(t *testing.T) {
 	defer srv.Close()
 	at, elsewhere := strings.TrimPrefix(srv.URL, "http://"), strings.TrimPrefix(other.URL, "http://")
 	ws := "ws://" + at
+	_, port, _ := strings.Cut(at, ":")
 
 	for _, tt := range []struct {
 		name  string
@@ -66,8 +67,12 @@ func TestCheckOfTheNetwork(t *testing.T) {
 		{"http_other_site_of_the_server", []string{"http", srv.URL + "/a", "-H", "host: site.example"}, []string{"n " + srv.URL + "/a", "n http://site.example/a"}, core.ExitOK, "page for site.example", "", 1},
 		{"http_redirect_to_a_page", []string{"http", srv.URL + "/?to=/b"}, []string{"n " + srv.URL + "/?to=/b"}, core.ExitOK, "final URL: " + srv.URL + "/b", "", 2},
 		{"http_redirect_to_another_server", []string{"http", srv.URL + "/?to=" + other.URL + "/b"}, []string{"n " + srv.URL + "/?to=" + other.URL + "/b"}, core.ExitPrecondition,
-			"not followed: it redirects to " + other.URL + "/b, which this call did not name\nnext: for that address, make a call of its own: kx http get " + other.URL + "/b\n", "", 1},
+			"not followed: it redirects to " + other.URL + "/b, which this call did not name\nnext: to follow it, make a new call with that address\n", "", 1},
 		{"http_redirect_without_a_scheme", []string{"http", srv.URL + "/?to=//" + elsewhere, "-o", "p.txt"}, []string{"n " + srv.URL + "/?to=//" + elsewhere, "w ws/p.txt"}, core.ExitPrecondition, "not followed", "", 1},
+		{"http_other_letters", []string{"http", "http://\uff4cocalhost:" + port + "/a#b"}, []string{"n http://localhost:" + port + "/a"}, core.ExitOK,
+			"page for localhost:", "", 1},
+		{"http_header_that_is_no_host", []string{"http", srv.URL, "-H", "Host: a b"}, []string{"n " + srv.URL}, core.ExitFailed, `the header Host has "a b", which is not a host name`, "", 0},
+		{"http_no_host", []string{"http", "http://:80/"}, []string{"n http://:80/"}, core.ExitFailed, `":80" has no host name`, "", 0},
 		{"http_bad_header", []string{"http", srv.URL, "-H", "host"}, nil, core.ExitUsage, "bad header", "", 0},
 		{"http_bad_scheme", []string{"http", "file:///etc/passwd"}, nil, core.ExitUsage, "bad URL", "", 0},
 		{"http_unknown_method", []string{"http", "post", srv.URL}, nil, core.ExitUsage, "", "", 0},
@@ -75,6 +80,7 @@ func TestCheckOfTheNetwork(t *testing.T) {
 		{"ws_files", []string{"ws", ws, "--rawfile", "f=../in.txt", "-s", "$f", "-o", "../page.txt"}, []string{"n " + ws, "r in.txt", "w page.txt"}, core.ExitFailed, "200 OK", "", 1},
 		{"ws_redirect", []string{"ws", ws + "/?to=" + other.URL, "-s", "x"}, []string{"n " + ws + "/?to=" + other.URL}, core.ExitFailed, "302", "", 1},
 		{"ws_other_site_of_the_server", []string{"ws", ws, "-H", "Host: site.example", "-s", "x"}, []string{"n " + ws, "n ws://site.example"}, core.ExitFailed, "", "", 1},
+		{"ws_bad_header", []string{"ws", ws, "-H", "bad", "--rawfile", "f=../in.txt", "-s", "$f"}, []string{"r in.txt"}, core.ExitUsage, "bad header", "", 0},
 		{"ws_bad_scheme", []string{"ws", srv.URL}, nil, core.ExitUsage, "", "", 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

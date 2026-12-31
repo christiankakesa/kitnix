@@ -190,9 +190,11 @@ type Access struct {
   another file than the one that was checked. The target is then the file itself. If that is not
   certain, nothing is started.
 - **A server is told by its URL**, before its name is looked up. Letters of other alphabets can look
-  like those of another name, so the name is in ASCII, as it will be looked up. A header `Host` that
-  names another site of the server is told as an address of its own. If the call has a password in
-  the URL, the target has it, too: a host should not show or log it.
+  like those of another name, so the name is in ASCII. This is also what is looked up, and what the
+  server or a proxy gets. Nothing is sent if a name has no such form, or if there is none.
+- **A header `Host` that names another site** is told as an address of its own, since a server with
+  several sites goes by it. The call can then go there, too. If it is no host name, nothing is sent.
+- **A password in the URL of a call is in the target, too**: a host should not show or log it.
 - **A held call goes to other pages of the server it named**, as redirects within a site do, and from
   `http` to `https` on the same name, with the usual ports. Until step 4 any other redirect is
   refused, with exit code 4 and the address, so that the model can name it in a call of its own.
@@ -264,6 +266,7 @@ the host. Proxies then need `httpproxy` from `golang.org/x/net`, which is a depe
 ### Where Do differs from MCP
 
 - No similar names from a folder that the check did not see.
+- `http` shows the final URL with its name in ASCII, as it was checked.
 - What the environment decides follows `Options.Env`.
 - A script can see another path as `$0` than the one given: that of its real folder. The name at the
   end stays, except behind a link through `/proc`. On Windows, a program that is started in a linked

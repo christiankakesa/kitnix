@@ -100,17 +100,17 @@ type session struct {
 }
 
 // access is the server, and the files of --rawfile and -o. It is nothing for a call that run
-// refuses because of its URL or headers.
+// refuses because of its URL. The headers are looked at after the files are read.
 func access(in *core.Input) []gate.Access {
 	u, err := parseURL(in.Arg(0))
 	if err != nil {
 		return nil
 	}
-	req, err := request(context.Background(), u, in.Strings("header"))
-	if err != nil {
-		return nil
+	var list []gate.Access
+	if req, err := request(context.Background(), u, in.Strings("header")); err == nil {
+		list = web.Access(in.Arg(0), u, req.Host)
 	}
-	list := append(web.Access(in.Arg(0), u, req.Host), in.Access(gate.Read, false, query.Files(in.Strings("rawfile"))...)...)
+	list = append(list, in.Access(gate.Read, false, query.Files(in.Strings("rawfile"))...)...)
 	if out := in.String("out"); out != "" {
 		list = append(list, in.Access(gate.Write, false, out)...)
 	}

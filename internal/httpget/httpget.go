@@ -285,14 +285,14 @@ func NetErr(u string, timeout time.Duration, err error) error {
 	if errors.As(err, &dns) {
 		return core.Errf(core.ExitNotFound, "check the host name and your network", "%s: cannot resolve host %s", u, dns.Name)
 	}
-	var no *fs.PathError // of the gate
-	if errors.Is(err, gate.ErrRefused) && errors.As(err, &no) {
-		return core.Errf(core.ExitPrecondition, "for that address, make a call of its own: kx http get "+core.Quote(no.Path),
-			"%s: not followed: it redirects to %s, which this call did not name", u, no.Path)
-	}
 	msg := err.Error()
 	var ue *url.Error
 	if errors.As(err, &ue) {
+		var no *fs.PathError // of the gate
+		if errors.Is(err, gate.ErrRefused) && errors.As(err, &no) {
+			return core.Errf(core.ExitPrecondition, "to follow it, make a new call with that address",
+				"%s: not followed: it redirects to %s, which this call did not name", u, no.Path)
+		}
 		msg = ue.Err.Error()
 	}
 	return core.Errf(core.ExitFailed, "check the URL, the network or a proxy (HTTPS_PROXY)", "%s: %s", u, msg)

@@ -49,6 +49,8 @@ var harmless = map[string][]string{
 	"github.com/itchyny/gojq":                              strings.Fields("Code Compile HaltError Marshal Parse WithVariables"),
 	"go.yaml.in/yaml/v4":                                   strings.Fields("NewDecoder"),
 	"github.com/christiankakesa/kitnix/internal/gitignore": {},
+	// No Free and no Hold: a command uses the gate that it is given.
+	"github.com/christiankakesa/kitnix/internal/gate": strings.Fields("Access ErrRefused FindProgram Gate Kind Missing Network Read Run Write"),
 }
 
 // closed are the other packages that a command with a gate may import. They open
@@ -57,7 +59,7 @@ var closed = strings.Fields(`bufio bytes cmp context encoding/json errors fmt io
 	strconv strings sync time unicode unicode/utf16 unicode/utf8
 	embed go/ast go/token sync/atomic
 	compress/zlib crypto/aes crypto/cipher crypto/md5 crypto/rc4 crypto/sha256 crypto/sha512 encoding/ascii85 encoding/binary encoding/csv
-	github.com/christiankakesa/kitnix/internal/core github.com/christiankakesa/kitnix/internal/gate
+	github.com/christiankakesa/kitnix/internal/core
 	crypto/rand crypto/sha1 encoding/base64 golang.org/x/net/html golang.org/x/net/html/atom net/http/httptrace net/netip net/url
 	github.com/christiankakesa/kitnix/internal/gate/web github.com/christiankakesa/kitnix/internal/httpget
 	github.com/christiankakesa/kitnix/internal/pdf github.com/christiankakesa/kitnix/internal/query
@@ -70,9 +72,9 @@ var closed = strings.Fields(`bufio bytes cmp context encoding/json errors fmt io
 const grammars = "github.com/odvcencio/gotreesitter"
 
 // once is what a package may do in one place.
-var once = map[string]string{
-	"core":  "os.ReadDir", // lists a folder for the commands that have no gate yet
-	"query": "os.Getenv",  // KX_MAX_MEMORY, a limit for the whole process
+var once = map[string][]string{
+	"core":  {"gate.Free", "gate.Hold", "os.ReadDir"}, // it makes the gate, and lists a folder for the commands that have none yet
+	"query": {"os.Getenv"},                            // KX_MAX_MEMORY, a limit for the whole process
 }
 
 // A command opens files and connections only with the gate that it was given: another
@@ -83,6 +85,7 @@ func TestOnlyTheGateOpensFiles(t *testing.T) {
 	// These make up the gate, are kx itself, or are for tests.
 	own := []string{"fsx", "gate", "gitignore", "app", "cli", "mcpserver", "testutil", "testdata"}
 	found := map[string]int{}
+	seen := map[string]bool{}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -107,7 +110,8 @@ func TestOnlyTheGateOpensFiles(t *testing.T) {
 		folder := path.Dir(filepath.ToSlash(rel))
 		for _, use := range uses(t, p) {
 			found[pkg]++
-			if found[pkg] == 1 && once[pkg] != "" && strings.HasSuffix(use, ": "+once[pkg]) {
+			if _, name, _ := strings.Cut(use, ": "); !seen[pkg+name] && slices.Contains(once[pkg], name) {
+				seen[pkg+name] = true
 				continue
 			}
 			if !slices.Contains(ungated, pkg) || folder == "pdf/pdffile" || pkg == "core" { // all commands use core
