@@ -149,7 +149,7 @@ type Input struct {
 	Limit  int // always > 0 after parsing
 	Offset int
 	JSON   bool
-	Whole  bool       // the call is kx.Data in kx eval
+	Whole  bool       // the call is for a program that wants all the data, such as kx.Data in kx eval
 	Piped  bool       // set by a command that read Stdin: another call needs it again
 	Gate   *gate.Gate // opens the files of the call; set by RunInput
 
@@ -252,10 +252,14 @@ func (in *Input) WholeData() bool {
 	return in.Whole && !in.IsSet("limit") && !in.IsSet("offset")
 }
 
+// Unbounded reports whether --json data keeps its size: what bounds it protects what a
+// model reads, and a program gets it here.
+func (in *Input) Unbounded() bool { return in.Whole || in.Mode == ModeScript }
+
 // WholeLists is WholeData for --json data with lists inside of lists, which
 // kx.Do with --json gets whole too.
 func (in *Input) WholeLists() bool {
-	return in.Mode == ModeScript && !in.IsSet("limit") && !in.IsSet("offset")
+	return in.Unbounded() && !in.IsSet("limit") && !in.IsSet("offset")
 }
 
 // MaxItems is --limit for commands that do not page through Window.

@@ -1,7 +1,7 @@
 # ADR 0003: the commands as a Go package
 
-- **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 to 2. The maintainer's answers
-  are in [Questions answered](#questions-answered).
+- **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 to 2, and `kap` with `kap/files` and
+  `kap/symbols` of step 3. The maintainer's answers are in [Questions answered](#questions-answered).
 - **In short:** `github.com/christiankakesa/kitnix/kap` lets another Go program call the
   commands in its own process. It is a thin layer over `internal/`, and the host is asked
   before a command touches anything. `kx` stays as it is, but for two fixes: links that lead
@@ -62,7 +62,9 @@ Looking for these, we found six more:
 
 ### The API
 
-This is the shape, not the last word. The signatures compile.
+This is the shape at the end of step 4. What has no use yet is not there: `Env`, `LogDir`, `MaxMemory`,
+`Call.Later`, `Access.Args`, `Access.Tool` and the kinds `Run` and `Network` come with the packages that need them. The
+public names of today are in [a golden file](https://github.com/christiankakesa/kitnix/blob/main/kap/testdata/api.golden).
 
 ```go
 package kap
@@ -84,6 +86,11 @@ func (b *Box) Instructions() string // how to read hints; for the system prompt
 func (b *Box) Do(ctx context.Context, name string, args []byte) Result
 func (b *Box) Data(ctx context.Context, name string, args []byte) ([]byte, error)
 func DataAs[T any](ctx context.Context, b *Box, name string, args []byte) (T, error)
+
+type Error struct { // what Data returns
+	Exit          int
+	Message, Next string
+}
 
 type Tool struct {
 	Name, Summary   string
@@ -120,9 +127,12 @@ found, err := kap.DataAs[struct{ Total int }](ctx, box, "search", []byte(`{"patt
   as `json.Unmarshal` has, would need `any` in the public API, and a script engine passes plain
   values more easily. Exit codes over 1 give an error with the exit code, the message and the
   next step; incomplete data gives an error that says why. Both come with the data there is.
+  An `errors.Is` finds the error of the `Check`, or that of the `ctx`.
+- **`Dir` is looked up once**, by `New`. Later changes of the working folder of the process, or of a link
+  in `Dir`, do not move a Box. If a link takes the place of the folder itself, calls are refused.
 - **"Everything" has the exceptions of `kx.Data`:** `run` keeps the start and the end of the
   output, `tree` its depth and entries per folder, `search` skips files over 50 MB. The data
-  says so.
+  says so. It also names the paths that `search` was given and did not find, under `skipped`.
 - **The contract is [output.md](../output.md).** `Do` gives the bytes of the MCP tool, but for the
   [differences](#where-do-differs-from-mcp) that the check and the environment bring.
 - **Calls can overlap**, also on one `Box`. Two edits of one file wait for each other, as today.
@@ -175,6 +185,10 @@ type Access struct {
   them in a row itself.
 - **An error refuses the call.** The model sees its text, with exit code 4, and does not learn
   whether the file exists.
+- **A `Check` that panics has refused the call.** One that answers after the end of `ctx` comes too late:
+  the call has ended, with the exit code for that.
+- **A host decides by `Access`, not by `Args`**, which a command can read in another way: it takes `path`
+  for `file`, for example.
 - **`Inside` is worked out by kap**, so that no host compares strings: links, `..` and file
   systems that ignore case are easy to get wrong. It is only said when it is certain: a path that
   leads nowhere, or that the system does not let us follow, is not `Inside`. The same goes for one

@@ -104,7 +104,7 @@ func TestHostIsLeftAlone(t *testing.T) {
 // AfterFunc. It does not see what a library starts, nor whether all of the
 // goroutine is under the guard: that is for the reader.
 func TestGoroutinesAreGuarded(t *testing.T) {
-	root := filepath.Join(testutil.RepoRoot(), "internal")
+	root := testutil.RepoRoot()
 	// These are kx itself, not commands that another program imports.
 	own := []string{"cli", "mcpserver", "script", "testutil"}
 	found := 0
@@ -113,7 +113,7 @@ func TestGoroutinesAreGuarded(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
-			if slices.Contains(own, d.Name()) || d.Name() == "testdata" {
+			if slices.Contains(own, d.Name()) || d.Name() == "testdata" || filepath.Dir(p) == root && d.Name() != "internal" && d.Name() != "kap" {
 				return fs.SkipDir
 			}
 			return nil

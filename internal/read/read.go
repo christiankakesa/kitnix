@@ -326,7 +326,7 @@ func fit(in *core.Input, f *File, end bool) {
 	size, most := 2*len(f.Path)+1000, core.MaxBytes // for the header and the next: line
 	if in.JSON {
 		most = core.MaxJSONBytes
-		if in.Mode == core.ModeScript {
+		if in.Unbounded() {
 			return // a script gets it all
 		}
 	}

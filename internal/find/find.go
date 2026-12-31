@@ -323,7 +323,7 @@ func (f *Finder) Show(ctx context.Context, in *core.Input, pages []Page, head, f
 		texts[i] = l.String()
 	}
 	width, _, _ := core.FitWidth(in, texts)
-	if in.Mode != core.ModeScript || !in.JSON || in.IsSet("width") { // else for a script, which gets whole lines
+	if !in.Unbounded() || !in.JSON || in.IsSet("width") { // else for a script, which gets whole lines
 		lines = f.cut(lines, width)
 	}
 	// They are cut: leave room for the numbers and the marks.

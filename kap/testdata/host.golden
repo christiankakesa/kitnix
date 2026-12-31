@@ -1,0 +1,18 @@
+tool read
+tool search
+tool tree
+tool edit
+tool diff
+tool symbols
+a.go
+3: // TODO: more
+sub/b.txt
+1: TODO b
+2 matches in 2 files (2 files scanned)
+ok a.go: 1 replacement at L3
+in WORKSPACE
+error: not outside of the folder
+a.go go, 4 lines
+4 func A() {}
+1 symbol in 1 file
+1 left

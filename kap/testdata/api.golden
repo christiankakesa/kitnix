@@ -1,0 +1,89 @@
+package kap
+
+func DataAs[T any](ctx context.Context, b *Box, name string, args []byte) (T, error)
+
+type Access struct {
+	Kind   Kind
+	Target string
+	Given  string
+	Tree   bool
+	Inside bool
+}
+
+type Aspect struct {
+	// contains filtered or unexported fields
+}
+
+type Box struct {
+	// contains filtered or unexported fields
+}
+
+func New(o Options, aspects ...Aspect) (*Box, error)
+
+func (b *Box) Data(ctx context.Context, name string, args []byte) ([]byte, error)
+
+func (b *Box) Do(ctx context.Context, name string, args []byte) Result
+
+func (b *Box) Instructions() string
+
+func (b *Box) Tools() []Tool
+
+type Call struct {
+	Name   string
+	Args   json.RawMessage
+	Access []Access
+}
+
+type Error struct {
+	Exit    int
+	Message string
+	Next    string
+	// contains filtered or unexported fields
+}
+
+func (e *Error) Error() string
+
+func (e *Error) Unwrap() error
+
+type Kind string
+
+const (
+	Read  Kind = "read"
+	Write Kind = "write"
+)
+
+type Next struct {
+	Name string
+	Args json.RawMessage
+}
+
+type Options struct {
+	Dir   string
+	Check func(ctx context.Context, c Call) error
+	Limit int
+}
+
+type Result struct {
+	Text string
+	Exit int
+	Cut  bool
+	Next *Next
+}
+
+type Tool struct {
+	Name        string
+	Summary     string
+	Notes       []string
+	Examples    []string
+	Schema      json.RawMessage
+	Description string
+}
+
+package kap/files
+
+func All() kap.Aspect
+
+package kap/symbols
+
+func All() kap.Aspect
+

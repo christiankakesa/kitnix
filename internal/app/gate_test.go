@@ -65,7 +65,7 @@ var closed = strings.Fields(`bufio bytes cmp context encoding/json errors fmt io
 	strconv strings sync time unicode unicode/utf16 unicode/utf8
 	embed go/ast go/token sync/atomic
 	compress/zlib crypto/aes crypto/cipher crypto/md5 crypto/rc4 crypto/sha256 crypto/sha512 encoding/ascii85 encoding/binary encoding/csv
-	github.com/christiankakesa/kitnix/internal/core
+	github.com/christiankakesa/kitnix/internal/core github.com/christiankakesa/kitnix/kap
 	encoding/xml image image/color image/color/palette image/draw image/gif image/jpeg image/png
 	golang.org/x/image/draw golang.org/x/image/font golang.org/x/image/font/basicfont golang.org/x/image/font/sfnt
 	golang.org/x/image/math/fixed golang.org/x/image/webp github.com/HugoSmits86/nativewebp
@@ -89,6 +89,7 @@ const grammars = "github.com/odvcencio/gotreesitter"
 var once = map[string][]string{
 	"audio": {"os.Getenv"},              // KX_WHISPER_MODEL
 	"core":  {"gate.Free", "gate.Hold"}, // it makes the gate
+	"kap":   {"gate.Folder", "os.Stat"}, // of the folder that the host gives it
 	"query": {"os.Getenv"},              // KX_MAX_MEMORY, a limit for the whole process
 }
 
@@ -96,7 +97,7 @@ var once = map[string][]string{
 // program may hold it to what its user allowed. So its package, and those it uses, name
 // nothing that opens one by itself.
 func TestOnlyTheGateOpensFiles(t *testing.T) {
-	root := filepath.Join(testutil.RepoRoot(), "internal")
+	root := testutil.RepoRoot()
 	// These make up the gate, are kx itself, or are for tests.
 	own := []string{"fsx", "gate", "gitignore", "app", "cli", "mcpserver", "testutil", "testdata"}
 	found := map[string]int{}
@@ -106,12 +107,13 @@ func TestOnlyTheGateOpensFiles(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
-			if slices.Contains(own, d.Name()) {
+			if slices.Contains(own, d.Name()) || filepath.Dir(p) == root && d.Name() != "internal" && d.Name() != "kap" {
 				return fs.SkipDir
 			}
 			return nil
 		}
 		rel, err := filepath.Rel(root, p)
+		rel = strings.TrimPrefix(rel, "internal"+string(filepath.Separator))
 		if err != nil || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
 			return err
 		}
@@ -136,6 +138,9 @@ func TestOnlyTheGateOpensFiles(t *testing.T) {
 			for _, i := range imports(t, p) {
 				if pkg == "symbols" && (i == grammars || strings.HasPrefix(i, grammars+"/grammars/")) {
 					continue
+				}
+				if pkg == "kap" && strings.HasPrefix(i, "github.com/christiankakesa/kitnix/internal/") {
+					continue // the commands, which are looked at here
 				}
 				if _, ok := harmless[i]; !ok && !slices.Contains(closed, i) {
 					t.Errorf("%s: imports %s, which may open files: add it to harmless or closed", p, i)

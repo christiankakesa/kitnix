@@ -719,7 +719,7 @@ func fit(in *core.Input, res *core.Result, head string, body []string) {
 		}
 	}
 	data := res.Data.(map[string]any)
-	if in.JSON && in.Mode != core.ModeScript {
+	if in.JSON && !in.Unbounded() {
 		if shortenJSON(in, data) {
 			res.Truncated = true
 			if first == last && cutFrom == 0 {
