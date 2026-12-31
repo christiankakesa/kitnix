@@ -22,8 +22,8 @@ import (
 // ungated are the packages that still open files without a gate, and undeclared the
 // commands that do not say what they touch. Both get shorter with step 2 of ADR 0003.
 var (
-	ungated    = strings.Fields("audio core doctor exttool httpget img pdf psd query run script svg symbols video ws")
-	undeclared = strings.Fields("audio csv doctor eval http img json mcp pdf psd run svg symbols video ws yaml")
+	ungated    = strings.Fields("audio core doctor exttool httpget img pdf psd query run script svg video ws")
+	undeclared = strings.Fields("audio csv doctor eval http img json mcp pdf psd run svg video ws yaml")
 )
 
 // harmless are the names that a command may use from the packages which can also
@@ -36,17 +36,25 @@ var harmless = map[string][]string{
 	// those on the way to a file, as the gate does for each path that is declared.
 	"github.com/christiankakesa/kitnix/internal/fsx": strings.Fields(`ContentType Display Entry ErrSpecial ErrTooFar GlobHelp HumanSize
 		IsBinary IsSpecial LinksOut NewLinksOut Pair PairOptions ParseGlobs PlainPath ReadAll SizeError SkipDir SniffLen Split WalkOptions`),
-	"net/http": {"DetectContentType"},
-	"os/exec":  {}, "net": {}, "syscall": {"EISDIR", "SIGHUP", "SIGTERM"}, "io/ioutil": {},
+	"net/http":  {"DetectContentType"},
+	"go/parser": {"ParseFile", "SkipObjectResolution"}, // ParseFile opens a file only when it is given no text
+	"os/exec":   {}, "net": {}, "syscall": {"EISDIR", "SIGHUP", "SIGTERM"}, "io/ioutil": {},
 	"github.com/christiankakesa/kitnix/internal/gitignore": {},
 }
 
 // closed are the other packages that a command with a gate may import. They open
 // nothing, or are looked at here, too.
-var closed = strings.Fields(`bufio bytes cmp context encoding/json errors fmt io io/fs maps math regexp regexp/syntax runtime slices sort
+var closed = strings.Fields(`bufio bytes cmp context encoding/json errors fmt io io/fs maps math path regexp regexp/syntax runtime slices sort
 	strconv strings sync time unicode unicode/utf8
+	embed go/ast go/token sync/atomic
 	github.com/christiankakesa/kitnix/internal/core github.com/christiankakesa/kitnix/internal/gate
-	github.com/christiankakesa/kitnix/internal/pdf/pdffile`)
+	github.com/christiankakesa/kitnix/internal/pdf/pdffile
+	github.com/christiankakesa/kitnix/internal/symbols/blood github.com/christiankakesa/kitnix/internal/symbols/rattle`)
+
+// grammars is the library that symbols parses with. It opens files in one case, which no
+// call can bring about: the variable GOTREESITTER_GRAMMARGEN_BLOB_DIR of the process
+// names a folder with other grammars.
+const grammars = "github.com/odvcencio/gotreesitter"
 
 // A command opens files only with the gate that it was given: another program may
 // hold it to what its user allowed. So its package, and those it uses, name nothing
@@ -90,6 +98,9 @@ func TestOnlyTheGateOpensFiles(t *testing.T) {
 		}
 		if !slices.Contains(ungated, pkg) {
 			for _, i := range imports(t, p) {
+				if pkg == "symbols" && (i == grammars || strings.HasPrefix(i, grammars+"/grammars/")) {
+					continue
+				}
 				if _, ok := harmless[i]; !ok && !slices.Contains(closed, i) {
 					t.Errorf("%s: imports %s, which may open files: add it to harmless or closed", p, i)
 				}
