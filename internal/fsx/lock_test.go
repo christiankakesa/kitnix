@@ -36,21 +36,26 @@ func TestLock(t *testing.T) {
 	if err := os.Link(a, link); err != nil {
 		link = a
 	}
-	waitUpTo(t, 50*time.Millisecond)
+	waitUpTo(t, crowdWait) // not about the speed of the machine, but for the file that stays locked
 
 	// One file under several names, and a missing one, are no deadlock.
 	unlock, err := Lock(context.Background(), b, a, link, a, gone, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitUpTo(t, 50*time.Millisecond)
 	if _, err := Lock(context.Background(), a); !errors.Is(err, ErrBusy) {
 		t.Errorf("a locked file: error %v, want ErrBusy", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Lock(ctx, b); !errors.Is(err, context.Canceled) {
-		t.Errorf("cancelled: error %v", err)
+	for _, wait := range []time.Duration{lockWait, -time.Second} { // or no time is left, as on a slow machine
+		waitUpTo(t, wait)
+		if _, err := Lock(ctx, b); !errors.Is(err, context.Canceled) {
+			t.Errorf("cancelled, with %v to wait: error %v", wait, err)
+		}
 	}
+	waitUpTo(t, crowdWait)
 	unlock()
 	unlock, err = Lock(context.Background(), a, b)
 	if err != nil {

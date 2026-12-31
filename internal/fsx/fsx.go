@@ -52,7 +52,10 @@ func ups(p string) (n int) {
 // fsync it, then rename it over path. An existing file keeps its permissions;
 // a new one gets perm, less the umask. Missing folders are made.
 func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
-	real, old := target(path)
+	real, old, err := target(path)
+	if err != nil {
+		return err
+	}
 	if old != nil {
 		perm = old.Mode().Perm()
 	}
@@ -191,7 +194,10 @@ func RemoveFolders(made []string) {
 // finish(false), or an error, removes it. Missing folders are made, and
 // removed with it. Its name ends like path, for programs that go by the name.
 func Output(path string, perm fs.FileMode) (tmp string, finish func(ok bool) error, err error) {
-	real, old := target(path)
+	real, old, err := target(path)
+	if err != nil {
+		return "", nil, err
+	}
 	if old != nil {
 		perm = 0o600 // until it is written, also if path is read-only
 	}
@@ -234,15 +240,19 @@ func Output(path string, perm fs.FileMode) (tmp string, finish func(ok bool) err
 
 // target is the file that writing to path is about: what a symlink points to,
 // since renaming over the link would make it a regular file. old is nil if
-// there is none yet.
-func target(path string) (real string, old fs.FileInfo) {
-	if to, err := filepath.EvalSymlinks(path); err == nil {
+// there is none yet. It is an error if it takes too long to find out what a link
+// points to: the file is there, and its link must not be replaced.
+func target(path string) (real string, old fs.FileInfo, err error) {
+	switch to, err := EvalSymlinks(path); {
+	case err == nil:
 		path = to
+	case errors.Is(err, ErrTooFar):
+		return "", nil, err
 	}
 	if st, err := os.Stat(path); err == nil {
-		return path, st
+		return path, st, nil
 	}
-	return path, nil
+	return path, nil, nil
 }
 
 // ReadOnly reports whether the user may not write to a file. A rename does not

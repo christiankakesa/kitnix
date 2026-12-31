@@ -68,7 +68,7 @@ func TestLinksOut(t *testing.T) {
 			}
 			links := fsx.NewLinksOut(dir, opened)
 			var kept []string
-			if err := fsx.Walk(opened[0], fsx.WalkOptions{}, func(e fsx.Entry) error {
+			if err := fsx.Walk(t.Context(), opened[0], fsx.WalkOptions{}, func(e fsx.Entry) error {
 				if !e.Dir && e.D.Name() != "b" && !links.LeadOut(e, e.D.Name()) {
 					kept = append(kept, e.D.Name())
 				}

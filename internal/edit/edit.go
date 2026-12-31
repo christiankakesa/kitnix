@@ -74,7 +74,8 @@ func access(in *core.Input) []gate.Access {
 		}
 		list := make([]gate.Access, len(sections))
 		for i, s := range sections {
-			list[i] = gate.Access{Kind: kind, Given: s.path, Path: s.osPath(in)}
+			p, _ := s.osPath(in) //nolint:errcheck // the path is then as given: the gate finds out the same, and so does open
+			list[i] = gate.Access{Kind: kind, Given: s.path, Path: p}
 		}
 		return list
 	}

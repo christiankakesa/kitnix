@@ -37,8 +37,8 @@ func Command() *core.Command {
 		},
 		Examples: []string{"kx tree cmd internal -g '*.test.ts'"},
 		Access:   func(in *core.Input) []gate.Access { return in.Access(gate.Read, true, given(in)...) },
-		Run: func(_ context.Context, in *core.Input) (*core.Result, error) {
-			return list(in, MaxWalk)
+		Run: func(ctx context.Context, in *core.Input) (*core.Result, error) {
+			return list(ctx, in, MaxWalk)
 		},
 	}
 }
@@ -64,7 +64,7 @@ type Node struct {
 
 // Build walks root and returns its tree. truncated is true if there were more
 // than most entries.
-func Build(g *gate.Gate, root string, opt fsx.WalkOptions, most int) (n *Node, truncated bool, err error) {
+func Build(ctx context.Context, g *gate.Gate, root string, opt fsx.WalkOptions, most int) (n *Node, truncated bool, err error) {
 	top := &Node{Name: ".", Dir: true}
 	byRel := map[string]*Node{"": top}
 	count := 0
@@ -73,7 +73,7 @@ func Build(g *gate.Gate, root string, opt fsx.WalkOptions, most int) (n *Node, t
 			n.Unreadable = true
 		}
 	}
-	err = g.Walk(root, opt, func(e fsx.Entry) error {
+	err = g.Walk(ctx, root, opt, func(e fsx.Entry) error {
 		count++
 		if count > most {
 			truncated = true
@@ -374,7 +374,7 @@ func skippedLines(skipped []string) []string {
 }
 
 // listFiles is the tree with --glob: the matching files, one path per line.
-func listFiles(in *core.Input, dirs []folder, skipped []string, maxWalk int) (*core.Result, error) {
+func listFiles(ctx context.Context, in *core.Input, dirs []folder, skipped []string, maxWalk int) (*core.Result, error) {
 	for _, f := range []string{"dirs", "max-entries"} {
 		if in.IsSet(f) {
 			call := map[string]string{"dirs": "", "max-entries": ""}
@@ -401,7 +401,7 @@ func listFiles(in *core.Input, dirs []folder, skipped []string, maxWalk int) (*c
 		before, top := count, d.real(in.Gate)
 		opt := fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"),
 			OnUnreadable: func(rel string, _ error) { unreadable = append(unreadable, fsx.Display(d.given, rel)+"/") }}
-		err := in.Gate.Walk(d.osPath, opt, func(e fsx.Entry) error {
+		err := in.Gate.Walk(ctx, d.osPath, opt, func(e fsx.Entry) error {
 			if count++; count > maxWalk {
 				truncated = true
 				return filepath.SkipAll
@@ -429,6 +429,9 @@ func listFiles(in *core.Input, dirs []folder, skipped []string, maxWalk int) (*c
 			files = append(files, f)
 			return nil
 		})
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if err != nil {
 			failed = core.PathErr(d.given, err)
 			skipped = append(skipped, core.AsError(failed).Msg)
@@ -487,7 +490,7 @@ func listFiles(in *core.Input, dirs []folder, skipped []string, maxWalk int) (*c
 }
 
 // list runs the command. maxWalk is the most entries to visit, in all folders.
-func list(in *core.Input, maxWalk int) (*core.Result, error) {
+func list(ctx context.Context, in *core.Input, maxWalk int) (*core.Result, error) {
 	depth, maxEntries := in.Int("depth"), in.Int("max-entries")
 	if depth < 1 || maxEntries < 1 {
 		return nil, core.UsageErr("use --depth 1 or more and --max-entries 1 or more", "--depth and --max-entries must be positive")
@@ -497,7 +500,7 @@ func list(in *core.Input, maxWalk int) (*core.Result, error) {
 		return nil, err
 	}
 	if in.IsSet("glob") {
-		return listFiles(in, dirs, skipped, maxWalk)
+		return listFiles(ctx, in, dirs, skipped, maxWalk)
 	}
 	vcs := map[string]int{}
 	opt := fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"), OnVCS: func(name string) { vcs[name]++ }}
@@ -512,7 +515,10 @@ func list(in *core.Input, maxWalk int) (*core.Result, error) {
 			continue
 		}
 		left := maxWalk - walked
-		root, cut, err := Build(in.Gate, d.osPath, opt, left)
+		root, cut, err := Build(ctx, in.Gate, d.osPath, opt, left)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if err != nil {
 			failed = core.PathErr(d.given, err)
 			skipped = append(skipped, core.AsError(failed).Msg)

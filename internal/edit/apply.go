@@ -133,22 +133,29 @@ func check(in *core.Input, sections []section) ([]*target, error) {
 }
 
 // osPath is the path that the file of a section is opened with. That of a new file
-// is cleaned, as it is compared with the others.
-func (s section) osPath(in *core.Input) string {
+// is cleaned, as it is compared with the others. It is an error, with the path as it is,
+// if the folder of a new file takes too long to find: the cleaned text can be another one.
+func (s section) osPath(in *core.Input) (string, error) {
 	p := in.Path(s.path)
 	if !s.create {
-		return p
+		return p, nil
 	}
-	if plain, err := fsx.PlainPath(p); err == nil {
-		return plain
+	switch plain, err := fsx.PlainPath(p); {
+	case err == nil:
+		return plain, nil
+	case errors.Is(err, fsx.ErrTooFar):
+		return p, err
 	}
-	return filepath.Clean(p)
+	return filepath.Clean(p), nil
 }
 
 // open reads the file of a section, or returns its target when an earlier
 // section already has the file.
 func open(in *core.Input, s section, seen []*target) (*target, error) {
-	p := s.osPath(in)
+	p, err := s.osPath(in)
+	if err != nil {
+		return nil, core.PathErr(s.path, err)
+	}
 	if s.create {
 		exists := core.Errf(core.ExitPrecondition, "choose another name, or change the file with @@@ file", "%s already exists", s.path)
 		if _, err := in.Gate.Lstat(p); err == nil {

@@ -145,7 +145,7 @@ func (l *LinksOut) show(target string) string {
 // path is resolved before it is joined to the working folder: that one can be
 // given as a link, and then a .. does not go up from its text.
 func RealPath(path string) (string, error) {
-	real, err := filepath.EvalSymlinks(cmp.Or(path, "."))
+	real, err := EvalSymlinks(cmp.Or(path, "."))
 	if err != nil {
 		return "", err
 	}
@@ -156,7 +156,7 @@ func RealPath(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if to, err := filepath.EvalSymlinks(dir); err == nil {
+	if to, err := EvalSymlinks(dir); err == nil {
 		dir = to
 	}
 	return filepath.Join(dir, real), nil

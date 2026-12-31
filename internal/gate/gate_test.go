@@ -130,9 +130,11 @@ func TestEveryMethodAsks(t *testing.T) {
 		"EvalSymlinks": func(g *gate.Gate, p string) error { _, err := g.EvalSymlinks(p); return err },
 		"RealPath":     func(g *gate.Gate, p string) error { _, err := g.RealPath(p); return err },
 		"ReadDir":      func(g *gate.Gate, p string) error { _, err := g.ReadDir(filepath.Dir(p)); return err },
-		"Walk":         func(g *gate.Gate, p string) error { return g.Walk(filepath.Dir(p), fsx.WalkOptions{}, nil) },
+		"Walk": func(g *gate.Gate, p string) error {
+			return g.Walk(t.Context(), filepath.Dir(p), fsx.WalkOptions{}, nil)
+		},
 		"WalkPair": func(g *gate.Gate, p string) error {
-			return g.WalkPair([2]string{filepath.Dir(p), filepath.Dir(p)}, fsx.PairOptions{}, nil)
+			return g.WalkPair(t.Context(), [2]string{filepath.Dir(p), filepath.Dir(p)}, fsx.PairOptions{}, nil)
 		},
 		"PlainRoot": func(g *gate.Gate, p string) error { _, err := g.PlainRoot(filepath.Dir(p)); return err },
 	}

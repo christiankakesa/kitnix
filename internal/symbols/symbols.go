@@ -270,7 +270,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		opt := fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"), OnUnreadable: func(rel string, err error) {
 			problems = append(problems, core.AsError(core.PathErr(fsx.Display(p, rel), err)).Msg)
 		}}
-		err = fsx.Walk(osPath, opt, func(e fsx.Entry) error {
+		err = fsx.Walk(ctx, osPath, opt, func(e fsx.Entry) error {
 			if e.Dir {
 				return nil
 			}
