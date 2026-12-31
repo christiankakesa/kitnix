@@ -162,9 +162,6 @@ func TestRunHeldAsFree(t *testing.T) {
 			got[i] = core.Exec(t.Context(), app.Registry(), append([]string{"run"}, args...), env)
 			got[i].Stdout = testutil.Mask(got[i].Stdout, `in [0-9.]+m?s`, "in 0ms")
 		}
-		if runtime.GOOS == "windows" && strings.Contains(got[0].Stdout, "is not recognized as an internal or external command") {
-			continue // kx itself cannot start a batch file by a name with a slash
-		}
 		if got[0] != got[1] {
 			t.Errorf("run %q: exit %d\n%s%s--- with a check: exit %d\n%s%s", args, got[0].Code, got[0].Stdout, got[0].Stderr, got[1].Code, got[1].Stdout, got[1].Stderr)
 		}
@@ -192,21 +189,28 @@ func TestRunInAFolderWithSigns(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
 				t.Fatal(err)
 			}
-			for _, args := range [][]string{nil, {"a", "b c"}, {`say "hi"`, ""}, {"%OS%", "100%"}, {"a^b", "x & y"}} {
-				var got [2]core.Outcome
-				var told gate.Access
-				check := func(_ context.Context, g *gate.Gate) error { told = g.Accesses()[0]; return nil }
-				call := append([]string{"run", "--", filepath.FromSlash("./tool")}, args...)
-				for i, env := range []core.Env{{}, {Check: check}} {
-					env.Dir = dir
-					got[i] = core.Exec(t.Context(), app.Registry(), call, env)
-					got[i].Stdout = testutil.Mask(got[i].Stdout, `in [0-9.]+m?s`, "in 0ms")
+			var told gate.Access
+			check := func(_ context.Context, g *gate.Gate) error { told = g.Accesses()[0]; return nil }
+			start := func(env core.Env, name string, args []string) core.Outcome {
+				o := core.Exec(t.Context(), app.Registry(), append([]string{"run", "--", name}, args...), env)
+				o.Stdout = testutil.Mask(o.Stdout, `in [0-9.]+m?s`, "in 0ms")
+				return o
+			}
+			full := filepath.Join(dir, file)
+			for _, args := range [][]string{nil, {"a", "b c"}, {`say "hi"`, "", "%OS%"}, {"a^b", "x & y", "100%"}} {
+				want := start(core.Env{Dir: dir}, filepath.FromSlash("./tool"), args) // the name that nothing can be wrong with
+				if want.Code != core.ExitOK || !strings.Contains(want.Stdout, "started") {
+					t.Fatalf("%q: exit %d\n%s%s", args, want.Code, want.Stdout, want.Stderr)
 				}
-				if want := filepath.Join(dir, file); told.Target != want {
-					t.Errorf("%q: told %s, want %s", args, told.Target, want)
-				}
-				if got[0] != got[1] || !strings.Contains(got[1].Stdout, "started") {
-					t.Errorf("%q: exit %d\n%s%s--- with a check: exit %d\n%s%s", args, got[0].Code, got[0].Stdout, got[0].Stderr, got[1].Code, got[1].Stdout, got[1].Stderr)
+				for _, tt := range []struct{ from, name string }{
+					{dir, "./tool"}, {dir, full}, {dir, filepath.ToSlash(full)}, {root, folder + "/tool"}, {root, filepath.Join(folder, "tool")},
+				} {
+					if got := start(core.Env{Dir: tt.from}, tt.name, args); got != want {
+						t.Errorf("%s %q: exit %d, want %d\n%s%s--- want\n%s%s", tt.name, args, got.Code, want.Code, got.Stdout, got.Stderr, want.Stdout, want.Stderr)
+					}
+					if got := start(core.Env{Dir: tt.from, Check: check}, tt.name, args); got != want || told.Target != full {
+						t.Errorf("%s %q with a check, told %s: exit %d, want %d\n%s%s--- want\n%s%s", tt.name, args, told.Target, got.Code, want.Code, got.Stdout, got.Stderr, want.Stdout, want.Stderr)
+					}
 				}
 			}
 		})
