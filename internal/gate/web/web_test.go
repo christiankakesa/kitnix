@@ -3,6 +3,7 @@
 package web
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/tls"
@@ -81,6 +82,12 @@ func TestToldIsWhatIsSent(t *testing.T) {
 		{"example.com:", "", "example.com"},
 		{"0x7f.1", "", "0x7f.1"},
 		{"[::1]", "", "[::1]"},
+		{"[fe80::1%lo]:81", "", "[fe80::1%lo]:81"},
+		{"[fe80::1%lo]:81", "[fe80::1%lo]:81", "[fe80::1%lo]:81"},
+		{"a%2eb.test", "", ""},
+		{"%EF%BD%85vil.test", "a.test", ""},
+		{"a<b", "", ""},
+		{"a.test", "a<b", ""}, {"a.test", `a"b`, ""},
 		{"b\u00fccher.example", "", "xn--bcher-kva.example"},
 		{"stra\u00dfe.example", "", "xn--strae-oqa.example"},
 		{"\uff4cocalhost:81", "", "localhost:81"},
@@ -139,7 +146,7 @@ func TestToldIsWhatIsSent(t *testing.T) {
 				if strings.Join(names, " ") != tt.want {
 					t.Errorf("told %q, want %q", names, tt.want)
 				}
-				site := names[len(names)-1]
+				site := strings.Replace(names[len(names)-1], "%lo", "", 1) // a zone is of this machine, and not sent
 				if got[0] != site || proxy && got[1] != site {
 					t.Errorf("told %q, sent %q", names, got)
 				}
@@ -153,7 +160,7 @@ func TestToldIsWhatIsSent(t *testing.T) {
 
 // A name that is told can be read again, and is the same then: that is how a gate compares.
 func FuzzAccess(f *testing.F) {
-	for _, s := range []string{"example.com", "\uff4cocalhost:81", "localhost\u3002xn--", "[::1%25a]:80", ":80", "a\"b<c", "a%C3%BC.b", "\u212a_x.test"} {
+	for _, s := range []string{"example.com", "a<b", "%25EF%25BD%2585vil.test", "[fe80::1%25eth0]", "\uff4cocalhost:81", "localhost\u3002xn--", "[::1%25a]:80", ":80", "a\"b<c", "a%C3%BC.b", "\u212a_x.test"} {
 		f.Add(s, "")
 		f.Add("a.test:8080", s)
 	}
@@ -173,6 +180,21 @@ func FuzzAccess(f *testing.F) {
 		}
 		if !told[req.URL.Host] || !told[req.Host] || !isASCII(req.URL.Host+req.Host) || req.URL.Hostname() == "" {
 			t.Errorf("%q, %q: told %v, asks %q for %q", host, header, told, req.URL.Host, req.Host)
+		}
+		site := req.Host
+		if i, j := strings.IndexByte(site, '%'), strings.LastIndexByte(site, ']'); 0 < i && i < j {
+			site = site[:i] + site[j:] // a zone is not sent
+		}
+		req.Method = http.MethodGet
+		for i, write := range []func(io.Writer) error{req.Write, req.WriteProxy} {
+			var b bytes.Buffer
+			if err := write(&b); err != nil {
+				t.Fatalf("%q, %q: %v", host, header, err)
+			}
+			line, rest, _ := strings.Cut(b.String(), "\r\n")
+			if first, _, _ := strings.Cut(rest, "\r\n"); first != "Host: "+site || i == 1 && line != "GET http://"+site+req.URL.RequestURI()+" HTTP/1.1" {
+				t.Errorf("%q, %q: told %v, sends %q, %q", host, header, told, line, first)
+			}
 		}
 	})
 }

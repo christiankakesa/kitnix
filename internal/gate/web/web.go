@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"syscall"
@@ -52,15 +53,21 @@ func target(u *url.URL) (*url.URL, error) {
 		t.Host = strings.Replace(u.Host, name, ascii, 1)
 	}
 	t.Host = strings.TrimSuffix(t.Host, ":")
-	if t.Hostname() == "" || !isASCII(t.Host) { // without a name, it would go to this machine
+	name = t.Hostname()
+	if name == "" || !isASCII(t.Host) { // without a name, it would go to this machine
 		return &t, fmt.Errorf("%q has no host name", u.Host)
+	}
+	if strings.ContainsAny(name, `%"<>[]`) { // net/http drops some of these, and a proxy may decode %
+		if _, err := netip.ParseAddr(name); err != nil { // with a zone, as fe80::1%eth0
+			return &t, fmt.Errorf("%q is not a host name", name)
+		}
 	}
 	return &t, nil
 }
 
 // site is u at the site that the header Host names: u itself if there is none, or the same.
 func site(u *url.URL, host string) (*url.URL, error) {
-	if host == "" {
+	if host == "" || host == u.Host { // http.NewRequest sets it, too
 		return u, nil
 	}
 	h, err := url.Parse("http://" + host)
