@@ -67,6 +67,9 @@ func PathErr(path string, err error) *Error {
 			Next: "check file permissions", Err: err}
 	case errors.Is(err, gate.ErrRefused):
 		return &Error{Code: ExitPrecondition, Msg: path + ": " + err.Error(), Next: "name the file itself in a call", Err: err}
+	case errors.Is(err, fsx.ErrTooFar):
+		return &Error{Code: ExitPrecondition, Msg: path + ": " + err.Error(),
+			Next: "its links go a long way round; write the path without them", Err: err}
 	case errors.Is(err, fsx.ErrSpecial):
 		return &Error{Code: ExitPrecondition, Msg: path + " is " + err.Error(),
 			Next: "copy what it gives to a file first", Err: err}

@@ -19,10 +19,6 @@ import (
 // maxLinks is how many links are followed for one path, as on Linux.
 const maxLinks = 40
 
-// maxLooks is how many files are looked at for one path. It is twice what a path can name
-// by itself. Forty links with long texts, in a deep folder, could take half a minute.
-const maxLooks = 4096
-
 // target is Access.Target for a path. The error is for one that leads nowhere, also
 // when the file is made: up from what is no folder, or round in a circle.
 func target(path string) (string, error) { return resolve(path, true) }
@@ -52,8 +48,8 @@ func follow(path string, nothing bool) (at string, certain bool, err error) {
 		return "", true, w.err
 	}
 	for len(w.parts) > 0 {
-		if w.looks >= maxLooks {
-			w.fail(errors.New("goes through too many folders"))
+		if w.steps >= fsx.MaxSteps {
+			w.fail(fsx.ErrTooFar)
 			break
 		}
 		last := len(w.parts) - 1
@@ -97,7 +93,7 @@ type walk struct {
 	nothing bool
 	parts   []string // still to go, the next one last
 	links   int      // followed
-	looks   int      // at files, on the way
+	steps   int      // taken
 	at      string   // where it is: exists, and has no links
 	missing []string // the parts after that, which do not exist
 	why     error    // of the first of them
@@ -140,7 +136,7 @@ func (w *walk) up() {
 		w.missing = w.missing[:n-1]
 		return
 	}
-	w.looks++
+	w.steps++
 	st, err := os.Lstat(w.at)
 	switch {
 	case err != nil:
@@ -158,7 +154,7 @@ func (w *walk) down(part string) {
 		w.missing = append(w.missing, part)
 		return
 	}
-	w.looks++
+	w.steps++
 	next := join(w.at, part)
 	st, err := os.Lstat(next)
 	if err != nil {

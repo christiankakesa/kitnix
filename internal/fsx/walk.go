@@ -78,7 +78,7 @@ func PlainRoot(root string, st fs.FileInfo) (string, error) {
 	if clean := filepath.Clean(root); clean == root || same(clean) {
 		return root, nil
 	}
-	real, err := filepath.EvalSymlinks(root)
+	real, err := EvalSymlinks(root)
 	if err == nil && !same(real) { // as beyond some links in /proc
 		err = &fs.PathError{Op: "open", Path: root, Err: errors.New("goes up from a link to a folder that has no path of its own")}
 	}

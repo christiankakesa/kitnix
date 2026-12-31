@@ -83,11 +83,12 @@ func sleep(ctx context.Context, d time.Duration) error {
 // lockOrder resolves links and gives every file once, by path: callers that
 // lock the same files take them in the same order and hardly ever block each
 // other. A file with two names (a hard link, or another case) can still come
-// in another order; Lock deals with that.
+// in another order; Lock deals with that. A path that cannot be resolved is left out:
+// to write to it is an error, too.
 func lockOrder(paths []string) []string {
 	var real []string
 	for _, p := range paths {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
+		if r, err := EvalSymlinks(p); err == nil {
 			if abs, err := filepath.Abs(r); err == nil {
 				real = append(real, abs)
 			}

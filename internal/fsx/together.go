@@ -70,7 +70,10 @@ func WriteTogether(files []File, perm fs.FileMode) (err error) {
 	// folder in the way.
 	for _, f := range files {
 		path = f.Path
-		real, old := target(f.Path)
+		real, old, err := target(f.Path)
+		if err != nil {
+			return err
+		}
 		mode := perm
 		if old != nil {
 			if old.IsDir() {
