@@ -4,6 +4,7 @@ package testutil
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -46,10 +47,12 @@ func Held(t testing.TB, reg *core.Registry, args []string, env core.Env) core.Ou
 		if a.Kind == gate.Network {
 			target = "http" + strings.TrimPrefix(strings.TrimPrefix(target, "http"), "ws") // that is how a WebSocket begins
 		}
-		if a.Kind == gate.Write && o.Code == core.ExitNoMatch && args[0] == "ws" {
+		if a.Kind == gate.Write && o.Code == core.ExitNoMatch {
 			continue // there was nothing to save
 		}
-		if !slices.Contains(touched[a.Kind], target) {
+		if !slices.ContainsFunc(touched[a.Kind], func(t string) bool {
+			return t == target || a.Kind == gate.Write && a.Tree && strings.HasPrefix(t, target+string(filepath.Separator))
+		}) {
 			t.Errorf("kx %s declares %s and does not touch it", strings.Join(args, " "), a.Target)
 		}
 	}

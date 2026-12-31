@@ -54,7 +54,7 @@ func stack(ctx context.Context, in *core.Input, srcs []string) (*core.Result, er
 	sizes := make([]image.Point, len(srcs))
 	colW, rowH := make([]int, cols), make([]int, rows)
 	for i, src := range srcs {
-		data, err := fsx.ReadFile(in.Path(src), maxInput)
+		data, err := in.Gate.ReadFile(in.Path(src), maxInput)
 		if err != nil {
 			return nil, core.PathErr(src, err)
 		}
@@ -90,7 +90,7 @@ func stack(ctx context.Context, in *core.Input, srcs []string) (*core.Result, er
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		data, err := fsx.ReadFile(in.Path(src), maxInput)
+		data, err := in.Gate.ReadFile(in.Path(src), maxInput)
 		if err != nil {
 			return nil, core.PathErr(src, err)
 		}
@@ -148,7 +148,7 @@ func save(ctx context.Context, in *core.Input, m *image.NRGBA, out, format strin
 		}
 		return "", 0, nil, core.Errf(core.ExitInternal, "", "encoding %s: %v", format, err)
 	}
-	if err := fsx.WriteFileAtomic(in.Path(out), encoded, 0o644); err != nil {
+	if err := in.Gate.WriteFile(in.Path(out), encoded, 0o644); err != nil {
 		return "", 0, nil, core.PathErr(out, err)
 	}
 	if detail != "" {

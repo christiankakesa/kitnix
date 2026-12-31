@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/img"
 )
 
@@ -45,8 +45,25 @@ func Command() *core.Command {
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "1m", Usage: "stop after this long; 0 = never"},
 		},
 		Examples: []string{"kx svg render graph.svg --width 1200", "kx svg render icons/*.svg --width 64 --force", "kx svg render chart.svg -o chart.webp --background white"},
+		Access:   access,
 		Run:      run,
 	}
+}
+
+// access is each SVG file, and the picture made of it.
+func access(in *core.Input) (list []gate.Access) {
+	for _, src := range in.Args[1:] {
+		list = append(append(list, in.Access(gate.Read, false, src)...), in.Access(gate.Write, false, picture(in, src))...)
+	}
+	return list
+}
+
+// picture is the file that src is rendered to.
+func picture(in *core.Input, src string) string {
+	if out := in.String("out"); out != "" {
+		return out
+	}
+	return strings.TrimSuffix(src, filepath.Ext(src)) + ".png"
 }
 
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
@@ -83,11 +100,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	failed := 0
 	var firstErr error
 	for _, src := range paths {
-		dst := out
-		if dst == "" {
-			dst = strings.TrimSuffix(src, filepath.Ext(src)) + ".png"
-		}
-		lines, data, err := renderOne(ctx, in, src, dst, opt)
+		lines, data, err := renderOne(ctx, in, src, picture(in, src), opt)
 		if err != nil {
 			if len(paths) == 1 {
 				return nil, err
@@ -124,10 +137,10 @@ func renderOne(ctx context.Context, in *core.Input, src, dst string, opt Options
 	if same(in.Path(src), in.Path(dst)) {
 		return nil, nil, core.UsageErr("choose another -o", "%s would overwrite its input", dst)
 	}
-	if _, err := os.Stat(in.Path(dst)); err == nil && !in.Bool("force") {
+	if _, err := in.Gate.Stat(in.Path(dst)); err == nil && !in.Bool("force") {
 		return nil, nil, core.UsageErr("pass --force to replace it, or choose another -o", "%s already exists", dst)
 	}
-	fi, err := os.Stat(in.Path(src))
+	fi, err := in.Gate.Stat(in.Path(src))
 	if err != nil {
 		return nil, nil, core.PathErr(src, err)
 	}
@@ -137,7 +150,7 @@ func renderOne(ctx context.Context, in *core.Input, src, dst string, opt Options
 	if fi.Size() > maxInput {
 		return nil, nil, core.Errf(core.ExitLimit, "", "%s: %s is over the %s input limit", src, fsx.HumanSize(fi.Size()), fsx.HumanSize(maxInput))
 	}
-	data, err := fsx.ReadFile(in.Path(src), maxInput)
+	data, err := in.Gate.ReadFile(in.Path(src), maxInput)
 	if err != nil {
 		return nil, nil, core.PathErr(src, err)
 	}
@@ -163,7 +176,7 @@ func renderOne(ctx context.Context, in *core.Input, src, dst string, opt Options
 	if err != nil {
 		return nil, nil, core.Errf(core.ExitInternal, "", "encoding image: %v", err)
 	}
-	if err := fsx.WriteFileAtomic(in.Path(dst), b, 0o644); err != nil {
+	if err := in.Gate.WriteFile(in.Path(dst), b, 0o644); err != nil {
 		return nil, nil, core.PathErr(dst, err)
 	}
 	scale := float64(rep.Width) / rep.DocW

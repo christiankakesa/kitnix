@@ -57,7 +57,7 @@ func export(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	if err != nil {
 		return nil, err
 	}
-	if err := fsx.WriteFileAtomic(in.Path(out), b, 0o644); err != nil {
+	if err := in.Gate.WriteFile(in.Path(out), b, 0o644); err != nil {
 		return nil, core.PathErr(out, err)
 	}
 

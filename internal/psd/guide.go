@@ -46,7 +46,7 @@ func readGuide(ctx context.Context, in *core.Input, m *image.NRGBA) (*guide, err
 	var picture *image.NRGBA
 	src := in.String("guide")
 	if src != "" {
-		data, err := fsx.ReadFile(in.Path(src), maxInput)
+		data, err := in.Gate.ReadFile(in.Path(src), maxInput)
 		if err != nil {
 			return nil, core.PathErr(src, err)
 		}
@@ -160,9 +160,8 @@ func (g *guide) readText(data []byte, src string) error {
 func (g *guide) addParts(in *core.Input, picture bool) error {
 	listed := len(g.parts) > 0
 	for _, spec := range in.Strings("part") {
-		name, value, ok := strings.Cut(spec, "=")
-		name, value = strings.TrimSpace(name), strings.TrimSpace(value)
-		if !ok || name == "" || value == "" {
+		name, value, ok := splitPart(spec)
+		if !ok {
 			return core.UsageErr("name=#RRGGBB for a colour of the guide, or name=mask.png", "bad --part %q", spec)
 		}
 		p := part{name: name}
@@ -198,6 +197,13 @@ func (g *guide) addParts(in *core.Input, picture bool) error {
 		g.parts[i].mask = p.mask
 	}
 	return nil
+}
+
+// splitPart reads a --part: a name, and a colour or the file of a mask.
+func splitPart(spec string) (name, value string, ok bool) {
+	name, value, _ = strings.Cut(spec, "=")
+	name, value = strings.TrimSpace(name), strings.TrimSpace(value)
+	return name, value, name != "" && value != ""
 }
 
 // fileName refuses names that are not one everywhere.
@@ -295,7 +301,7 @@ func (g *guide) readMasks(ctx context.Context, in *core.Input, m *image.NRGBA) e
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		data, err := fsx.ReadFile(in.Path(q.mask), maxInput)
+		data, err := in.Gate.ReadFile(in.Path(q.mask), maxInput)
 		if err != nil {
 			return core.PathErr(q.mask, err)
 		}

@@ -347,6 +347,26 @@ func (g *Gate) mayMake(dir string) (string, error) {
 	return g.answer("mkdir", dir, at, err, ok)
 }
 
+// mayWrite is may for a file whose missing folders are made, too. One that is a link to
+// nothing is an error, as in kx: the target of the file does not show it.
+func (g *Gate) mayWrite(path string) (string, error) {
+	at, err := g.may("open", Write, path)
+	if err != nil || g.free {
+		return at, err
+	}
+	if _, err := os.Stat(filepath.Dir(at)); err == nil {
+		return at, nil
+	}
+	dir, _ := fsx.Split(path)
+	if dir, _, err = resolve(cmp.Or(dir, "."), false); err == nil {
+		_, err = fsx.MissingFolders(dir)
+	}
+	if err != nil {
+		return "", &fs.PathError{Op: "mkdir", Path: path, Err: reason(err)}
+	}
+	return at, nil
+}
+
 // unheld is the answer of a gate that holds nothing: no error if it lets everything
 // through, and an error if there is no gate.
 func (g *Gate) unheld(op, path string) error {

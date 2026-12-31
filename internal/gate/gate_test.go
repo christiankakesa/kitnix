@@ -147,8 +147,11 @@ func TestEveryMethodAsks(t *testing.T) {
 		t.Errorf("Stat of that folder: %v", err)
 	}
 	writes := map[string]func(g *gate.Gate, path string) error{
-		"Lock":        func(g *gate.Gate, p string) error { _, err := g.Lock(t.Context(), p); return err },
-		"WriteFile":   func(g *gate.Gate, p string) error { return g.WriteFile(p, nil, 0o600) },
+		"Lock":      func(g *gate.Gate, p string) error { _, err := g.Lock(t.Context(), p); return err },
+		"WriteFile": func(g *gate.Gate, p string) error { return g.WriteFile(p, nil, 0o600) },
+		"WriteTogether": func(g *gate.Gate, p string) error {
+			return g.WriteTogether([]fsx.File{{Path: a, Data: []byte("new")}, {Path: p, Data: []byte("new")}}, 0o600)
+		},
 		"Create":      func(g *gate.Gate, p string) error { _, err := g.Create(p); return err },
 		"Overwrite":   func(g *gate.Gate, p string) error { f, err := g.Overwrite(p); f.Close(); return err },
 		"MkdirAll":    func(g *gate.Gate, p string) error { return g.MkdirAll(filepath.Join(p, "d")) },
@@ -311,6 +314,10 @@ func TestWriteUp(t *testing.T) {
 	if err := hold(root, gate.Write, p, false).WriteFile(p, []byte("text"), 0o600); err != nil || !exists(filepath.Join(root, "out/new/n.txt")) || exists(in(root, "new")) {
 		t.Errorf("WriteFile: %v; in ws: %v", err, exists(in(root, "new")))
 	}
+	p = in(root, "to-inner/../new2/n.txt")
+	if err := hold(root, gate.Write, p, false).WriteTogether([]fsx.File{{Path: p}}, 0o600); err != nil || !exists(filepath.Join(root, "out/new2/n.txt")) || exists(in(root, "new2")) {
+		t.Errorf("WriteTogether: %v; in ws: %v", err, exists(in(root, "new2")))
+	}
 	p = in(root, "to-inner/../n.txt")
 	if tmp, err := hold(root, gate.Write, p, false).Stage(p, nil, 0o600); err != nil || filepath.Dir(tmp) != filepath.Join(root, "out") {
 		t.Errorf("Stage: %s, %v", tmp, err)
@@ -329,6 +336,20 @@ func TestWriteUp(t *testing.T) {
 	_, made := g.MakeFolders(in(root, "to-nothing"))
 	if err := g.MkdirAll(in(root, "to-nothing")); err == nil || made == nil {
 		t.Errorf("a folder in the place of a link to nothing: %v, %v", err, made)
+	}
+	for _, p := range []string{"to-nothing/n.txt", "to-nothing/a/n.txt", "sub/to-to-nothing/n.txt"} {
+		n := in(root, p)
+		one, both := hold(root, gate.Write, p, false), hold(root, gate.Write, ".", true)
+		for call, err := range map[string]error{"WriteFile": one.WriteFile(n, nil, 0o600), "WriteTogether": one.WriteTogether([]fsx.File{{Path: n}}, 0o600),
+			"WriteFile, free": gate.Free(false).WriteFile(n, nil, 0o600), "WriteFile in a folder": both.WriteFile(n, nil, 0o600)} {
+			if err == nil || strings.Contains(err.Error(), "is a link to nothing") == errors.Is(err, gate.ErrRefused) {
+				t.Errorf("%s of %s: %v", call, p, err)
+			}
+			var pe *fs.PathError
+			if strings.HasPrefix(call, "WriteTogether") && (!errors.As(err, &pe) || pe.Path != n) {
+				t.Errorf("%s of %s names another file: %v", call, p, err)
+			}
+		}
 	}
 	for _, p := range []string{"ws/nope", "ws/n.txt", "out/planted", "out/not-there"} {
 		if exists(filepath.Join(root, p)) {
@@ -565,5 +586,30 @@ func TestMissing(t *testing.T) {
 				t.Errorf("names %q, want %q among them", names, tt.want)
 			}
 		})
+	}
+}
+
+// The path of an error is the one that the command gave, not the one that was opened.
+func TestWriteTogether(t *testing.T) {
+	root := place(t)
+	if err := os.Symlink("sub", in(root, "to-sub")); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	g := hold(root, gate.Write, "sub", true)
+	file := func(p string) fsx.File { return fsx.File{Path: in(root, p), Data: []byte("new")} }
+	if err := g.WriteTogether([]fsx.File{file("to-sub/b.txt"), file("to-sub/deep/new.txt")}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"sub/b.txt", "sub/deep/new.txt"} {
+		if b, err := os.ReadFile(in(root, p)); err != nil || string(b) != "new" {
+			t.Errorf("%s: %q, %v", p, b, err)
+		}
+	}
+	var pe *fs.PathError
+	if err := g.WriteTogether([]fsx.File{file("sub/n.txt"), file("to-sub/n.txt")}, 0o600); !errors.Is(err, fs.ErrExist) || !errors.As(err, &pe) || pe.Path != in(root, "to-sub/n.txt") {
+		t.Errorf("one file twice: %v", err)
+	}
+	if _, err := os.Stat(in(root, "sub/n.txt")); err == nil {
+		t.Error("one of two files was written")
 	}
 }

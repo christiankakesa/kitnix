@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"slices"
 
 	"github.com/christiankakesa/kitnix/internal/fsx"
 )
@@ -153,11 +154,33 @@ func (g *Gate) Lock(ctx context.Context, paths ...string) (unlock func(), err er
 
 // WriteFile is fsx.WriteFileAtomic.
 func (g *Gate) WriteFile(path string, data []byte, perm fs.FileMode) error {
-	at, err := g.may("open", Write, path)
+	at, err := g.mayWrite(path)
 	if err != nil {
 		return err
 	}
 	return g.missing(fsx.WriteFileAtomic(at, data, perm))
+}
+
+// WriteTogether is fsx.WriteTogether. The path in an error is one that it was given.
+func (g *Gate) WriteTogether(files []fsx.File, perm fs.FileMode) error {
+	at := make([]fsx.File, len(files))
+	for i, f := range files {
+		p, err := g.mayWrite(f.Path)
+		if err != nil {
+			return err
+		}
+		at[i] = fsx.File{Path: p, Data: f.Data}
+	}
+	err := fsx.WriteTogether(at, perm)
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		for i := range slices.Backward(at) { // if two are the same, the second one is wrong
+			if at[i].Path == pe.Path {
+				return g.missing(&fs.PathError{Op: pe.Op, Path: files[i].Path, Err: pe.Err})
+			}
+		}
+	}
+	return g.missing(err)
 }
 
 // Create makes a new, empty file. It is an error if there is one.
