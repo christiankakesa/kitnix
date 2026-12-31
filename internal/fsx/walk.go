@@ -3,6 +3,7 @@
 package fsx
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -43,8 +44,8 @@ var vcsDirs = map[string]bool{".git": true, ".hg": true, ".svn": true, ".jj": tr
 // its content, honouring ignore files and hidden-file rules. The root itself
 // is not passed to fn. Symlinks are reported but never followed.
 // A root that cannot be read is an error; for the directories below it see
-// WalkOptions.OnUnreadable.
-func Walk(root string, opt WalkOptions, fn func(Entry) error) error {
+// WalkOptions.OnUnreadable. When ctx ends, its error ends the walk.
+func Walk(ctx context.Context, root string, opt WalkOptions, fn func(Entry) error) error {
 	st, err := os.Stat(root)
 	if err != nil {
 		return err
@@ -60,7 +61,7 @@ func Walk(root string, opt WalkOptions, fn func(Entry) error) error {
 	if !opt.NoIgnore {
 		m, w.prefix = ancestorIgnores(root)
 	}
-	err = w.dir(root, "", 0, m)
+	err = w.dir(ctx, root, "", 0, m)
 	if errors.Is(err, fs.SkipAll) {
 		return nil
 	}
@@ -91,7 +92,7 @@ type walker struct {
 	prefix string // root's path relative to the repository root, with trailing "/" (or "")
 }
 
-func (w *walker) dir(osPath, rel string, depth int, m *gitignore.Matcher) error {
+func (w *walker) dir(ctx context.Context, osPath, rel string, depth int, m *gitignore.Matcher) error {
 	if !w.opt.NoIgnore {
 		base := strings.TrimSuffix(w.prefix+rel, "/")
 		ps := gitignore.ParseFile(filepath.Join(osPath, ".gitignore"), base)
@@ -109,6 +110,9 @@ func (w *walker) dir(osPath, rel string, depth int, m *gitignore.Matcher) error 
 		return nil
 	}
 	for _, d := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		name := d.Name()
 		isDir := d.IsDir()
 		if isDir && vcsDirs[name] {
@@ -136,7 +140,7 @@ func (w *walker) dir(osPath, rel string, depth int, m *gitignore.Matcher) error 
 			return err
 		}
 		if isDir && (w.opt.MaxDepth == 0 || depth+1 < w.opt.MaxDepth) {
-			if err := w.dir(e.Path, childRel, depth+1, m); err != nil {
+			if err := w.dir(ctx, e.Path, childRel, depth+1, m); err != nil {
 				return err
 			}
 		}

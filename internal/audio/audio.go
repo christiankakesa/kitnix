@@ -161,7 +161,7 @@ type source struct{ path, name string }
 // expand replaces the folders in paths by the audio files below them, but not by
 // links that lead out. One that cannot be read is in skipped, or the error when
 // there is nothing else.
-func expand(in *core.Input, paths []string, links *fsx.LinksOut) (files []source, skipped []string, folders bool, err error) {
+func expand(ctx context.Context, in *core.Input, paths []string, links *fsx.LinksOut) (files []source, skipped []string, folders bool, err error) {
 	for _, p := range paths {
 		if st, statErr := os.Stat(in.Path(p)); statErr != nil || !st.IsDir() {
 			files = append(files, source{in.Path(p), p}) // info says what is wrong with it
@@ -171,12 +171,15 @@ func expand(in *core.Input, paths []string, links *fsx.LinksOut) (files []source
 		opt := fsx.WalkOptions{OnUnreadable: func(rel string, _ error) {
 			skipped = append(skipped, fsx.Display(p, rel)+"/: not readable")
 		}}
-		walkErr := fsx.Walk(in.Path(p), opt, func(e fsx.Entry) error {
+		walkErr := fsx.Walk(ctx, in.Path(p), opt, func(e fsx.Entry) error {
 			if name := fsx.Display(p, e.Rel); !e.Dir && audioExts[strings.ToLower(filepath.Ext(name))] && !links.LeadOut(e, name) {
 				files = append(files, source{e.Path, name})
 			}
 			return nil
 		})
+		if ctx.Err() != nil {
+			return nil, nil, true, runErr(in, p, ctx.Err())
+		}
 		if walkErr != nil {
 			err = core.PathErr(p, walkErr)
 			skipped = append(skipped, core.AsError(err).Msg)
@@ -190,7 +193,7 @@ func expand(in *core.Input, paths []string, links *fsx.LinksOut) (files []source
 
 func info(ctx context.Context, in *core.Input, given []string) (*core.Result, error) {
 	links := in.LinksOut(given)
-	paths, skipped, folders, err := expand(in, given, links)
+	paths, skipped, folders, err := expand(ctx, in, given, links)
 	if err != nil {
 		return nil, err
 	}

@@ -102,21 +102,21 @@ func (g *Gate) PlainRoot(root string) (string, error) {
 // Walk is fsx.Walk. The ignore files are read without a check, also those above root
 // and those that are links: they decide which names are shown, and nothing of them is.
 // It goes by the path that it was given, since that one has the ignore files above.
-func (g *Gate) Walk(root string, opt fsx.WalkOptions, fn func(fsx.Entry) error) error {
+func (g *Gate) Walk(ctx context.Context, root string, opt fsx.WalkOptions, fn func(fsx.Entry) error) error {
 	if _, err := g.mayList(root); err != nil {
 		return err
 	}
-	return g.missing(fsx.Walk(root, opt, fn))
+	return g.missing(fsx.Walk(ctx, root, opt, fn))
 }
 
 // WalkPair is fsx.WalkPair, with paths and ignore files as in Walk.
-func (g *Gate) WalkPair(roots [2]string, opt fsx.PairOptions, fn func(fsx.Pair) error) error {
+func (g *Gate) WalkPair(ctx context.Context, roots [2]string, opt fsx.PairOptions, fn func(fsx.Pair) error) error {
 	for _, root := range roots {
 		if _, err := g.mayList(root); err != nil {
 			return err
 		}
 	}
-	return g.missing(fsx.WalkPair(roots, opt, fn))
+	return g.missing(fsx.WalkPair(ctx, roots, opt, fn))
 }
 
 // ReadOnly is fsx.ReadOnly. It opens the file for writing to see if it can, and

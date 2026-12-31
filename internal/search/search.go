@@ -178,7 +178,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		}
 		walk := o.Walk
 		walk.OnUnreadable = func(rel string, _ error) { unreadable = append(unreadable, display(rel)+"/") }
-		err = o.Gate.Walk(osPath, walk, func(e fsx.Entry) error {
+		err = o.Gate.Walk(ctx, osPath, walk, func(e fsx.Entry) error {
 			if e.Dir || !e.D.Type().IsRegular() && e.D.Type()&os.ModeSymlink == 0 {
 				return nil
 			}

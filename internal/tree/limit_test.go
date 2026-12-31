@@ -55,7 +55,7 @@ func TestWalkLimit(t *testing.T) {
 					t.Fatal(err)
 				}
 				in.Dir, in.Gate = dir, gate.Free(false)
-				res, err := list(in, tt.limit)
+				res, err := list(t.Context(), in, tt.limit)
 				if err != nil {
 					t.Fatal(err)
 				}

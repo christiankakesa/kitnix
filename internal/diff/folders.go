@@ -64,7 +64,7 @@ func folders(ctx context.Context, in *core.Input, names [2]string) (*core.Result
 	entries := []Entry{}
 	same := 0
 	whole := "" // the last entry, if it is a folder that only one side has
-	err := in.Gate.WalkPair([2]string{dirs[0].root, dirs[1].root}, fsx.PairOptions{
+	err := in.Gate.WalkPair(ctx, [2]string{dirs[0].root, dirs[1].root}, fsx.PairOptions{
 		Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"),
 		OnLeftOut: func() { out.leftOut++ },
 		OnVCS: func(name string) {
@@ -73,9 +73,6 @@ func folders(ctx context.Context, in *core.Input, names [2]string) (*core.Result
 			}
 		},
 	}, func(p fsx.Pair) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
 		isDir := func(d fs.DirEntry) bool { return d != nil && d.IsDir() }
 		file := !isDir(p.D[0]) && !isDir(p.D[1])
 		if whole != "" && strings.HasPrefix(p.Rel, whole) {
