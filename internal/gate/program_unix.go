@@ -2,15 +2,15 @@
 
 //go:build !windows
 
-package run
+package gate
 
 import (
 	"os/exec"
 	"syscall"
 )
 
-// setProcessGroup puts the child in its own process group so that a timeout
-// kills everything it started, not only the direct child.
+// setProcessGroup puts the program in its own process group so that killTree
+// ends everything it started, too.
 func setProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }

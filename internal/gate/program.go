@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package gate
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/christiankakesa/kitnix/internal/fsx"
+)
+
+// FindProgram returns the path of the file that is started for a name in dir: one from
+// the PATH, or, for a name with a folder, that file. The error is for a program that is not
+// there or cannot be started; the path is then empty for a name without a folder.
+func FindProgram(dir, name string) (string, error) {
+	if name == "" || isBare(name) {
+		path, err := exec.LookPath(name)
+		if err != nil { // also with a path: a program in the working folder needs ./ before it
+			return "", err
+		}
+		return path, nil
+	}
+	path := inFolder(cmp.Or(dir, "."), name)
+	found, err := exec.LookPath(path)
+	if err != nil {
+		return path, err
+	}
+	return found, nil // on Windows with the extension
+}
+
+// isBare is how os/exec decides that a program is looked up in the PATH. It does so for /,
+// too, and finds nothing.
+func isBare(name string) bool { return filepath.Base(name) == name && !os.IsPathSeparator(name[0]) }
+
+// inFolder is the path of name for a program that is started in dir. It is not cleaned:
+// what .. after a link leads to is for the system to say.
+func inFolder(dir, name string) string {
+	switch volume := filepath.VolumeName(name); {
+	case filepath.IsAbs(name):
+		return name
+	case volume != "" && strings.EqualFold(volume, filepath.VolumeName(dir)): // C:name on Windows
+		return join(dir, name[len(volume):])
+	case volume != "":
+		abs, err := filepath.Abs(name)
+		if err != nil {
+			return name
+		}
+		return abs
+	case os.IsPathSeparator(name[0]): // \name on Windows
+		return filepath.VolumeName(dir) + name
+	}
+	return join(dir, name)
+}
+
+// Command is exec.CommandContext for a program that is started in dir. When ctx ends, so
+// does what the program has started; on Windows only the program itself does.
+//
+// A gate that holds looks everything up again, since a person can take long to answer. What
+// it starts is the target, in the target of dir. The new process follows what is left to
+// follow, and must get to the file that was checked. PWD is still the folder as given.
+func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*exec.Cmd, error) {
+	if g == nil {
+		return nil, refused("start", name)
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	setProcessGroup(cmd)
+	cmd.Cancel = func() error { return killTree(cmd) }
+	if g.free {
+		return cmd, nil
+	}
+	path, missing := FindProgram(dir, name)
+	at, file, nowhere := program(path)
+	ok := slices.ContainsFunc(g.allowed, func(a Access) bool {
+		return a.Kind == Run && a.Target == at && a.file == file && slices.Equal(a.Args, args)
+	})
+	if g.see(Run, at, ok); !ok {
+		return nil, refused("start", name)
+	}
+	in, astray := target(cmp.Or(dir, "."))
+	if dir != g.given || in != g.dir { // else it is where every call starts its programs
+		if ok := g.lets(Read, in, false); !ok {
+			g.see(Read, in, false)
+			return nil, refused("chdir", dir)
+		}
+	}
+	var uncertain error // the system may find something there, but nobody was told what
+	switch {
+	case nowhere != nil:
+		uncertain = &fs.PathError{Op: "fork/exec", Path: name, Err: nowhere}
+	case at == "":
+		uncertain = missing
+	case astray != nil:
+		uncertain = &fs.PathError{Op: "chdir", Path: dir, Err: astray}
+	}
+	cmd.Err = cmp.Or(cmd.Err, uncertain) // Start returns it, as for a program that is not there
+	cmd.Env = cmd.Environ()              // with PWD, from the folder as it was given
+	cmd.Path, cmd.Dir = at, in
+	if runtime.GOOS != "windows" {
+		if says(in, name, at) {
+			cmd.Path = name // which a script shows
+		}
+		return cmd, nil
+	}
+	if found, err := exec.LookPath(at); err == nil && found != at { // Start does that, too
+		cmd.Err = &fs.PathError{Op: "fork/exec", Path: name, Err: errors.New("the system starts " + filepath.Base(found))}
+	}
+	if ext := filepath.Ext(at); strings.EqualFold(ext, ".bat") || strings.EqualFold(ext, ".cmd") {
+		cmd.Args[0] = at // Windows has cmd run it, which takes the file from the command line
+	}
+	return cmd, nil
+}
+
+// says reports whether name, in the folder in, says the same as at. Both are targets. With
+// .. in it, a name can go through a link and back. And without ./ before it, the interpreter
+// of a script can take it for an option, an address or a variable.
+func says(in, name, at string) bool {
+	if filepath.IsAbs(name) || isBare(name) || slices.Contains(strings.Split(name, "/"), "..") {
+		return false
+	}
+	if !strings.HasPrefix(name, "./") && (strings.HasPrefix(name, "-") || strings.HasPrefix(name, "+") || strings.ContainsAny(name, ":=")) {
+		return false
+	}
+	return filepath.Join(in, name) == at
+}
+
+// program is Access.Target for what FindProgram returned, and the file behind it. The
+// target is that file, too, if a link on the way can lead the new process to something else.
+func program(path string) (at, file string, err error) {
+	if path == "" {
+		return "", "", nil
+	}
+	file, own, err := resolve(path, true)
+	if err == nil && ofProcessFile(file) {
+		err = errors.New("can be another file for each process")
+	}
+	if err != nil {
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err
+		}
+		return file, file, err
+	}
+	dir, base := fsx.Split(asRead(path))
+	if own || base == "" || base == ".." || asFolder(path) {
+		return file, file, nil
+	}
+	folder, err := target(dir)
+	if err != nil {
+		return file, file, err
+	}
+	at = join(folder, base)
+	if st, err := os.Lstat(at); err == nil && isLink(st) {
+		return at, file, nil
+	}
+	return file, file, nil
+}
+
+// TempLog is fsx.TempLog. The file is kx's own: the gate lets this call remove it.
+func (g *Gate) TempLog(kind string) (*os.File, error) {
+	if g == nil {
+		return nil, refused("open", kind)
+	}
+	f, err := fsx.TempLog(kind)
+	if err == nil {
+		g.staged.Store(f.Name(), true)
+	}
+	return f, err
+}

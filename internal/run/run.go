@@ -24,6 +24,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Command returns the `kx run` command.
@@ -46,12 +47,14 @@ func Command() *core.Command {
 		Examples: []string{"kx run --timeout 5m -- go test ./...", "kx run --shell -- 'make 2>&1 | grep -v warn'"},
 		Raw:      true,
 		NoPaging: true,
+		Access:   access,
 		Run:      runCmd,
 	}
 }
 
 // Options for Run.
 type Options struct {
+	Gate    *gate.Gate
 	Args    []string
 	Shell   bool
 	Dir     string
@@ -102,19 +105,23 @@ func (c *cutLines) add(lines []string, from, width int) {
 	}
 }
 
+// program is what is started, and what it is given.
+func (o Options) program() (name string, args []string) {
+	switch script := strings.Join(o.Args, " "); {
+	case !o.Shell:
+		return o.Args[0], o.Args[1:]
+	case runtime.GOOS == "windows":
+		return "cmd", []string{"/C", script}
+	default:
+		return "sh", []string{"-c", script}
+	}
+}
+
 // Run runs the program and collects its combined stdout and stderr.
 func Run(ctx context.Context, o Options) (*Outcome, error) {
-	name, args := o.Args[0], o.Args[1:]
-	if o.Shell {
-		script := strings.Join(o.Args, " ")
-		if runtime.GOOS == "windows" {
-			name, args = "cmd", []string{"/C", script}
-		} else {
-			name, args = "sh", []string{"-c", script}
-		}
-	}
-	found, err := exec.LookPath(name)
-	if err != nil && quotedCommand(name) {
+	name, args := o.program()
+	found, err := gate.FindProgram(o.Dir, name)
+	if err != nil && quotedCommand(o.Dir, name) {
 		return nil, core.Errf(core.ExitNotFound,
 			"do not quote the command as one word; pass each word separately, one command per call: kx run -- "+name,
 			"no program is named %q", name)
@@ -127,13 +134,21 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 		ctx, cancel = context.WithTimeout(ctx, o.Timeout)
 		defer cancel()
 	}
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = o.Dir
-	setProcessGroup(cmd)
-	killed := false // written before Wait returns
+	cmd, err := o.Gate.Command(ctx, o.Dir, name, args...)
+	if err != nil {
+		what := name
+		var pe *fs.PathError
+		if errors.As(err, &pe) && pe.Path != name {
+			what = "--cwd " + pe.Path
+		}
+		e := core.PathErr(what, err)
+		e.Next = "something took its place after the check; send the call again"
+		return nil, e
+	}
+	killed, kill := false, cmd.Cancel // killed is written before Wait returns
 	cmd.Cancel = func() error {
 		killed = true
-		return killTree(cmd)
+		return kill()
 	}
 
 	pr, pw, err := os.Pipe()
@@ -147,25 +162,25 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 	made := true // by this run: removed if the program does not start
 	var folders []string
 	if logPath == "" {
-		logFile, err = fsx.TempLog("run")
-	} else {
-		_, statErr := os.Lstat(logPath)
-		made = errors.Is(statErr, fs.ErrNotExist)
-		if folders, err = fsx.MakeFolders(filepath.Dir(logPath)); err != nil {
-			pr.Close()
-			pw.Close()
-			fsx.RemoveFolders(folders)
-			return nil, core.PathErr(logPath, err)
+		if logFile, err = o.Gate.TempLog("run"); err == nil {
+			logPath = logFile.Name()
 		}
-		logFile, err = os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE, 0o666)
+	} else {
+		_, statErr := o.Gate.Lstat(logPath)
+		made = errors.Is(statErr, fs.ErrNotExist)
+		if statErr != nil { // else the folder is there, and a link leads to another one
+			folders, err = o.Gate.MakeFolders(filepath.Dir(logPath))
+		}
+		if err == nil {
+			logFile, err = o.Gate.Overwrite(logPath)
+		}
 	}
 	if err != nil {
 		pr.Close()
 		pw.Close()
-		fsx.RemoveFolders(folders)
+		o.Gate.RemoveFolders(folders)
 		return nil, core.PathErr(logPath, err)
 	}
-	logPath = logFile.Name()
 
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
@@ -173,8 +188,17 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 		pw.Close()
 		logFile.Close()
 		if made {
-			os.Remove(logPath)
-			fsx.RemoveFolders(folders)
+			_ = o.Gate.Remove(logPath)
+			o.Gate.RemoveFolders(folders)
+		}
+		if errors.Is(err, fsx.ErrTooFar) {
+			return nil, core.PathErr(name, err)
+		}
+		var pe *fs.PathError
+		if errors.As(err, &pe) && pe.Path == cmd.Path { // which has no links if the call is held
+			if pe.Path = found; strings.ContainsAny(name, `/\`) {
+				pe.Path = name
+			}
 		}
 		return nil, core.Errf(core.ExitNotFound, "check the program path and permissions", "cannot start %s: %v", name, err)
 	}
@@ -228,7 +252,7 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 			out.LogError = core.AsError(core.PathErr(logPath, logErr)).Msg
 		}
 	} else {
-		os.Remove(logPath)
+		_ = o.Gate.Remove(logPath)
 	}
 	// The deadline can pass after the program ended, while the output was
 	// awaited: only a program that was killed timed out.
@@ -403,25 +427,48 @@ func FormatDuration(d time.Duration) string {
 	}
 }
 
-func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
-	o := Options{Args: in.Args, Shell: in.Bool("shell"), Timeout: in.Duration("timeout"), Save: in.String("save"), Width: in.Int("width")}
-	if o.Width < 1 {
-		return nil, core.UsageErr("use --width 1 or more", "--width must be positive")
-	}
-	okCode, err := parseCodes(in.String("ok-codes"))
+// access names the program with the path that is found for it, the folder it is started
+// in if the call gives one, and the file for the output. The temporary log is kx's own.
+func access(in *core.Input) []gate.Access {
+	o, _, _, err := options(in)
 	if err != nil {
-		return nil, err
+		return nil // the call ends with that
+	}
+	var folder []gate.Access
+	if in.IsSet("cwd") {
+		folder = in.Access(gate.Read, false, in.String("cwd"))
+	}
+	if brokenList(o.Args) {
+		return folder // it is looked at first, and then the call ends
+	}
+	name, args := o.program()
+	path, _ := gate.FindProgram(o.Dir, name) //nolint:errcheck // the path says where it would be
+	list := append([]gate.Access{{Kind: gate.Run, Given: name, Path: path, Args: args}}, folder...)
+	if o.Save != "" {
+		list = append(list, in.Access(gate.Write, false, in.String("save"))...)
+	}
+	return list
+}
+
+// options reads the flags. It opens nothing.
+func options(in *core.Input) (o Options, okCode func(int) bool, times int, err error) {
+	o = Options{Gate: in.Gate, Args: in.Args, Shell: in.Bool("shell"), Timeout: in.Duration("timeout"), Save: in.String("save"), Width: in.Int("width")}
+	if o.Width < 1 {
+		return o, nil, 0, core.UsageErr("use --width 1 or more", "--width must be positive")
+	}
+	if okCode, err = parseCodes(in.String("ok-codes")); err != nil {
+		return o, nil, 0, err
 	}
 	if o.Timeout < 0 {
-		return nil, core.UsageErr("use --timeout 0 for no timeout", "--timeout must not be negative")
+		return o, nil, 0, core.UsageErr("use --timeout 0 for no timeout", "--timeout must not be negative")
 	}
 	// The status line and the "omitted" line count against --limit too.
-	times := in.Int("times")
+	times = in.Int("times")
 	if times < 1 || times > maxTimes {
-		return nil, core.UsageErr(fmt.Sprintf("use --times 1 to %d", maxTimes), "bad --times %d", times)
+		return o, nil, 0, core.UsageErr(fmt.Sprintf("use --times 1 to %d", maxTimes), "bad --times %d", times)
 	}
 	if times > 1 && o.Save != "" {
-		return nil, core.UsageErr("drop one of them", "--save keeps the output of one run; it does not go with --times")
+		return o, nil, 0, core.UsageErr("drop one of them", "--save keeps the output of one run; it does not go with --times")
 	}
 	body := max(in.Limit-2, 2)
 	if times > 1 {
@@ -435,14 +482,30 @@ func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
 		o.Tail = in.Int("tail")
 	}
 	if o.Head < 0 || o.Tail < 0 {
-		return nil, core.UsageErr("use --head and --tail of 0 or more", "--head and --tail must not be negative")
+		return o, nil, 0, core.UsageErr("use --head and --tail of 0 or more", "--head and --tail must not be negative")
 	}
 	o.Dir = in.Dir
 	if in.IsSet("cwd") {
+		o.Dir = in.Path(in.String("cwd"))
+	}
+	if o.Shell && isShellCommand(o.Args) {
+		o.Shell = false
+	}
+	if o.Save != "" {
+		o.Save = in.Path(o.Save)
+	}
+	return o, okCode, times, nil
+}
+
+func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
+	o, okCode, times, err := options(in)
+	if err != nil {
+		return nil, err
+	}
+	if in.IsSet("cwd") {
 		cwd := in.String("cwd")
-		o.Dir = in.Path(cwd)
 		// Starting the program would fail with an error that blames the program.
-		if st, err := os.Stat(o.Dir); err != nil {
+		if st, err := o.Gate.Stat(o.Dir); err != nil {
 			e := core.PathErr(cwd, err)
 			e.Msg = "--cwd " + e.Msg
 			return nil, e
@@ -453,12 +516,6 @@ func runCmd(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if brokenList(o.Args) {
 		return nil, core.UsageErr(`send cmd as a JSON list, every item in double quotes and \ as \\: ["go","test","./..."]; or with shell, as one string: "go test ./... | tail"`,
 			"cmd is a list written as text, and not valid JSON: %s", core.ClipLine(o.Args[0], 100))
-	}
-	if o.Shell && isShellCommand(o.Args) {
-		o.Shell = false
-	}
-	if o.Save != "" {
-		o.Save = in.Path(o.Save)
 	}
 	if times > 1 {
 		return repeat(ctx, in, o, okCode, times)
@@ -641,12 +698,12 @@ func isShellCommand(args []string) bool {
 }
 
 // quotedCommand reports whether name is a whole command given as one word
-// ("go fmt"): several words, the first of which is a program on this machine.
-func quotedCommand(name string) bool {
+// ("go fmt"): several words, the first of which is a program that dir can start.
+func quotedCommand(dir, name string) bool {
 	words := strings.Fields(name)
 	if len(words) < 2 {
 		return false
 	}
-	_, err := exec.LookPath(words[0])
+	_, err := gate.FindProgram(dir, words[0])
 	return err == nil
 }

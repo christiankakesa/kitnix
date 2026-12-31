@@ -21,31 +21,36 @@ const maxLinks = 40
 
 // target is Access.Target for a path. The error is for one that leads nowhere, also
 // when the file is made: up from what is no folder, or round in a circle.
-func target(path string) (string, error) { return resolve(path, true) }
+func target(path string) (string, error) {
+	at, _, err := resolve(path, true)
+	return at, err
+}
 
 // resolve is target, where nothing says whether a link to nothing is followed or stays
-// as it is.
-func resolve(path string, nothing bool) (at string, err error) {
+// as it is. own is walk.own.
+func resolve(path string, nothing bool) (at string, own bool, err error) {
 	if err := fsx.TooLong(path); err != nil {
 		at, _ = filepath.Abs(path) //nolint:errcheck // then it is empty, and holds nothing
-		return at, err
+		return at, false, err
 	}
+	var w walk
 	for range 3 { // another program can be replacing the file
 		var certain bool
-		if at, certain, err = follow(path, nothing); certain {
-			return at, err
+		if w, certain = follow(path, nothing); certain {
+			return w.at, w.own, w.err
 		}
 	}
-	return at, cmp.Or(err, errors.New("does not lead where its links say"))
+	return w.at, w.own, cmp.Or(w.err, errors.New("does not lead where its links say"))
 }
 
 // follow goes through a path part by part, as the system does. It does so once, with
 // one count of links: a folder from someone else can have links made to take forever.
 // Then it compares with what the system finds, and is certain only if that is the same.
-func follow(path string, nothing bool) (at string, certain bool, err error) {
-	w := walk{nothing: nothing}
+// The walk it returns has the whole target in at.
+func follow(path string, nothing bool) (w walk, certain bool) {
+	w.nothing = nothing
 	if w.enter(asRead(path)); w.at == "" {
-		return "", true, w.err
+		return w, true
 	}
 	for len(w.parts) > 0 {
 		if w.steps >= fsx.MaxSteps {
@@ -68,24 +73,25 @@ func follow(path string, nothing bool) (at string, certain bool, err error) {
 			w.at = real
 		}
 	}
-	at = filepath.Join(append([]string{w.at}, w.missing...)...)
-	if w.fail(fsx.TooLong(at)); w.err != nil {
-		return at, true, w.err
+	w.at = filepath.Join(append([]string{w.at}, w.missing...)...)
+	if w.fail(fsx.TooLong(w.at)); w.err != nil {
+		return w, true
 	}
 	st, err := os.Stat(path)
 	switch {
 	case len(w.missing) > 0 && err == nil:
-		return at, false, nil // it has just been made
+		return w, false // it has just been made
 	case len(w.missing) > 0 && notThere(err):
-		return at, true, nil
+		return w, true
 	case err != nil: // such as a.txt/, or too many links
 		w.fail(err)
-		return at, !errors.Is(err, fs.ErrNotExist), w.err
+		return w, !errors.Is(err, fs.ErrNotExist)
 	case w.links > maxLinks:
-		return at, true, errors.New("goes through too many links")
+		w.fail(errors.New("goes through too many links"))
+		return w, true
 	}
-	found, err := os.Stat(at)
-	return at, err == nil && os.SameFile(st, found), nil
+	found, err := os.Stat(w.at)
+	return w, err == nil && os.SameFile(st, found)
 }
 
 // walk is a path that is being resolved.
@@ -93,6 +99,7 @@ type walk struct {
 	nothing bool
 	parts   []string // still to go, the next one last
 	links   int      // followed
+	own     bool     // one of them can lead another process to something else
 	steps   int      // taken
 	at      string   // where it is: exists, and has no links
 	missing []string // the parts after that, which do not exist
@@ -169,6 +176,7 @@ func (w *walk) down(part string) {
 		return
 	}
 	to, err := os.Readlink(next)
+	w.own = w.own || ofProcess(next, to)
 	if err != nil || to == "" { // macOS has links without a text, which lead nowhere
 		w.fail(cmp.Or[error](err, syscall.ENOENT))
 		w.at = next
@@ -189,6 +197,18 @@ func (w *walk) down(part string) {
 		return
 	}
 	w.enter(to)
+}
+
+// ofProcess reports whether a link can lead each process to something else: those in /proc
+// do, such as /proc/self. That file system can be in another place, too, in a container.
+func ofProcess(link, to string) bool {
+	name := filepath.Base(link)
+	return ofProcessFile(link) || (name == "self" || name == "thread-self") && to != "" && to[0] >= '0' && to[0] <= '9'
+}
+
+// ofProcessFile is ofProcess for a file. macOS has the open files of a process in /dev/fd.
+func ofProcessFile(path string) bool {
+	return strings.HasPrefix(path, "/proc/") || strings.HasPrefix(path, "/dev/fd/")
 }
 
 // leads reports whether the text of a link in /proc leads to where the link does. Any

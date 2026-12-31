@@ -150,6 +150,7 @@ func TestEveryMethodAsks(t *testing.T) {
 		"Lock":        func(g *gate.Gate, p string) error { _, err := g.Lock(t.Context(), p); return err },
 		"WriteFile":   func(g *gate.Gate, p string) error { return g.WriteFile(p, nil, 0o600) },
 		"Create":      func(g *gate.Gate, p string) error { _, err := g.Create(p); return err },
+		"Overwrite":   func(g *gate.Gate, p string) error { f, err := g.Overwrite(p); f.Close(); return err },
 		"MkdirAll":    func(g *gate.Gate, p string) error { return g.MkdirAll(filepath.Join(p, "d")) },
 		"MakeFolders": func(g *gate.Gate, p string) error { _, err := g.MakeFolders(filepath.Join(p, "d")); return err },
 		"Stage":       func(g *gate.Gate, p string) error { _, err := g.Stage(p, nil, 0o600); return err },
@@ -160,7 +161,7 @@ func TestEveryMethodAsks(t *testing.T) {
 		"Chmod":       func(g *gate.Gate, p string) error { return g.Chmod(p, 0o600) },
 		"Remove":      func(g *gate.Gate, p string) error { return g.Remove(p) },
 	}
-	tested := []string{"Accesses", "Links", "ReadOnly", "RemoveFolders"} // the last three are below
+	tested := []string{"Accesses", "Links", "ReadOnly", "RemoveFolders", "Command", "TempLog"} // below, and in program_test.go
 	for name := range reads {
 		tested = append(tested, name)
 	}

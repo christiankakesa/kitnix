@@ -2,12 +2,12 @@
 
 //go:build windows
 
-package run
+package gate
 
 import "os/exec"
 
-// setProcessGroup is a no-op on Windows. Known limitation: a timeout kills the
-// direct child only; processes it started may keep running.
+// setProcessGroup is a no-op on Windows. Known limitation: killTree ends the
+// program only; processes it started may keep running.
 func setProcessGroup(*exec.Cmd) {}
 
 func killTree(cmd *exec.Cmd) error {
