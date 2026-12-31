@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 
 	"github.com/christiankakesa/kitnix/internal/fsx"
 )
@@ -62,13 +61,13 @@ func (g *Gate) Readlink(path string) (string, error) {
 	return to, g.missing(err)
 }
 
-// EvalSymlinks is filepath.EvalSymlinks. It opens nothing, and gives a path relative to
+// EvalSymlinks is fsx.EvalSymlinks. It opens nothing, and gives a path relative to
 // the one that it was given.
 func (g *Gate) EvalSymlinks(path string) (string, error) {
 	if _, err := g.may("lstat", Read, path); err != nil {
 		return "", err
 	}
-	real, err := filepath.EvalSymlinks(path)
+	real, err := fsx.EvalSymlinks(path)
 	return real, g.missing(err)
 }
 

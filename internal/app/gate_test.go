@@ -34,8 +34,8 @@ var harmless = map[string][]string{
 		ToSlash VolumeName`),
 	// NewLinksOut looks at links that Walk found, to leave them out. PlainPath looks at
 	// those on the way to a file, as the gate does for each path that is declared.
-	"github.com/christiankakesa/kitnix/internal/fsx": strings.Fields(`ContentType Display Entry ErrSpecial GlobHelp HumanSize IsBinary
-		IsSpecial LinksOut NewLinksOut Pair PairOptions ParseGlobs PlainPath ReadAll SizeError SkipDir SniffLen Split WalkOptions`),
+	"github.com/christiankakesa/kitnix/internal/fsx": strings.Fields(`ContentType Display Entry ErrSpecial ErrTooFar GlobHelp HumanSize
+		IsBinary IsSpecial LinksOut NewLinksOut Pair PairOptions ParseGlobs PlainPath ReadAll SizeError SkipDir SniffLen Split WalkOptions`),
 	"net/http": {"DetectContentType"},
 	"os/exec":  {}, "net": {}, "syscall": {"EISDIR", "SIGHUP", "SIGTERM"}, "io/ioutil": {},
 	"github.com/christiankakesa/kitnix/internal/gitignore": {},

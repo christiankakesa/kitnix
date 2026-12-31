@@ -72,6 +72,10 @@ To read such a file, name the link or its target: `kx search 'func Setup' tests 
 Links to folders are not followed either, and are not listed. `kx img info` and
 `kx audio info` do the same with a folder.
 
+A link can be made to lead a long way round through others, to keep a program busy. After
+4,096 steps kx gives up: it shows such a link without its target, does not write through
+it, and does not go up from it, as in `link/..`. It still reads a file that you name so.
+
 ## tree
 
 ```sh
