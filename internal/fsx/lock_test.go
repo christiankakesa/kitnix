@@ -48,9 +48,13 @@ func TestLock(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Lock(ctx, b); !errors.Is(err, context.Canceled) {
-		t.Errorf("cancelled: error %v", err)
+	for _, wait := range []time.Duration{lockWait, -time.Second} { // or no time is left, as on a slow machine
+		waitUpTo(t, wait)
+		if _, err := Lock(ctx, b); !errors.Is(err, context.Canceled) {
+			t.Errorf("cancelled, with %v to wait: error %v", wait, err)
+		}
 	}
+	waitUpTo(t, 50*time.Millisecond)
 	unlock()
 	unlock, err = Lock(context.Background(), a, b)
 	if err != nil {

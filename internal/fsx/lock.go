@@ -121,6 +121,9 @@ func lockOne(ctx context.Context, path string, until time.Time, denied *refusal)
 		if !busy || denied.final {
 			return unlock, nil
 		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if time.Now().After(until) {
 			return nil, &os.PathError{Op: "lock", Path: path, Err: ErrBusy}
 		}
