@@ -266,7 +266,7 @@ func TestWhatCannotBeLookedAt(t *testing.T) {
 				}
 			}
 			listed := 0
-			err := g.Walk(link, fsx.WalkOptions{}, func(fsx.Entry) error { listed++; return nil })
+			err := g.Walk(t.Context(), link, fsx.WalkOptions{}, func(fsx.Entry) error { listed++; return nil })
 			if err == nil || listed > 0 {
 				t.Errorf("held to %.40s, %d files listed outside, %v", named, listed, err)
 			}
@@ -309,7 +309,7 @@ func TestWhatCannotBeLookedAt(t *testing.T) {
 		if a := g.Accesses()[0]; a.Inside {
 			t.Errorf("told that %s is inside", a.Target)
 		}
-		if err := g.Walk("in", fsx.WalkOptions{}, func(fsx.Entry) error { return nil }); err == nil {
+		if err := g.Walk(t.Context(), "in", fsx.WalkOptions{}, func(fsx.Entry) error { return nil }); err == nil {
 			t.Error("a folder was listed whose place is not known")
 		}
 	})

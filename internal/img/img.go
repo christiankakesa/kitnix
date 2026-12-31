@@ -68,7 +68,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	}
 	switch action {
 	case "info":
-		return info(in, paths)
+		return info(ctx, in, paths)
 	case "sample":
 		if len(paths) != 1 {
 			return nil, core.UsageErr("one image per call: kx img sample <file> --at x,y", "sample takes one image, got %d", len(paths))
@@ -90,7 +90,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 // imageExts are the files `img info` picks up when walking a directory.
 var imageExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true}
 
-func info(in *core.Input, paths []string) (*core.Result, error) {
+func info(ctx context.Context, in *core.Input, paths []string) (*core.Result, error) {
 	type item struct{ osPath, display, short string }
 	var items []item
 	var problems []string
@@ -115,7 +115,7 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 		if len(paths) == 1 && p != "." {
 			root = strings.TrimSuffix(filepath.ToSlash(p), "/")
 		}
-		err = fsx.Walk(osPath, fsx.WalkOptions{}, func(e fsx.Entry) error {
+		err = fsx.Walk(ctx, osPath, fsx.WalkOptions{}, func(e fsx.Entry) error {
 			if !e.Dir && imageExts[strings.ToLower(path.Ext(e.Rel))] {
 				disp := e.Rel
 				if p != "." {
@@ -127,6 +127,9 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 			}
 			return nil
 		})
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if err != nil {
 			if len(paths) == 1 {
 				return nil, core.PathErr(p, err)
@@ -139,6 +142,9 @@ func info(in *core.Input, paths []string) (*core.Result, error) {
 	entries := []any{}
 	alone := len(items) == 1 && len(links.Found) == 0 // then what is wrong with it is the error
 	for _, it := range items[start:end] {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		shown := it.display
 		if root != "" {
 			shown = it.short

@@ -101,10 +101,13 @@ func safeRun(ctx context.Context, in *Input, env Env) (res *Result, err error) {
 	if crash != nil {
 		return nil, crash
 	}
-	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+	var said *Error
+	switch {
+	case err != nil && errors.Is(ctx.Err(), context.Canceled):
 		return nil, &Error{Code: ExitFailed, Msg: "stopped before the end", Err: ctx.Err()}
-	}
-	if err == nil && res == nil {
+	case errors.Is(err, context.DeadlineExceeded) && !errors.As(err, &said):
+		return nil, Errf(ExitTimeout, "", "stopped before the end: %v", err)
+	case err == nil && res == nil:
 		res = &Result{}
 	}
 	return res, err

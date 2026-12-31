@@ -3,6 +3,7 @@
 package fsx
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -32,8 +33,8 @@ type PairOptions struct {
 // ignored when the ignore files of both folders say so: what only one of them
 // ignores is a difference as soon as the other does not have it. The content of a
 // folder is visited unless fn returns SkipDir, one of the two cannot be read, or
-// the other one has something else at its path.
-func WalkPair(roots [2]string, opt PairOptions, fn func(Pair) error) error {
+// the other one has something else at its path. When ctx ends, its error ends the walk.
+func WalkPair(ctx context.Context, roots [2]string, opt PairOptions, fn func(Pair) error) error {
 	w := &pairWalker{roots: roots, opt: opt, fn: fn}
 	var top [2]pairSide
 	for i, root := range roots {
@@ -54,7 +55,7 @@ func WalkPair(roots [2]string, opt PairOptions, fn func(Pair) error) error {
 			top[i].m, w.prefix[i] = ancestorIgnores(root)
 		}
 	}
-	return w.dir("", top)
+	return w.dir(ctx, "", top)
 }
 
 type pairWalker struct {
@@ -72,7 +73,7 @@ type pairSide struct {
 	ignored bool               // it is in an ignored folder
 }
 
-func (w *pairWalker) dir(rel string, sides [2]pairSide) error {
+func (w *pairWalker) dir(ctx context.Context, rel string, sides [2]pairSide) error {
 	for i := range sides {
 		if s := &sides[i]; s.here && !w.opt.NoIgnore {
 			base := strings.TrimSuffix(w.prefix[i]+rel, "/")
@@ -92,6 +93,9 @@ func (w *pairWalker) dir(rel string, sides [2]pairSide) error {
 		if !found {
 			return nil
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		for i, s := range sides {
 			if at[i] < len(s.entries) && s.entries[at[i]].Name() == name {
 				p.D[i] = s.entries[at[i]]
@@ -102,14 +106,14 @@ func (w *pairWalker) dir(rel string, sides [2]pairSide) error {
 		if rel != "" {
 			p.Rel = rel + "/" + name
 		}
-		if err := w.path(p, name, sides); err != nil {
+		if err := w.path(ctx, p, name, sides); err != nil {
 			return err
 		}
 	}
 }
 
 // path visits one path, and what is below it.
-func (w *pairWalker) path(p Pair, name string, sides [2]pairSide) error {
+func (w *pairWalker) path(ctx context.Context, p Pair, name string, sides [2]pairSide) error {
 	isDir := [2]bool{p.D[0] != nil && p.D[0].IsDir(), p.D[1] != nil && p.D[1].IsDir()}
 	for i := range sides {
 		if p.D[i] == nil { // its rules are asked as if it had what the other has
@@ -146,5 +150,5 @@ func (w *pairWalker) path(p Pair, name string, sides [2]pairSide) error {
 	if err != nil || !descend || p.Err[0] != nil || p.Err[1] != nil {
 		return err
 	}
-	return w.dir(p.Rel, below)
+	return w.dir(ctx, p.Rel, below)
 }
