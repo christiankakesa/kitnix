@@ -92,7 +92,7 @@ func Probe(ctx context.Context, g *gate.Gate, path, display string) (*Info, erro
 	if path, err = g.PathFor(path); err != nil {
 		return nil, core.PathErr(display, err)
 	}
-	out, err := runTool(ctx, g, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, inputArgs(path)...)...)
+	out, err := runTool(ctx, g, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, InputArgs(path)...)...)
 	if err != nil {
 		var ke *core.Error
 		if errors.As(err, &ke) && ke.Code == core.ExitFailed {

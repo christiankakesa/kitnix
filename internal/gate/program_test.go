@@ -222,6 +222,48 @@ func TestTempFolder(t *testing.T) {
 	}
 }
 
+// A program gets the path of the folder, and can start in another one.
+func TestTempFolderByARelativePath(t *testing.T) {
+	root := place(t)
+	t.Chdir(root)
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, "out")
+	}
+	folder, remove, err := gate.Hold(t.Context(), filepath.Join(root, "ws"), nil).TempFolder("kx-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name := folder.Name(); !filepath.IsAbs(name) || !exists(name) {
+		t.Errorf("the folder is %s", name)
+	}
+	remove()
+	if left, _ := filepath.Glob(filepath.Join(root, "out", "kx-*")); len(left) > 0 {
+		t.Errorf("left: %q", left)
+	}
+}
+
+// The path of a tool is what the system makes of it: behind a link, .. is not the folder that
+// the text says.
+func TestToolBehindALink(t *testing.T) {
+	root := place(t)
+	tool(t, filepath.Join(root, "out"), "tool")
+	if err := errors.Join(os.MkdirAll(filepath.Join(root, "out", "deep"), 0o755), os.Symlink(filepath.Join(root, "out", "deep"), filepath.Join(root, "ws", "deep"))); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	path := filepath.Join(root, "ws", "deep") + "/../tool"
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows takes .. away before it follows a link")
+	}
+	g := gate.Hold(t.Context(), filepath.Join(root, "ws"), []gate.Access{{Kind: gate.Run, Path: path, Tool: true}})
+	cmd, err := g.Tool(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := cmd.Output(); err != nil || len(out) == 0 {
+		t.Errorf("%q, %v", out, err)
+	}
+}
+
 // The log of a run is kx's own: a call need not name it, and only the call that made it can
 // remove it.
 func TestTempLog(t *testing.T) {

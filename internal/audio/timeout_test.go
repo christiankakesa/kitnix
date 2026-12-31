@@ -11,8 +11,46 @@ import (
 	"testing"
 	"time"
 
+	"github.com/christiankakesa/kitnix/internal/exttool"
 	"github.com/christiankakesa/kitnix/internal/gate"
 )
+
+// A sound that is closed before its end stops ffmpeg with what that has started: it can be a
+// script.
+func TestCloseStopsWhatFFmpegStarted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh scripts as ffmpeg and ffprobe")
+	}
+	dir := t.TempDir()
+	left := filepath.Join(dir, "left")
+	for name, text := range map[string]string{
+		"ffmpeg":  "#!/bin/sh\n(sleep 1; echo x > '" + left + "') >/dev/null 2>&1 &\ncat /dev/zero\n",
+		"ffprobe": "#!/bin/sh\necho '{\"streams\":[{\"codec_type\":\"audio\",\"codec_name\":\"aac\",\"sample_rate\":\"8000\",\"channels\":1}],\"format\":{\"format_name\":\"mov\",\"duration\":\"60\"}}'\n",
+		"in.m4a":  "not a format kx decodes itself",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("KX_FFMPEG", filepath.Join(dir, "ffmpeg"))
+	t.Setenv("KX_FFPROBE", filepath.Join(dir, "ffprobe"))
+	in := filepath.Join(dir, "in.m4a")
+	g := gate.Hold(t.Context(), dir, append(exttool.Access(exttool.FFmpeg, exttool.FFprobe), gate.Access{Kind: gate.Read, Path: in}))
+	s, err := Open(t.Context(), g, in, "in.m4a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.Read(make([]float32, 1024)); n == 0 {
+		t.Errorf("no sound: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Error(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if _, err := os.Stat(left); err == nil {
+		t.Error("a program of ffmpeg went on")
+	}
+}
 
 // ffmpeg killed by a timeout or a cancelled call is an error, never the end of the audio.
 func TestFFmpegKilledIsNoEnd(t *testing.T) {

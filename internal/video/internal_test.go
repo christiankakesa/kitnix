@@ -4,6 +4,7 @@ package video
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -59,6 +60,23 @@ func TestFileArg(t *testing.T) {
 	for _, p := range []string{"-i.mp4", "a:b.mp4", "http://x"} {
 		if got := fileArg(p); !strings.HasPrefix(got, "file:") || strings.HasPrefix(got, "file:-") {
 			t.Errorf("fileArg(%q) = %q", p, got)
+		}
+	}
+}
+
+// ffmpeg reads the path of a picture as a pattern, unless it is told not to. Only its picture
+// formats know that option, so files of the known others do not get it.
+func TestInputArgs(t *testing.T) {
+	for p, pattern := range map[string]bool{
+		"a.png": false, "a%d.mp4": false, "dir%d/a.MKV": false, "100%.png": false, "a%s.png": false, "a%d": false, "a%d.d/b": false,
+		"a%d.png": true, "a%03d.JPG": true, "a%%d.png": true, "dir%d/a.png": true, "dir%5d/a.pns": true, "a%*.mpo": true, "a%d.new": true,
+	} {
+		args := InputArgs(p)
+		if n := len(args); args[n-2] != "-i" || args[n-1] != fileArg(p) {
+			t.Errorf("InputArgs(%q) = %q", p, args)
+		}
+		if got := slices.Equal(args[:len(args)-2], []string{"-pattern_type", "none"}); got != pattern || !got && len(args) != 2 {
+			t.Errorf("InputArgs(%q) = %q; want the option: %v", p, args, pattern)
 		}
 	}
 }

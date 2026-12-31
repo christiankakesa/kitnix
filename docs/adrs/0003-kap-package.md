@@ -201,7 +201,8 @@ type Access struct {
 - **A host must refuse a `Kind` it does not know.** Later versions may add some.
 - **ffmpeg, ffprobe and whisper.cpp are told without arguments** (`Tool`). kap writes those from what
   is in the file, which nothing opens before the host has agreed. It gives them only files that were
-  told, by their real paths. A program for `run` still gets exactly the arguments that were told.
+  told, by their real paths. So `video cut` refuses formats of many files, such as `.m3u8` and `.mpd`,
+  and a `%d` in a path is no pattern. A program for `run` still gets exactly the arguments that were told.
 - **The list is the most that a call does.** What is in a file decides whether `audio` needs ffmpeg.
   `video audio-extract` without `-o` tells the seven names that its output can have, and writes one.
 
@@ -279,6 +280,10 @@ the host. Proxies then need `httpproxy` from `golang.org/x/net`, which is a depe
   a link, both refuse.
 - `img info` on a folder says that a link to nothing outside, or to a folder outside, was not allowed, and
   not that it is missing or a folder.
+- ffmpeg gets the name of the file that a link leads to. A link `a.tga` to a file without an extension
+  can fail, since ffmpeg knows some formats by the name only.
+- ffmpeg has a process group of its own, so that a call can stop it with what it has started. A signal
+  to the group of the host does not reach it.
 - What the environment decides follows `Options.Env`.
 - A script can see another path as `$0` than the one given: that of its real folder. The name at the
   end stays, except behind a link through `/proc`. On Windows, a program that is started in a linked
@@ -504,8 +509,9 @@ repository.
   `kx` 4.2 ms. With and without the tags, the difference is within 0.2 ms.
 - **`os.Root`:** 20,000 files, four folders deep, opened and closed: 44 ms with `os.Open`, 100 ms with
   `Root.Open`, three times each.
-- **Playlist:** a `.m3u8` file that names a file outside by its absolute path. ffmpeg itself refused the
-  same in a `ffconcat` file, and a playlist with the name `.mp4`.
+- **Playlist:** a `.m3u8` file that names a file outside, by its absolute path or with `../`. ffmpeg
+  itself refused the same in a `ffconcat` file, and a playlist with the name `.mp4`. It followed a link
+  that a `ffconcat` file named, and opened what a DASH manifest named, both with the name `.mp4`.
 - **Links:** a folder with a link to a file outside, searched with kx v0.9.0, GNU grep 3.11, ripgrep and
   `git grep`. Only kx found the text behind the link. kx does not follow a link to a folder.
 - **Hints and calls** were counted by regular expression, so the numbers are close, not exact.

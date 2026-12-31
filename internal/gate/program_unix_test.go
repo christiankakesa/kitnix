@@ -5,10 +5,13 @@
 package gate_test
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -79,4 +82,83 @@ func (w firstWrite) Write(b []byte) (int, error) {
 	default:
 	}
 	return len(b), nil
+}
+
+// A call that a host stops leaves nothing behind: ffmpeg can be a script that starts another
+// program. The output is open for as long as one of them runs.
+func TestToolIsStoppedWithWhatItStarted(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tool")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nsleep 20 &\necho started\nwait\n"), 0o755); err != nil { //nolint:gosec // it has to be started
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cmd, err := gate.Hold(ctx, dir, []gate.Access{{Kind: gate.Run, Path: path, Tool: true}}).Tool(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := onWrite{cancel, make(chan time.Time, 1)}
+	cmd.Stdout = out
+	if err := cmd.Run(); err == nil {
+		t.Error("no error")
+	}
+	select {
+	case at := <-out.at:
+		if d := time.Since(at); d > 10*time.Second {
+			t.Errorf("took %s: it waited for what the tool had started", d)
+		}
+	default:
+		t.Error("it did not start")
+	}
+}
+
+// onWrite calls stop at the first output, and keeps when that was.
+type onWrite struct {
+	stop func()
+	at   chan time.Time
+}
+
+func (w onWrite) Write(b []byte) (int, error) {
+	select {
+	case w.at <- time.Now():
+		w.stop()
+	default:
+	}
+	return len(b), nil
+}
+
+// In kx itself, a tool ends with kx when someone kills both, as a shell does that is closed. In
+// a host, it has a group of its own, so that it can be stopped with what it has started.
+func TestGroupOfATool(t *testing.T) {
+	dir := t.TempDir()
+	path, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip(err)
+	}
+	for name, tt := range map[string]struct {
+		gate *gate.Gate
+		own  bool
+	}{
+		"Tool_with_a_free_gate_is_in_the_group_of_kx":        {gate.Free(false), false},
+		"Tool_with_a_gate_that_holds_has_a_group_of_its_own": {gate.Hold(t.Context(), dir, []gate.Access{{Kind: gate.Run, Path: path, Tool: true}}), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cmd, err := tt.gate.Tool(t.Context(), path, "20")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			group, err := syscall.Getpgid(cmd.Process.Pid)
+			if err := cmd.Cancel(); err != nil {
+				t.Error(err)
+			}
+			_ = cmd.Wait() // it was killed
+			if own := group == cmd.Process.Pid; err != nil || own != tt.own || !own && group != syscall.Getpgrp() {
+				t.Errorf("group %d of process %d (%v)", group, cmd.Process.Pid, err)
+			}
+		})
+	}
 }

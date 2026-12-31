@@ -84,8 +84,10 @@ func (g *Gate) Tool(ctx context.Context, path string, args ...string) (*exec.Cmd
 	dir := ""
 	if g != nil && !g.free {
 		dir = g.given
-		if abs, err := filepath.Abs(path); err == nil && !isBare(path) { // it is not relative to dir
-			path = abs
+		if !filepath.IsAbs(path) && !isBare(path) { // it is not relative to dir
+			if abs, err := filepath.Abs(path); err == nil {
+				path = abs
+			}
 		}
 	}
 	return g.command(ctx, dir, path, args, true)
@@ -97,8 +99,10 @@ func (g *Gate) command(ctx context.Context, dir, name string, args []string, too
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	setProcessGroup(cmd)
-	cmd.Cancel = func() error { return killTree(cmd) }
+	if !g.free || !tool { // a tool of kx itself ends with kx, also when someone kills the whole group
+		setProcessGroup(cmd)
+		cmd.Cancel = func() error { return killTree(cmd) }
+	}
 	if g.free {
 		if runtime.GOOS == "windows" && misread(name) {
 			if file, err := FindProgram(dir, name); err == nil && IsBatch(file) {

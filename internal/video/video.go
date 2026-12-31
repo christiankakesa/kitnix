@@ -258,7 +258,7 @@ func transcode(ctx context.Context, in *core.Input, action, src string) (*core.R
 	if err != nil {
 		return nil, core.PathErr(src, err)
 	}
-	args = append(args, inputArgs(path)...)
+	args = append(args, InputArgs(path)...)
 	var how string
 	var notes []string
 	switch action {
@@ -283,6 +283,9 @@ func transcode(ctx context.Context, in *core.Input, action, src string) (*core.R
 	case "cut":
 		if in.IsSet("max") {
 			return nil, core.UsageErr("kx video convert --from --to --max re-encodes", "cut copies streams; it cannot resize")
+		}
+		if !isOneFile(out) {
+			return nil, core.UsageErr("use the extension of the source, or .mkv, which holds most streams", "cut writes one video or audio file, and %s is not the name of one", filepath.ToSlash(out))
 		}
 		// Stream copy: fast and lossless, but the output starts at the
 		// keyframe at or before --from.

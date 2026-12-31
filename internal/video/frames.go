@@ -144,9 +144,9 @@ func (g grabber) png(ctx context.Context, t float64, whole bool) ([]byte, error)
 	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin"}
 	seek := []string{"-ss", secArg(t)}
 	if whole {
-		args = append(append(args, inputArgs(g.path)...), seek...)
+		args = append(append(args, InputArgs(g.path)...), seek...)
 	} else {
-		args = append(append(args, seek...), inputArgs(g.path)...)
+		args = append(append(args, seek...), InputArgs(g.path)...)
 	}
 	return runTool(ctx, g.gate, g.ffmpeg, g.timeout, append(args, "-map", "0:"+strconv.Itoa(g.stream), "-frames:v", "1",
 		"-vf", g.scale, "-f", "image2pipe", "-c:v", "png", "pipe:1")...)
@@ -168,7 +168,7 @@ func (g grabber) lastExact(ctx context.Context) (float64, error) {
 		return 0, err
 	}
 	out, err := runTool(ctx, g.gate, ffprobe, g.timeout, append([]string{"-v", "error", "-select_streams", "v:0",
-		"-show_entries", "format=start_time:packet=pts_time", "-of", "csv"}, inputArgs(g.path)...)...)
+		"-show_entries", "format=start_time:packet=pts_time", "-of", "csv"}, InputArgs(g.path)...)...)
 	if err != nil {
 		return 0, err
 	}

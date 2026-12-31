@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -462,24 +463,6 @@ func TestForceKeepsLinkAndMode(t *testing.T) {
 	}
 }
 
-// ffmpeg takes this name for a numbered series.
-func TestPercentName(t *testing.T) {
-	ff := needFFmpeg(t)
-	dir := t.TempDir()
-	if out, err := exec.Command(ff, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=32x32:rate=1:duration=3", filepath.Join(dir, "a%d.png")).CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if o := testutil.Exec(t, app.Registry(), dir, "video", "info", "a%d.png"); o.Code == 0 {
-		t.Errorf("a file that is not there is described:\n%s", o.Stdout)
-	}
-	if err := os.Rename(filepath.Join(dir, "a2.png"), filepath.Join(dir, "a%d.png")); err != nil {
-		t.Fatal(err)
-	}
-	if o := testutil.Exec(t, app.Registry(), dir, "video", "info", "a%d.png"); !strings.Contains(o.Stdout, "0.04 s") {
-		t.Errorf("not one picture:\n%s%s", o.Stdout, o.Stderr)
-	}
-}
-
 // ffmpeg and ffprobe start in their own folder, and not in that of kx.
 func TestToolsAtHome(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -526,6 +509,155 @@ func TestUpFromALink(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "out.gif")); err != nil {
 		t.Error(err)
+	}
+}
+
+// ffmpeg takes this name for a numbered series.
+func TestPercentName(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	if out, err := exec.Command(ff, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=32x32:rate=1:duration=3", filepath.Join(dir, "a%d.png")).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "video", "info", "a%d.png"); o.Code == 0 {
+		t.Errorf("a file that is not there is described:\n%s", o.Stdout)
+	}
+	if err := os.Rename(filepath.Join(dir, "a2.png"), filepath.Join(dir, "a%d.png")); err != nil {
+		t.Fatal(err)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "video", "info", "a%d.png"); !strings.Contains(o.Stdout, "0.04 s") {
+		t.Errorf("not one picture:\n%s%s", o.Stdout, o.Stderr)
+	}
+}
+
+// A pattern can be in the folder, too, and there are more kinds of pictures than one thinks.
+func TestPercentFolder(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	for name, size := range map[string]string{"dir%d": "16x16", "dir0": "64x64"} { // dir0 is what ffmpeg makes of the other
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(ff, "-loglevel", "error", "-f", "lavfi", "-i", "color=red:size="+size, "-frames:v", "1", "a.png")
+		cmd.Dir = filepath.Join(dir, name)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		for _, ext := range []string{"pns", "mng", "jps", "mpo", "vbn", "pct"} {
+			if err := os.WriteFile(filepath.Join(dir, name, "a."+ext), mustRead(t, filepath.Join(dir, name, "a.png")), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, ext := range []string{"png", "pns", "mng", "jps", "mpo", "vbn", "pct"} {
+		o := testutil.Exec(t, app.Registry(), dir, "video", "info", "dir%d/a."+ext)
+		if strings.Contains(o.Stdout, "64x64") || ext == "png" && !strings.Contains(o.Stdout, "16x16") {
+			t.Errorf("%s: exit %d\n%s%s", ext, o.Code, o.Stdout, o.Stderr)
+		}
+	}
+}
+
+// ffmpeg writes many files for some extensions, over those that are there.
+func TestOneFileIsWritten(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := clips(t, ff)
+	if err := os.Mkdir(filepath.Join(dir, "o%d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := func() (list []string) {
+		err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				list = append(list, filepath.ToSlash(strings.TrimPrefix(p, dir+string(filepath.Separator))))
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	for _, action := range []string{"cut", "convert", "audio-extract"} {
+		for _, out := range []string{"x.mpd", "x.M3U8", "x.chk", "o%d/x.jpg", "o%d/x.png", "x%d.bmp", "x.pix", "x.webp"} {
+			before := files()
+			if o := testutil.Exec(t, app.Registry(), dir, "video", action, "clip.mp4", "-o", out); o.Code != core.ExitUsage {
+				t.Errorf("%s -o %s: exit %d\n%s%s", action, out, o.Code, o.Stdout, o.Stderr)
+			}
+			if after := files(); !slices.Equal(before, after) {
+				t.Errorf("%s -o %s: there are now %q", action, out, after)
+			}
+		}
+	}
+	for _, out := range []string{"o%d/x%d.mp4", "x.MKV", "x.ts", "x.avi", "x%03d.nut"} {
+		before := files()
+		if o := testutil.Exec(t, app.Registry(), dir, "video", "cut", "clip.mp4", "--to", "1", "-o", out); o.Code != core.ExitOK {
+			t.Errorf("cut -o %s: exit %d\n%s", out, o.Code, o.Stderr)
+		}
+		want := append([]string{out}, before...)
+		slices.Sort(want)
+		after := files()
+		if slices.Sort(after); !slices.Equal(want, after) {
+			t.Errorf("cut -o %s: there are now %q", out, after)
+		}
+	}
+}
+
+// The folder of the frames is the one that the text says, as it always was: nothing is made on
+// the way to it, and whoever is asked is told that one.
+func TestFramesBehindDots(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(clips(t, needFFmpeg(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := []string{"a/../b", dir + "/a/../b"}
+	if err := errors.Join(os.MkdirAll(filepath.Join(dir, "sub", "deep"), 0o755), os.Symlink(filepath.Join("sub", "deep"), filepath.Join(dir, "link"))); err == nil {
+		out = append(out, "link/../b", dir+"/link/../b") // for the system, this is sub/b
+	}
+	for _, out := range out {
+		var told []string
+		check := func(_ context.Context, g *gate.Gate) error {
+			for _, a := range g.Accesses() {
+				if a.Kind == gate.Write {
+					told = append(told, a.Target)
+				}
+			}
+			return nil
+		}
+		for name, env := range map[string]core.Env{"free": {Dir: dir}, "held": {Dir: dir, Check: check}} {
+			o := core.Exec(t.Context(), app.Registry(), []string{"video", "frames", "clip.mp4", "--at", "1", "-o", out}, env)
+			if o.Code != 0 || name == "held" && !slices.Equal(told, []string{filepath.Join(dir, "b")}) {
+				t.Errorf("-o %s, %s: exit %d, told %q\n%s", out, name, o.Code, told, o.Stderr)
+			}
+			if frames, _ := filepath.Glob(filepath.Join(dir, "b", "*.jpg")); len(frames) != 1 {
+				t.Errorf("-o %s, %s: frames %q", out, name, frames)
+			}
+			for _, p := range []string{"a", "sub/b"} {
+				if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
+					t.Errorf("-o %s, %s: there is a folder %s now", out, name, p)
+				}
+			}
+			if err := os.RemoveAll(filepath.Join(dir, "b")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// A tool that the system does not start has written nothing about it.
+func TestToolThatDoesNotStart(t *testing.T) {
+	dir := t.TempDir()
+	name := "ffprobe"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	for p, text := range map[string]string{name: "#!/nowhere/sh\n", "a.mp4": "x"} {
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("KX_FFPROBE", filepath.Join(dir, name))
+	o := testutil.Exec(t, app.Registry(), dir, "video", "info", "a.mp4")
+	if o.Code == 0 || !strings.Contains(o.Stderr, filepath.Join(dir, name)) { // the reason names it
+		t.Errorf("exit %d, %q", o.Code, o.Stderr)
 	}
 }
 
