@@ -21,7 +21,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/christiankakesa/kitnix/internal/core"
-	"github.com/christiankakesa/kitnix/internal/fsx"
 	"github.com/christiankakesa/kitnix/internal/tooldesc"
 )
 
@@ -46,7 +45,6 @@ func Command(reg *core.Registry) *core.Command {
 			if err != nil {
 				return nil, err
 			}
-			fsx.NoPipes.Store(true)
 			// A client that closes only its end of stdout must not end kx at
 			// the next write, with the programs it runs left alone: with this,
 			// the write fails, and the server stops its calls. A program that kx

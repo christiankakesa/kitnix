@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 func needFFmpeg(t *testing.T) string {
@@ -59,7 +60,7 @@ func ffDecode(t *testing.T, ff, decoder, p string, rate, ch int) []float32 {
 
 func kxDecode(t *testing.T, p string) (*Source, []float32) {
 	t.Helper()
-	s, err := Open(context.Background(), p, p)
+	s, err := Open(context.Background(), gate.Free(false), p, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +137,7 @@ func TestAgainstFFmpeg(t *testing.T) {
 	}
 	t.Run("loudness", func(t *testing.T) {
 		p := gen(t, "loud.wav", "-c:a", "pcm_s16le")
-		s, err := Open(context.Background(), p, p)
+		s, err := Open(context.Background(), gate.Free(false), p, p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -172,11 +173,11 @@ func TestLengthWithoutHeader(t *testing.T) {
 			if out, err := exec.Command(ff, append(a, p)...).CombinedOutput(); err != nil {
 				cannotMake(t, name, out)
 			}
-			s, err := Open(context.Background(), p, name)
+			s, err := Open(context.Background(), gate.Free(false), p, name)
 			if err != nil {
 				t.Fatal(err)
 			}
-			s, err = measure(context.Background(), s, p, name)
+			s, err = measure(context.Background(), gate.Free(false), s, p, name)
 			if err != nil {
 				t.Fatal(err)
 			}

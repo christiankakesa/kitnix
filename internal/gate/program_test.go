@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -95,6 +96,129 @@ func TestCommand(t *testing.T) {
 		if err := op(path); !errors.Is(err, gate.ErrRefused) {
 			t.Errorf("error %v, want ErrRefused", err)
 		}
+	}
+}
+
+// What kx starts for its own work is declared without arguments. That lets no other program
+// start, and not the same one for a call that only runs it with arguments of the model.
+func TestTool(t *testing.T) {
+	root := place(t)
+	ws, ctx := filepath.Join(root, "ws"), t.Context()
+	tool(t, ws, "tool")
+	tool(t, filepath.Join(root, "out"), "tool")
+	path, err := gate.FindProgram(ws, "./tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := gate.FindProgram(filepath.Join(root, "out"), "./tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := gate.Hold(ctx, ws, []gate.Access{{Kind: gate.Run, Given: "tool", Path: path, Tool: true}})
+	plain := gate.Hold(ctx, ws, []gate.Access{{Kind: gate.Run, Given: "tool", Path: path, Args: []string{"a"}}})
+	start := func(cmd *exec.Cmd, err error) error {
+		if err != nil {
+			return err
+		}
+		out, err := cmd.Output()
+		if err == nil && len(out) == 0 {
+			err = errors.New("no output")
+		}
+		return err
+	}
+	for name, tt := range map[string]struct {
+		err error
+		ok  bool
+	}{
+		"Tool_with_any_arguments_starts":            {start(own.Tool(ctx, path, "a", "b")), true},
+		"Tool_with_a_free_gate_starts":              {start(gate.Free(false).Tool(ctx, path, "a")), true},
+		"Tool_other_program_is_refused":             {start(own.Tool(ctx, other, "a")), false},
+		"Tool_declared_as_a_command_is_refused":     {start(plain.Tool(ctx, path, "a")), false},
+		"Tool_without_a_gate_is_refused":            {start((*gate.Gate)(nil).Tool(ctx, path, "a")), false},
+		"Command_declared_as_a_tool_is_refused":     {start(own.Command(ctx, ws, path, "a")), false},
+		"Command_tool_without_arguments_is_refused": {start(own.Command(ctx, ws, path)), false},
+	} {
+		if tt.ok && tt.err != nil || !tt.ok && !errors.Is(tt.err, gate.ErrRefused) {
+			t.Errorf("%s: error %v", name, tt.err)
+		}
+	}
+}
+
+// A path with a folder is one from the folder of the process, as for os/exec, and not from
+// that of the call.
+func TestToolByARelativePath(t *testing.T) {
+	root := place(t)
+	tool(t, filepath.Join(root, "ws"), "tool")
+	path, err := gate.FindProgram(root, "ws/tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := gate.Hold(t.Context(), filepath.Join(root, "out"), []gate.Access{{Kind: gate.Run, Path: rel, Tool: true}})
+	cmd, err := g.Tool(t.Context(), rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := cmd.Output(); err != nil || len(out) == 0 {
+		t.Errorf("%q, %v", out, err)
+	}
+}
+
+// A program gets the place that was checked, and a name that ends as the one given.
+func TestFilesForATool(t *testing.T) {
+	root := place(t)
+	g := hold(root, gate.Read, "sub/to-secret", false)
+	secret := filepath.Join(root, "out", "secret.txt")
+	if at, err := g.PathFor(in(root, "sub/to-secret")); err != nil || at != secret {
+		t.Errorf("PathFor: %s, %v, want %s", at, err, secret)
+	}
+	if err := os.Symlink(secret, in(root, "clip.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	tmp, finish, err := hold(root, gate.Write, "clip.mp4", false).Output(in(root, "clip.mp4"), 0o600)
+	if err != nil || filepath.Dir(tmp) != filepath.Join(root, "out") || filepath.Ext(tmp) != ".mp4" {
+		t.Fatalf("Output: %s, %v", tmp, err)
+	}
+	if err := os.WriteFile(tmp, []byte("film"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := finish(true); err != nil {
+		t.Error(err)
+	}
+	if b, err := os.ReadFile(secret); err != nil || string(b) != "film" {
+		t.Errorf("the target of the link: %q, %v", b, err)
+	}
+	p := "to-nothing/clip.mp4"
+	if tmp, _, err := hold(root, gate.Write, p, false).Output(in(root, p), 0o600); err == nil {
+		t.Errorf("Output below a link to nothing: %s", tmp)
+	}
+}
+
+// The folder is kx's own: a call need not name it. Nothing leads out of it.
+func TestTempFolder(t *testing.T) {
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, t.TempDir())
+	}
+	if _, _, err := (*gate.Gate)(nil).TempFolder("kx-"); !errors.Is(err, gate.ErrRefused) {
+		t.Errorf("without a gate: error %v, want ErrRefused", err)
+	}
+	folder, remove, err := gate.Hold(t.Context(), filepath.Join(place(t), "ws"), nil).TempFolder("kx-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.WriteFile("in.wav", []byte("sound"), 0o600); err != nil {
+		t.Error(err)
+	}
+	if _, err := folder.Create("../out.wav"); err == nil {
+		t.Error("a file beside the folder was made")
+	}
+	remove()
+	if exists(folder.Name()) {
+		t.Errorf("%s is still there", folder.Name())
 	}
 }
 

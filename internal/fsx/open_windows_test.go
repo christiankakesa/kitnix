@@ -20,7 +20,7 @@ func TestOpenDevices(t *testing.T) {
 		`\\.\pipe\kx-none`: true, `//./PIPE/kx-none`: true, `\\localhost\pipe\kx-none`: true, `CON`: true, `CONIN$`: true,
 		`NUL`: false, file: false, `\\?\` + file: false,
 	} {
-		f, err := Open(path)
+		f, err := Open(path, false)
 		if err == nil {
 			f.Close()
 		}

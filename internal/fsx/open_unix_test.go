@@ -20,31 +20,40 @@ import (
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
-func TestReadFile(t *testing.T) {
+func readFile(path string, limit int64, pipes bool) ([]byte, error) {
+	f, err := fsx.Open(path, pipes)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return fsx.ReadAll(f, limit)
+}
+
+func TestReadAll(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "f")
 	if err := os.WriteFile(p, []byte("12345"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := fsx.ReadFile(p, 5); err != nil || string(b) != "12345" {
+	if b, err := readFile(p, 5, false); err != nil || string(b) != "12345" {
 		t.Errorf("at the limit: %q, %v", b, err)
 	}
 	var size *fsx.SizeError
-	if _, err := fsx.ReadFile(p, 4); !errors.As(err, &size) || core.PathErr("f", err).Code != core.ExitLimit {
+	if _, err := readFile(p, 4, false); !errors.As(err, &size) || core.PathErr("f", err).Code != core.ExitLimit {
 		t.Errorf("over the limit: %v", err)
 	}
-	if b, err := fsx.ReadFile(os.DevNull, 5); err != nil || len(b) != 0 {
+	if b, err := readFile(os.DevNull, 5, false); err != nil || len(b) != 0 {
 		t.Errorf("null device: %q, %v", b, err)
 	}
-	if _, err := fsx.ReadFile(dir, 5); err == nil {
+	if _, err := readFile(dir, 5, false); err == nil {
 		t.Error("a directory: no error")
 	}
 	// The size of files in /proc is 0.
 	if _, err := os.Stat("/proc/self/status"); err == nil {
-		if b, err := fsx.ReadFile("/proc/self/status", 1<<20); err != nil || len(b) == 0 {
+		if b, err := readFile("/proc/self/status", 1<<20, false); err != nil || len(b) == 0 {
 			t.Errorf("/proc: %d bytes, %v", len(b), err)
 		}
-		if _, err := fsx.ReadFile("/proc/self/status", 3); !errors.As(err, &size) {
+		if _, err := readFile("/proc/self/status", 3, false); !errors.As(err, &size) {
 			t.Errorf("/proc over the limit: %v", err)
 		}
 	}
@@ -61,12 +70,10 @@ func TestReadFile(t *testing.T) {
 		w.Close()
 		return fmt.Sprintf("/dev/fd/%d", r.Fd())
 	}
-	if b, err := fsx.ReadFile(pipe(), 9); err != nil || string(b) != "piped" {
+	if b, err := readFile(pipe(), 9, true); err != nil || string(b) != "piped" {
 		t.Errorf("a pipe: %q, %v", b, err)
 	}
-	fsx.NoPipes.Store(true)
-	defer fsx.NoPipes.Store(false)
-	if _, err := fsx.ReadFile(pipe(), 9); !errors.Is(err, fsx.ErrSpecial) {
+	if _, err := readFile(pipe(), 9, false); !errors.Is(err, fsx.ErrSpecial) {
 		t.Errorf("a pipe in the server: %v", err)
 	}
 }

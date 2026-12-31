@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // C:\Users\me\x unquoted in bash arrives as C:Usersmex: the hint must say so,
@@ -59,7 +60,7 @@ func TestPathErrSuggests(t *testing.T) {
 		"nodir/Makefile":      "",
 	}
 	for p, want := range cases {
-		_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p)))
+		_, err := gate.Free(false).Stat(filepath.Join(dir, filepath.FromSlash(p)))
 		next := core.PathErr(p, err).Next
 		if want == "" && strings.Contains(next, "did you mean") || !strings.Contains(next, want) {
 			t.Errorf("%s: want %q, got %q", p, want, next)

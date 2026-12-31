@@ -18,6 +18,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // findTool returns a tool's path, or exit 5 with how to get it.
@@ -53,18 +54,21 @@ func inputArgs(p string) []string {
 }
 
 // runTool runs ffmpeg or ffprobe with a timeout. Failures carry the tool's own message.
-func runTool(ctx context.Context, path string, timeout time.Duration, args ...string) ([]byte, error) {
+func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Duration, args ...string) ([]byte, error) {
 	if timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
 	var stdout, stderr bytes.Buffer
-	cmd := exttool.Command(ctx, exttool.FFmpeg, path, args...)
+	cmd, err := g.Tool(ctx, path, args...)
+	if err != nil {
+		return nil, core.PathErr(filepath.Base(path), err)
+	}
+	exttool.InOwnFolder(exttool.FFmpeg, cmd)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind
-	err := cmd.Run()
-	if err == nil {
+	if err = cmd.Run(); err == nil {
 		return stdout.Bytes(), nil
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -96,7 +100,7 @@ func hasEncoder(ctx context.Context, in *core.Input, name string) (bool, error) 
 		if t := in.Duration("timeout"); t > 0 {
 			limit = min(limit, t)
 		}
-		out, err := runTool(ctx, p, limit, "-hide_banner", "-encoders")
+		out, err := runTool(ctx, in.Gate, p, limit, "-hide_banner", "-encoders")
 		if err != nil {
 			return false, err
 		}

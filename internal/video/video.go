@@ -12,12 +12,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Command returns `kx video`.
@@ -44,9 +46,38 @@ func Command() *core.Command {
 		},
 		Examples: []string{"kx video sheet demo.mp4 -o sheet.jpg  (a part: --from 1:30 --to 1:35 --every 250ms; a close-up: --rect 0,0,240,60)",
 			"kx video convert screen.mov --max 720 -o small.mp4  (.gif, .mp3 too; audio-extract talk.mp4 copies the track)"},
-		Run: run,
+		Access: access,
+		Run:    run,
 	}
 }
+
+// access is the media files, what is written, and the programs that do it. What a playlist
+// among the files names is not known before ffmpeg reads it.
+func access(in *core.Input) []gate.Access {
+	action, paths, out := in.Arg(0), in.Args[1:], in.String("out")
+	list := in.Access(gate.Read, false, paths...)
+	switch action {
+	case "probe", "info":
+		return append(list, exttool.Access(exttool.FFprobe)...)
+	case "audio-extract":
+		if out == "" { // the codec decides which of these it is
+			for _, ext := range nativeExts {
+				list = append(list, in.Access(gate.Write, false, extracted(paths[0], ext))...)
+			}
+		}
+	}
+	switch {
+	case out == "":
+	case action == "frames": // their number and names depend on how long the film is
+		list = append(list, gate.Access{Kind: gate.Write, Given: out, Path: in.Folder(out), Tree: true})
+	default:
+		list = append(list, in.Access(gate.Write, false, out)...)
+	}
+	return append(list, exttool.Access(exttool.FFmpeg, exttool.FFprobe)...)
+}
+
+// extracted is where the sound of src goes when the call does not say it: next to it.
+func extracted(src, ext string) string { return strings.TrimSuffix(src, filepath.Ext(src)) + ext }
 
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	action, paths := in.Arg(0), in.Args[1:]
@@ -79,7 +110,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 }
 
 func checkInput(in *core.Input, src string) error {
-	st, err := os.Stat(in.Path(src))
+	st, err := in.Gate.Stat(in.Path(src))
 	if err != nil {
 		return core.PathErr(src, err)
 	}
@@ -106,7 +137,7 @@ func probe(ctx context.Context, in *core.Input, paths []string) (*core.Result, e
 			infos = append(infos, map[string]string{"path": p, "error": err.Error()})
 			continue
 		}
-		info, err := Probe(ctx, in.Path(p), p)
+		info, err := Probe(ctx, in.Gate, in.Path(p), p)
 		if err != nil {
 			var ke *core.Error
 			if len(paths) == 1 || !errors.As(err, &ke) || ke.Code != core.ExitPrecondition {
@@ -171,18 +202,18 @@ func outPath(in *core.Input, src, def string) (string, error) {
 	if filepath.Ext(out) == "" {
 		return "", core.UsageErr("e.g. -o part.mp4", "--out needs an extension to pick the format")
 	}
-	if _, err := os.Stat(in.Path(out)); err == nil && !in.Bool("force") {
+	if _, err := in.Gate.Stat(in.Path(out)); err == nil && !in.Bool("force") {
 		return "", core.UsageErr("pass --force to replace it", "%s already exists", out)
 	}
-	if same(in.Path(out), in.Path(src)) && !in.Bool("force") {
+	if same(in, out, src) && !in.Bool("force") {
 		return "", core.UsageErr("choose another --out", "--out is the input file")
 	}
 	return out, nil
 }
 
-func same(a, b string) bool {
-	sa, err1 := os.Stat(a)
-	sb, err2 := os.Stat(b)
+func same(in *core.Input, a, b string) bool {
+	sa, err1 := in.Gate.Stat(in.Path(a))
+	sb, err2 := in.Gate.Stat(in.Path(b))
 	return err1 == nil && err2 == nil && os.SameFile(sa, sb)
 }
 
@@ -191,7 +222,7 @@ func transcode(ctx context.Context, in *core.Input, action, src string) (*core.R
 	if err != nil {
 		return nil, err
 	}
-	info, err := Probe(ctx, in.Path(src), src)
+	info, err := Probe(ctx, in.Gate, in.Path(src), src)
 	if err != nil {
 		return nil, err
 	}
@@ -202,8 +233,8 @@ func transcode(ctx context.Context, in *core.Input, action, src string) (*core.R
 		if a == nil {
 			return nil, core.Errf(core.ExitPrecondition, "", "%s has no audio stream", src)
 		}
-		def = strings.TrimSuffix(src, filepath.Ext(src)) + nativeExt(a.Codec)
-		if same(in.Path(def), in.Path(src)) {
+		def = extracted(src, nativeExt(a.Codec))
+		if same(in, def, src) {
 			return nil, core.Errf(core.ExitPrecondition, "to change its format: kx video convert "+src+" -o out.mp3 (or .m4a .opus .flac)",
 				"%s is already %s audio with nothing else to extract", src, a.Codec)
 		}
@@ -223,7 +254,11 @@ func transcode(ctx context.Context, in *core.Input, action, src string) (*core.R
 	if to > 0 {
 		args = append(args, "-t", secArg(to-from)) // a length: no doubt about what -to is relative to
 	}
-	args = append(args, inputArgs(in.Path(src))...)
+	path, err := in.Gate.PathFor(in.Path(src))
+	if err != nil {
+		return nil, core.PathErr(src, err)
+	}
+	args = append(args, inputArgs(path)...)
 	var how string
 	var notes []string
 	switch action {
@@ -262,13 +297,13 @@ func transcode(ctx context.Context, in *core.Input, action, src string) (*core.R
 		how = enc.how
 	}
 	dst := in.Path(out)
-	tmp, finish, err := fsx.Output(dst, 0o644)
+	tmp, finish, err := in.Gate.Output(dst, 0o644)
 	if err != nil {
 		return nil, core.PathErr(out, err)
 	}
 	args = append(args, fileArg(tmp))
 	start := time.Now()
-	_, err = runTool(ctx, ffmpeg, in.Duration("timeout"), args...)
+	_, err = runTool(ctx, in.Gate, ffmpeg, in.Duration("timeout"), args...)
 	if err != nil {
 		_ = finish(false)
 		return nil, err
@@ -277,7 +312,7 @@ func transcode(ctx context.Context, in *core.Input, action, src string) (*core.R
 		return nil, core.PathErr(out, err)
 	}
 	took := time.Since(start)
-	got, err := Probe(ctx, dst, out)
+	got, err := Probe(ctx, in.Gate, dst, out)
 	if err != nil {
 		return nil, core.Errf(core.ExitFailed, "", "ffmpeg wrote %s but it cannot be read back: %v", out, err)
 	}
@@ -407,16 +442,19 @@ var copyInto = map[string][]string{
 	".mka":  nil, // Matroska holds any audio codec
 }
 
+// nativeExts are the extensions that nativeExt can choose. The last one holds AC-3, E-AC-3,
+// DTS, TrueHD, big-endian PCM and all others.
+var nativeExts = []string{".m4a", ".mp3", ".opus", ".ogg", ".flac", ".wav", ".mka"}
+
 // nativeExt is the extension that holds codec as-is.
 func nativeExt(codec string) string {
-	for _, ext := range []string{".m4a", ".mp3", ".opus", ".ogg", ".flac", ".wav"} {
-		for _, c := range copyInto[ext] {
-			if c == codec {
-				return ext
-			}
+	last := len(nativeExts) - 1
+	for _, ext := range nativeExts[:last] {
+		if slices.Contains(copyInto[ext], codec) {
+			return ext
 		}
 	}
-	return ".mka" // AC-3, E-AC-3, DTS, TrueHD, big-endian PCM, ...
+	return nativeExts[last]
 }
 
 // extractArgs copies the first audio stream when ext's container holds

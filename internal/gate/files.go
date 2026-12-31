@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/christiankakesa/kitnix/internal/fsx"
@@ -18,11 +19,11 @@ func (g *Gate) Open(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := fsx.OpenWith(at, g.pipes)
+	f, err := fsx.Open(at, g.pipes)
 	return f, g.missing(err)
 }
 
-// ReadFile is fsx.ReadFile.
+// ReadFile reads a whole file of at most limit bytes, opened as Open does.
 func (g *Gate) ReadFile(path string, limit int64) ([]byte, error) {
 	f, err := g.Open(path)
 	if err != nil {
@@ -182,6 +183,19 @@ func (g *Gate) WriteTogether(files []fsx.File, perm fs.FileMode) error {
 	}
 	return g.missing(err)
 }
+
+// Output is fsx.Output, for another program to write.
+func (g *Gate) Output(path string, perm fs.FileMode) (tmp string, finish func(ok bool) error, err error) {
+	at, err := g.mayWrite(path)
+	if err != nil {
+		return "", nil, err
+	}
+	tmp, finish, err = fsx.Output(at, filepath.Ext(path), perm)
+	return tmp, finish, g.missing(err)
+}
+
+// PathFor returns the path of a file for the arguments of Tool, which reads it.
+func (g *Gate) PathFor(path string) (string, error) { return g.may("open", Read, path) }
 
 // Create makes a new, empty file. It is an error if there is one.
 func (g *Gate) Create(path string) (*os.File, error) {

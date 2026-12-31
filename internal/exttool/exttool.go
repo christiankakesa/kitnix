@@ -103,6 +103,20 @@ func Find(t Tool) (string, error) {
 	return "", ErrNotFound
 }
 
+// Access lists the tools for core.Command.Access, without those that are not installed:
+// the call then ends without them.
+func Access(tools ...Tool) (list []gate.Access) {
+	for _, t := range tools {
+		p, err := Find(t)
+		if err != nil {
+			continue
+		}
+		path, _ := gate.FindProgram("", p) //nolint:errcheck // the path says where it would be
+		list = append(list, gate.Access{Kind: gate.Run, Given: t.Name, Path: path, Tool: true})
+	}
+	return list
+}
+
 func isExec(p string) bool {
 	st, err := os.Stat(p)
 	if err != nil || st.IsDir() {
@@ -111,17 +125,15 @@ func isExec(p string) bool {
 	return runtime.GOOS == "windows" || st.Mode()&0o111 != 0
 }
 
-// Command is exec.CommandContext for a tool that starts in its own folder, and not in the one of kx, which
-// can be that of somebody else's project: some tools look there for parts of their own. So args must
-// have whole paths. Somebody who has asked the tool for a log still gets it in the folder of kx.
-func Command(ctx context.Context, t Tool, path string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, path, args...)
+// InOwnFolder has a tool start in its own folder, and not in the one of kx, which can be that of somebody
+// else's project: some tools look there for parts of their own. So its arguments must have whole
+// paths. Somebody who has asked the tool for a log still gets it in the folder of kx.
+func InOwnFolder(t Tool, cmd *exec.Cmd) {
 	_, logs := os.LookupEnv(t.LogEnv)
 	if whole := fsx.Whole(cmd.Path); cmd.Err == nil && !logs && filepath.IsAbs(whole) {
 		cmd.Path = whole
 		cmd.Dir, _ = fsx.Split(whole)
 	}
-	return cmd
 }
 
 // Version runs the tool's version command and extracts a short version string.
@@ -129,7 +141,8 @@ func Command(ctx context.Context, t Tool, path string, args ...string) *exec.Cmd
 func Version(ctx context.Context, t Tool, path string) string {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := Command(ctx, t, path, t.VersionArgs...)
+	cmd := exec.CommandContext(ctx, path, t.VersionArgs...)
+	InOwnFolder(t, cmd)
 	cmd.WaitDelay = time.Second // for a wrapper script that leaves its child behind
 	out, _ := cmd.CombinedOutput()
 	return ParseVersion(string(out))

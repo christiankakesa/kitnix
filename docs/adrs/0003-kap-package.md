@@ -1,8 +1,7 @@
 # ADR 0003: the commands as a Go package
 
-- **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 and 1, and step 2 for
-  all commands but `audio` and `video`. The maintainer's answers are in
-  [Questions answered](#questions-answered).
+- **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 to 2. The maintainer's answers
+  are in [Questions answered](#questions-answered).
 - **In short:** `github.com/christiankakesa/kitnix/kap` lets another Go program call the
   commands in its own process. It is a thin layer over `internal/`, and the host is asked
   before a command touches anything. `kx` stays as it is, but for two fixes: links that lead
@@ -167,6 +166,7 @@ type Access struct {
 	Tree   bool     // the folder and all that is in it
 	Inside bool     // in Options.Dir, or a log that this Box wrote
 	Args   []string // Run: what the program gets
+	Tool   bool     // Run: a program that kap needs itself, such as ffmpeg; Args is empty
 }
 ```
 
@@ -199,6 +199,11 @@ type Access struct {
   `http` to `https` on the same name, with the usual ports. Until step 4 any other redirect is
   refused, with exit code 4 and the address, so that the model can name it in a call of its own.
 - **A host must refuse a `Kind` it does not know.** Later versions may add some.
+- **ffmpeg, ffprobe and whisper.cpp are told without arguments** (`Tool`). kap writes those from what
+  is in the file, which nothing opens before the host has agreed. It gives them only files that were
+  told, by their real paths. A program for `run` still gets exactly the arguments that were told.
+- **The list is the most that a call does.** What is in a file decides whether `audio` needs ffmpeg.
+  `video audio-extract` without `-o` tells the seven names that its output can have, and writes one.
 
 Two things work together. [Question 1](#questions-answered) has the reasons.
 
@@ -216,7 +221,8 @@ Two things work together. [Question 1](#questions-answered) has the reasons.
 | `edit` | every file that `--edits` names, `--old-file`, `--new-file` | |
 | `http`, `ws` | the URL, `--rawfile`, `-o` | redirects of `http`; `ws` follows none |
 | `run` | the program, its arguments, `--cwd`, `--save` | all that the program does |
-| `video`, `audio` | the files, ffmpeg or whisper.cpp, the model | files that a playlist names |
+| `video`, `audio` | the files, `-o`, ffmpeg, ffprobe and whisper.cpp, the model | files that a playlist names; for `audio info`, links that lead out |
+| `video frames` | also the folder of `-o`, as a tree: the length of the film decides how many files | links in it that lead out |
 
 **Links.** A link found in a folder, whose target is outside of what the call names, is left out,
 with a note that names it. `kx` does the same. To read it, the model names it, and the check then
@@ -232,7 +238,7 @@ once for each link.
 | Temporary files beside a file that is written, and folders missing on the way to it | Part of the declared write |
 | `.gitignore` and `.git/info/exclude` above the folder, and ignore files that are links | Not declared: they decide which names are shown, and nothing of them is |
 | Names like the missing one ("did you mean") | Only from a folder that is `Inside` or was allowed as a tree |
-| ffmpeg and whisper.cpp | `Run`, with the path that was found |
+| ffmpeg, ffprobe and whisper.cpp | `Run`, with the path that was found |
 
 ### What the check cannot do
 
@@ -381,7 +387,8 @@ follow after step 3, as a change of their own.
 `search` that is held to its declaration takes about 3% longer than one that is not.
 
 **Stop and think again** if step 2 makes `search` or `tree` on a large project more than 5% slower,
-or if a command needs an access that it cannot name before it runs, other than those above.
+or if a command needs an access that it cannot name before it runs, other than those above. Neither
+was the case.
 
 ## Questions answered
 

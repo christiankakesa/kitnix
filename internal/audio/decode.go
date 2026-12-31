@@ -12,6 +12,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -24,7 +25,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
-	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/video"
 )
 
@@ -81,8 +82,8 @@ func (s *Source) Seconds() float64 {
 }
 
 // Open opens an audio file. display names it in messages.
-func Open(ctx context.Context, path, display string) (src *Source, err error) {
-	f, err := fsx.Open(path)
+func Open(ctx context.Context, g *gate.Gate, path, display string) (src *Source, err error) {
+	f, err := g.Open(path)
 	if err != nil {
 		return nil, core.PathErr(display, err)
 	}
@@ -137,7 +138,7 @@ func Open(ctx context.Context, path, display string) (src *Source, err error) {
 	}
 	if s == nil {
 		_ = f.Close()
-		return openFFmpeg(ctx, path, display, "kx decodes WAV, MP3, FLAC, Ogg Vorbis and Opus itself")
+		return openFFmpeg(ctx, g, path, display, "kx decodes WAV, MP3, FLAC, Ogg Vorbis and Opus itself")
 	}
 	if s.close == nil {
 		s.close = f.Close
@@ -386,7 +387,7 @@ func openMP3(f *os.File, size int64) (*Source, error) {
 
 // openFFmpeg decodes anything else through ffmpeg, at the file's own rate
 // and channel count.
-func openFFmpeg(ctx context.Context, path, display, why string) (*Source, error) {
+func openFFmpeg(ctx context.Context, g *gate.Gate, path, display, why string) (*Source, error) {
 	ff, err := exttool.Find(exttool.FFmpeg)
 	if errors.Is(err, exttool.ErrBatch) {
 		return nil, core.Errf(core.ExitToolMissing, exttool.Next(exttool.FFmpeg, err), "%v", err)
@@ -395,7 +396,7 @@ func openFFmpeg(ctx context.Context, path, display, why string) (*Source, error)
 		return nil, core.Errf(core.ExitToolMissing, "convert it to WAV, FLAC or MP3 first, or install ffmpeg: kx doctor --install ffmpeg",
 			"%s: not WAV, MP3, FLAC, Ogg Vorbis or Opus, and ffmpeg (needed for other formats) is not installed", display)
 	}
-	info, err := video.Probe(ctx, path, display)
+	info, err := video.Probe(ctx, g, path, display)
 	if err != nil {
 		return nil, err
 	}
@@ -409,8 +410,15 @@ func openFFmpeg(ctx context.Context, path, display, why string) (*Source, error)
 	if a == nil || a.SampleRate <= 0 || a.Channels <= 0 {
 		return nil, core.Errf(core.ExitPrecondition, "", "%s has no audio stream", display)
 	}
-	cmd := exttool.Command(ctx, exttool.FFmpeg, ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", "file:"+fsx.Whole(path),
+	if path, err = g.PathFor(path); err != nil {
+		return nil, core.PathErr(display, err)
+	}
+	cmd, err := g.Tool(ctx, ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", "file:"+fsx.Whole(path),
 		"-map", "0:a:0", "-f", "f32le", "-c:a", "pcm_f32le", "pipe:1")
+	if err != nil {
+		return nil, core.PathErr(filepath.Base(ff), err)
+	}
+	exttool.InOwnFolder(exttool.FFmpeg, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind
@@ -464,7 +472,7 @@ func openFFmpeg(ctx context.Context, path, display, why string) (*Source, error)
 		Decoder: "ffmpeg", Bytes: info.Bytes, Note: "decoded by ffmpeg (" + why + ")", read: read,
 		close: func() error {
 			if cmd.ProcessState == nil && cmd.Process != nil {
-				_ = cmd.Process.Kill()
+				_ = cmd.Cancel() // with what it has started
 				_ = cmd.Wait()
 			}
 			return nil
@@ -474,7 +482,7 @@ func openFFmpeg(ctx context.Context, path, display, why string) (*Source, error)
 
 // measure replaces a guessed length by the real one, which takes a pass over
 // the whole file. s is used up then: the result is to be read instead.
-func measure(ctx context.Context, s *Source, path, display string) (*Source, error) {
+func measure(ctx context.Context, g *gate.Gate, s *Source, path, display string) (*Source, error) {
 	if !s.Guessed {
 		return s, nil
 	}
@@ -490,7 +498,7 @@ func measure(ctx context.Context, s *Source, path, display string) (*Source, err
 		}
 	}
 	_ = s.Close()
-	again, err := Open(ctx, path, display)
+	again, err := Open(ctx, g, path, display)
 	if err != nil {
 		return s, err
 	}

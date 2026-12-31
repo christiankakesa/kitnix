@@ -6,6 +6,7 @@ package fsx
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"syscall"
@@ -35,11 +36,24 @@ func tryLock(path string, _ *refusal) (unlock func(), busy bool) {
 	}
 	// On an SMB share the lock keeps everybody else from reading, this very
 	// process included when it opens the file again.
-	if _, err := ReadHead(path, 1); errors.Is(err, fs.ErrPermission) {
+	if err := readable(path); errors.Is(err, fs.ErrPermission) {
 		unlock()
 		return none, false
 	}
 	return unlock, false
+}
+
+// readable tries to read from a file. The error is nil if that works.
+func readable(path string) error {
+	f, err := Open(path, false)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err = f.Read(make([]byte, 1)); errors.Is(err, io.EOF) {
+		return nil
+	}
+	return err
 }
 
 func flock(path string, mode int) (*os.File, error) {

@@ -12,31 +12,22 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync/atomic"
 )
 
 // ErrSpecial is returned by Open for a device, a named pipe or a socket.
 var ErrSpecial = errors.New("a device, pipe or socket, not a file")
 
-// SizeError is returned by ReadFile for a file over the limit.
+// SizeError is returned by ReadAll for a file over the limit.
 type SizeError struct{ Max int64 }
 
 func (e *SizeError) Error() string { return fmt.Sprintf("larger than %s", HumanSize(e.Max)) }
 
-// NoPipes makes Open refuse the pipes this process was started with, too. The
-// MCP server sets it: its standard input is the protocol. For the commands that
-// open their files with a gate, core.Env.Pipes says it instead.
-var NoPipes atomic.Bool
-
 // Open opens a file or a directory for reading. Anything else is refused with
 // ErrSpecial: opening a named pipe waits for a writer, maybe forever, and
-// /dev/zero has no end. What the shell hands over is still read: its pipes, as
-// in `kx json <(command)`, and the null device.
-func Open(path string) (*os.File, error) { return OpenWith(path, !NoPipes.Load()) }
-
-// OpenWith is Open; pipes says whether the pipes this process was started with
-// can be read.
-func OpenWith(path string, pipes bool) (*os.File, error) {
+// /dev/zero has no end. The null device is read, and with pipes what the shell
+// hands over: its pipes, as in `kx json <(command)`. The standard input of an MCP
+// server is the protocol, so it has none.
+func Open(path string, pipes bool) (*os.File, error) {
 	if IsPipeName(path) {
 		return nil, &fs.PathError{Op: "open", Path: path, Err: ErrSpecial}
 	}
@@ -76,16 +67,6 @@ func IsSpecial(st fs.FileInfo) bool {
 // inherited reports whether path is a file this process already has open.
 func inherited(path string) bool {
 	return path == "/dev/stdin" || strings.HasPrefix(path, "/dev/fd/") || strings.HasPrefix(path, "/proc/self/fd/")
-}
-
-// ReadFile reads a whole file of at most limit bytes, opened as Open does.
-func ReadFile(path string, limit int64) ([]byte, error) {
-	f, err := Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return ReadAll(f, limit)
 }
 
 // ReadAll reads an open file of at most limit bytes. The size the system gives is

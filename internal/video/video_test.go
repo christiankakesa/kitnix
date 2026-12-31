@@ -4,6 +4,7 @@ package video_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -18,7 +19,9 @@ import (
 	"time"
 
 	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
@@ -66,6 +69,29 @@ func clips(t *testing.T, ff string) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// A link in the folder that leads out of it stops a call that is held, and before the first
+// frame is written.
+func TestFramesBesideALink(t *testing.T) {
+	dir := clips(t, needFFmpeg(t))
+	out, frames := t.TempDir(), filepath.Join(dir, "parts")
+	if err := os.Mkdir(frames, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(out, "f.jpg"), filepath.Join(frames, "f0002-00001.000s.jpg")); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	env := core.Env{Dir: dir, Check: func(context.Context, *gate.Gate) error { return nil }}
+	o := core.Exec(t.Context(), app.Registry(), []string{"video", "frames", "clip.mp4", "--at", "0,1", "-o", "parts", "--force"}, env)
+	if o.Code != core.ExitPrecondition || !strings.Contains(o.Stderr, "parts/f0002-00001.000s.jpg: ") {
+		t.Errorf("exit %d: %s", o.Code, o.Stderr)
+	}
+	for folder, want := range map[string]int{frames: 1, out: 0} {
+		if left, err := os.ReadDir(folder); err != nil || len(left) != want {
+			t.Errorf("%s: %d files, want %d, %v", folder, len(left), want, err)
+		}
+	}
 }
 
 func mustRead(t *testing.T, p string) []byte {

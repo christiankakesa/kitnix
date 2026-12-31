@@ -12,7 +12,6 @@ import (
 	"image/draw"
 	"image/png"
 	"math"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -27,6 +26,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/img"
 )
 
@@ -112,7 +112,8 @@ func timestamps(in *core.Input, duration float64, defCount int) ([]float64, stri
 
 // grabber extracts single frames with one ffmpeg process each.
 type grabber struct {
-	ffmpeg, path string
+	gate         *gate.Gate
+	ffmpeg, path string // path is that of PathFor
 	stream       int    // the index of the video stream, the one that probe names first
 	scale        string // ffmpeg scale filter
 	timeout      time.Duration
@@ -147,7 +148,7 @@ func (g grabber) png(ctx context.Context, t float64, whole bool) ([]byte, error)
 	} else {
 		args = append(append(args, seek...), inputArgs(g.path)...)
 	}
-	return runTool(ctx, g.ffmpeg, g.timeout, append(args, "-map", "0:"+strconv.Itoa(g.stream), "-frames:v", "1",
+	return runTool(ctx, g.gate, g.ffmpeg, g.timeout, append(args, "-map", "0:"+strconv.Itoa(g.stream), "-frames:v", "1",
 		"-vf", g.scale, "-f", "image2pipe", "-c:v", "png", "pipe:1")...)
 }
 
@@ -166,7 +167,7 @@ func (g grabber) lastExact(ctx context.Context) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	out, err := runTool(ctx, ffprobe, g.timeout, append([]string{"-v", "error", "-select_streams", "v:0",
+	out, err := runTool(ctx, g.gate, ffprobe, g.timeout, append([]string{"-v", "error", "-select_streams", "v:0",
 		"-show_entries", "format=start_time:packet=pts_time", "-of", "csv"}, inputArgs(g.path)...)...)
 	if err != nil {
 		return 0, err
@@ -366,7 +367,7 @@ func frames(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	if err != nil {
 		return nil, err
 	}
-	info, err := Probe(ctx, in.Path(src), src)
+	info, err := Probe(ctx, in.Gate, in.Path(src), src)
 	if err != nil {
 		return nil, err
 	}
@@ -385,18 +386,33 @@ func frames(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	if err != nil {
 		return nil, err
 	}
-	dir := in.Path(out)
+	path, err := in.Gate.PathFor(in.Path(src))
+	if err != nil {
+		return nil, core.PathErr(src, err)
+	}
+	dir := in.Folder(out)
+	folder := false // that is there: only then can a name be taken
+	if st, err := in.Gate.Stat(dir); err == nil {
+		folder = st.IsDir()
+	}
 	names := make([]string, len(ts))
 	for i, t := range ts {
 		names[i] = fmt.Sprintf("f%04d-%09.3fs.jpg", i+1, t)
-		if _, err := os.Stat(filepath.Join(dir, names[i])); err == nil && !in.Bool("force") {
+		if !folder {
+			continue
+		}
+		_, err := in.Gate.Stat(filepath.Join(dir, names[i]))
+		if errors.Is(err, gate.ErrRefused) { // a link in the folder: say so before the work
+			return nil, core.PathErr(filepath.Join(out, names[i]), err)
+		}
+		if err == nil && !in.Bool("force") {
 			return nil, core.UsageErr("pass --force to replace, or choose another --out", "%s already exists", filepath.ToSlash(filepath.Join(out, names[i])))
 		}
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := in.Gate.MkdirAll(dir); err != nil {
 		return nil, core.PathErr(out, err)
 	}
-	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), stream: info.Video().Index, scale: scale, timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
+	g := grabber{gate: in.Gate, ffmpeg: ffmpeg, path: path, stream: info.Video().Index, scale: scale, timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
 	sizes := make([]int, len(ts))
 	var dims image.Point
 	var mu sync.Mutex
@@ -406,7 +422,7 @@ func frames(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 			return core.Errf(core.ExitInternal, "", "encoding frame: %v", err)
 		}
 		p := filepath.Join(out, names[i])
-		if err := fsx.WriteFileAtomic(in.Path(p), b, 0o644); err != nil {
+		if err := in.Gate.WriteFile(in.Path(p), b, 0o644); err != nil {
 			return core.PathErr(p, err)
 		}
 		sizes[i] = len(b)
@@ -444,7 +460,7 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 	if out == "" || !img.IsOutExt(filepath.Ext(out)) {
 		return nil, core.UsageErr("add -o sheet.jpg (or .png, .webp)", "sheet needs --out with an image extension")
 	}
-	if _, err := os.Stat(in.Path(out)); err == nil && !in.Bool("force") {
+	if _, err := in.Gate.Stat(in.Path(out)); err == nil && !in.Bool("force") {
 		return nil, core.UsageErr("pass --force to replace it", "%s already exists", out)
 	}
 	width := 1280
@@ -457,7 +473,7 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 	if err != nil {
 		return nil, err
 	}
-	info, err := Probe(ctx, in.Path(src), src)
+	info, err := Probe(ctx, in.Gate, in.Path(src), src)
 	if err != nil {
 		return nil, err
 	}
@@ -510,7 +526,11 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 	}
 	sheetImg := image.NewRGBA(canvas)
 	draw.Draw(sheetImg, canvas, image.NewUniform(color.RGBA{32, 32, 32, 255}), image.Point{}, draw.Src)
-	g := grabber{ffmpeg: ffmpeg, path: in.Path(src), stream: info.Video().Index, scale: scale, timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
+	path, err := in.Gate.PathFor(in.Path(src))
+	if err != nil {
+		return nil, core.PathErr(src, err)
+	}
+	g := grabber{gate: in.Gate, ffmpeg: ffmpeg, path: path, stream: info.Video().Index, scale: scale, timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
 	// Cells do not overlap, and a label stays in its cell, so workers draw into
 	// the canvas concurrently.
 	err = g.grabEach(ctx, ts, func(i int, p image.Image) error {
@@ -527,7 +547,7 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 	if err != nil {
 		return nil, core.Errf(core.ExitInternal, "", "encoding sheet: %v", err)
 	}
-	if err := fsx.WriteFileAtomic(in.Path(out), b, 0o644); err != nil {
+	if err := in.Gate.WriteFile(in.Path(out), b, 0o644); err != nil {
 		return nil, core.PathErr(out, err)
 	}
 	bb := sheetImg.Bounds()

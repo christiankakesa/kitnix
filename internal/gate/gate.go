@@ -45,6 +45,7 @@ type Access struct {
 	Path  string   // as the command opens it, or the URL that it requests
 	Tree  bool     // if it is a folder, all that is in it, too
 	Args  []string // what a program is given
+	Tool  bool     // of a program that kx itself needs, such as ffmpeg: kx writes the arguments, and Args is empty
 
 	// These two are set by Hold.
 

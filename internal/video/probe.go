@@ -15,6 +15,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Info is what ffprobe says about a media file.
@@ -83,12 +84,15 @@ type probeJSON struct {
 }
 
 // Probe runs ffprobe on path. display is the name used in messages.
-func Probe(ctx context.Context, path, display string) (*Info, error) {
+func Probe(ctx context.Context, g *gate.Gate, path, display string) (*Info, error) {
 	ffprobe, err := findTool(exttool.FFprobe)
 	if err != nil {
 		return nil, err
 	}
-	out, err := runTool(ctx, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, inputArgs(path)...)...)
+	if path, err = g.PathFor(path); err != nil {
+		return nil, core.PathErr(display, err)
+	}
+	out, err := runTool(ctx, g, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, inputArgs(path)...)...)
 	if err != nil {
 		var ke *core.Error
 		if errors.As(err, &ke) && ke.Code == core.ExitFailed {

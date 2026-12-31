@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -25,7 +26,7 @@ func TestMain(m *testing.M) {
 }
 
 // A tool can take parts of its own from the folder that it starts in. That is not the one of kx.
-func TestCommand(t *testing.T) {
+func TestInOwnFolder(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -45,12 +46,14 @@ func TestCommand(t *testing.T) {
 	t.Setenv("FFREPORT", "")
 	os.Unsetenv("FFREPORT")
 	for _, tt := range []struct{ name, path string }{
-		{"Command_whole_path", path},
-		{"Command_path_from_here", filepath.Join("..", "..", "bin", filepath.Base(path))},
-		{"Command_name_in_the_PATH", "tool"},
+		{"InOwnFolder_whole_path", path},
+		{"InOwnFolder_path_from_here", filepath.Join("..", "..", "bin", filepath.Base(path))},
+		{"InOwnFolder_name_in_the_PATH", "tool"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			out, err := Command(t.Context(), FFmpeg, tt.path).Output()
+			cmd := exec.CommandContext(t.Context(), tt.path)
+			InOwnFolder(FFmpeg, cmd)
+			out, err := cmd.Output()
 			if got := ParseVersion(string(out)); err != nil || got != bin {
 				t.Errorf("it starts in %q, %v, want %s", got, err, bin)
 			}
@@ -59,7 +62,9 @@ func TestCommand(t *testing.T) {
 			}
 		})
 	}
-	if err := Command(t.Context(), FFmpeg, "no-such-tool").Run(); err == nil {
+	cmd := exec.CommandContext(t.Context(), "no-such-tool")
+	InOwnFolder(FFmpeg, cmd)
+	if err := cmd.Run(); err == nil {
 		t.Error("a program that is not there has started")
 	}
 	// The log that somebody has asked for stays where it was. whisper.cpp knows no such variable.
@@ -76,7 +81,7 @@ func TestCommand(t *testing.T) {
 }
 
 // What .. after a link leads to is not what the text says, and kx can be in a folder that is a link itself.
-func TestCommandUpFromALink(t *testing.T) {
+func TestUpFromALink(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows goes by the text")
 	}

@@ -42,7 +42,16 @@ func Held(t testing.TB, reg *core.Registry, args []string, env core.Env) core.Ou
 	if g == nil || o.Code != core.ExitOK && o.Code != core.ExitNoMatch {
 		return o // nothing was asked for, as with --help, or the call ended early
 	}
+	// What is in the file decides whether audio needs ffmpeg, and which of the files declared
+	// audio-extract writes when no -o names it.
+	extract := args[0] == "video" && slices.Contains(args, "audio-extract")
+	if extract && len(touched[gate.Write]) == 0 {
+		t.Errorf("kx %s writes nothing", strings.Join(args, " "))
+	}
 	for _, a := range g.Accesses() {
+		if a.Tool && args[0] == "audio" && a.Given != "whisper.cpp" || extract && a.Kind == gate.Write {
+			continue
+		}
 		target := a.Target
 		if a.Kind == gate.Network {
 			target = "http" + strings.TrimPrefix(strings.TrimPrefix(target, "http"), "ws") // that is how a WebSocket begins

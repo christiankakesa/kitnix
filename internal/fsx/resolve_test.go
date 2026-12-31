@@ -110,7 +110,7 @@ func TestFarLinks(t *testing.T) {
 			return fsx.WriteTogether([]fsx.File{{Path: "other", Data: []byte("new")}, {Path: last, Data: []byte("new")}}, 0o600)
 		},
 		"Output": func() error {
-			_, finish, err := fsx.Output(last, 0o600)
+			_, finish, err := fsx.Output(last, "", 0o600)
 			if err == nil {
 				err = finish(true)
 			}

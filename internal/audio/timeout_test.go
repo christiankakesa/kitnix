@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // ffmpeg killed by a timeout or a cancelled call is an error, never the end of the audio.
@@ -37,7 +39,7 @@ func TestFFmpegKilledIsNoEnd(t *testing.T) {
 		// Stopped once ffmpeg runs, however long starting it takes here.
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		s, err := Open(ctx, in, "in.m4a")
+		s, err := Open(ctx, gate.Free(false), in, "in.m4a")
 		if err != nil {
 			t.Fatal(err)
 		}

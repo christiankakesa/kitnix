@@ -19,11 +19,12 @@ import (
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
-// ungated are the packages that still open files without a gate, and undeclared the
-// commands that do not say what they touch. Both get shorter with step 2 of ADR 0003.
+// ungated are the packages that open files without a gate, and undeclared the commands that
+// do not say what they touch. These are for kx alone, and not for other programs (ADR 0003).
+// exttool looks for ffmpeg and whisper.cpp, and asks them for their version for doctor.
 var (
-	ungated    = strings.Fields("audio core doctor exttool script video")
-	undeclared = strings.Fields("audio doctor eval mcp video")
+	ungated    = strings.Fields("doctor exttool script")
+	undeclared = strings.Fields("doctor eval mcp")
 )
 
 // harmless are the names that a command may use from the packages which can also
@@ -35,7 +36,7 @@ var harmless = map[string][]string{
 	// NewLinksOut looks at links that Walk found, to leave them out. PlainPath looks at
 	// those on the way to a file, as the gate does for each path that is declared.
 	"github.com/christiankakesa/kitnix/internal/fsx": strings.Fields(`ContentType Display Entry ErrSpecial ErrTooFar GlobHelp HumanSize
-		ErrNotUndone File IsBinary IsSpecial LinksOut NewLinksOut Pair PairOptions ParseGlobs PlainPath ReadAll SizeError SkipDir SniffLen Split WalkOptions`),
+		ErrNotUndone File IsBinary IsPipeName IsSpecial LinksOut NewLinksOut Pair PairOptions ParseGlobs PlainPath ReadAll SizeError SkipDir SniffLen Split WalkOptions Whole`),
 	// No client, no transport and no proxy: package gate/web has these.
 	"net/http": strings.Fields(`DetectContentType ErrUseLastResponse Header MethodGet MethodHead NewRequestWithContext Request Response
 		StatusAccepted StatusForbidden StatusNonAuthoritativeInfo StatusServiceUnavailable StatusSwitchingProtocols StatusText
@@ -49,7 +50,11 @@ var harmless = map[string][]string{
 	"github.com/itchyny/gojq":                              strings.Fields("Code Compile HaltError Marshal Parse WithVariables"),
 	"go.yaml.in/yaml/v4":                                   strings.Fields("NewDecoder"),
 	"github.com/christiankakesa/kitnix/internal/gitignore": {},
+	"github.com/mewkiz/flac":                               {"New"}, // others take a path
 	"runtime/debug":                                        strings.Fields("BuildInfo Module ReadBuildInfo Stack"),
+	"os/signal":                                            {"Ignored"},
+	// No Version, which starts the tool.
+	"github.com/christiankakesa/kitnix/internal/exttool": strings.Fields("Access ErrBatch ErrNotFound FFmpeg FFprobe Find InOwnFolder Next Tool Whisper"),
 	// No Free and no Hold: a command uses the gate that it is given.
 	"github.com/christiankakesa/kitnix/internal/gate": strings.Fields("Access ErrRefused FindProgram Gate Kind Missing Network Read Run Write"),
 }
@@ -65,6 +70,8 @@ var closed = strings.Fields(`bufio bytes cmp context encoding/json errors fmt io
 	golang.org/x/image/draw golang.org/x/image/font golang.org/x/image/font/basicfont golang.org/x/image/font/sfnt
 	golang.org/x/image/math/fixed golang.org/x/image/webp github.com/HugoSmits86/nativewebp
 	github.com/kolesa-team/go-webp/v2/decoder github.com/kolesa-team/go-webp/v2/encoder
+	math/bits math/cmplx runtime/metrics github.com/christiankakesa/kitnix/internal/video
+	github.com/jfreymuth/oggvorbis github.com/tphakala/go-mp3 github.com/tphakala/go-opus/oggopus
 	github.com/christiankakesa/kitnix/internal/img github.com/christiankakesa/kitnix/internal/psd/cut
 	github.com/christiankakesa/kitnix/internal/psd/psdfile
 	crypto/rand crypto/sha1 encoding/base64 golang.org/x/net/html golang.org/x/net/html/atom net/http/httptrace net/netip net/url
@@ -80,8 +87,9 @@ const grammars = "github.com/odvcencio/gotreesitter"
 
 // once is what a package may do in one place.
 var once = map[string][]string{
-	"core":  {"gate.Free", "gate.Hold", "os.ReadDir"}, // it makes the gate, and lists a folder for the commands that have none yet
-	"query": {"os.Getenv"},                            // KX_MAX_MEMORY, a limit for the whole process
+	"audio": {"os.Getenv"},              // KX_WHISPER_MODEL
+	"core":  {"gate.Free", "gate.Hold"}, // it makes the gate
+	"query": {"os.Getenv"},              // KX_MAX_MEMORY, a limit for the whole process
 }
 
 // A command opens files and connections only with the gate that it was given: another
@@ -114,14 +122,13 @@ func TestOnlyTheGateOpensFiles(t *testing.T) {
 		if rel == filepath.Join("search", "stdin_windows.go") { // asks the system whether there is piped text
 			return nil
 		}
-		folder := path.Dir(filepath.ToSlash(rel))
 		for _, use := range uses(t, p) {
 			found[pkg]++
 			if _, name, _ := strings.Cut(use, ": "); !seen[pkg+name] && slices.Contains(once[pkg], name) {
 				seen[pkg+name] = true
 				continue
 			}
-			if !slices.Contains(ungated, pkg) || folder == "pdf/pdffile" || pkg == "core" { // all commands use core
+			if !slices.Contains(ungated, pkg) {
 				t.Errorf("%s: goes around the gate", use)
 			}
 		}
