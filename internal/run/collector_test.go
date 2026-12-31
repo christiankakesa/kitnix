@@ -52,14 +52,17 @@ func TestLongLinesInLog(t *testing.T) {
 // still read to its end.
 func TestConsumeAllCrash(t *testing.T) {
 	r := strings.NewReader(strings.Repeat("a line\n", 100_000))
+	// Not with a nil pointer: on some Windows machines that ends the process, as the
+	// system writes more to the stack of the goroutine than Go keeps free for it.
+	c := &collector{head: 1, tail: 1, log: bufio.NewWriter(io.Discard), crashAt: 3}
 	var e *core.Error
-	if err := (&collector{head: 1, tail: 1}).consumeAll(r); !errors.As(err, &e) || e.Code != core.ExitInternal { // it has no log
+	if err := c.consumeAll(r); !errors.As(err, &e) || e.Code != core.ExitInternal {
 		t.Errorf("error %v, want exit %d", err, core.ExitInternal)
 	}
 	if r.Len() != 0 {
 		t.Errorf("%d bytes were not read", r.Len())
 	}
-	c := &collector{head: 1, tail: 1, log: bufio.NewWriter(io.Discard)}
+	c = &collector{head: 1, tail: 1, log: bufio.NewWriter(io.Discard)}
 	if err := c.consumeAll(strings.NewReader("a\nb\n")); err != nil || c.n != 2 {
 		t.Errorf("%d lines, error %v", c.n, err)
 	}
