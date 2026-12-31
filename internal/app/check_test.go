@@ -203,7 +203,7 @@ func TestPathOfAnyLength(t *testing.T) {
 	}
 	for _, p := range []string{strings.Repeat("n/", 1e6) + "x", strings.Repeat("n/", 1e6) + "../../x", dir + strings.Repeat("/.", 1e6) + "/a.txt"} {
 		for _, args := range [][]string{
-			{"read", p}, {"search", "text", p}, {"tree", p}, {"symbols", p}, {"diff", p, "a.txt"}, {"edit", p, "--old", "text", "--new", "x"},
+			{"read", p}, {"search", "text", p}, {"tree", p}, {"symbols", p}, {"run", p}, {"run", "--cwd", p, "x"}, {"run", "--save", p, "nosuch"}, {"diff", p, "a.txt"}, {"edit", p, "--old", "text", "--new", "x"},
 			{"edit", p, "--create", "--new", "x"}, {"edit", "--edits", "@@@ create " + p + "/new\nx"}, {"edit", "a.txt", "--old-file", p, "--new", "x"},
 		} {
 			var codes [2]int
@@ -243,7 +243,7 @@ func TestOverBeforeTheCheck(t *testing.T) {
 func below(t *testing.T, root string) (list []string) {
 	t.Helper()
 	err := filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
-		list = append(list, strings.TrimPrefix(p, root+"/"))
+		list = append(list, strings.TrimPrefix(p, root+string(filepath.Separator)))
 		return err
 	})
 	if err != nil {

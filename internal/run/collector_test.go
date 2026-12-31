@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 func collect(in string, maxLine, tail int) (*collector, string) {
@@ -76,7 +77,7 @@ func TestRunCrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := filepath.Join(t.TempDir(), "out.log")
-	_, err = Run(t.Context(), Options{Args: []string{self}, Head: 1, Tail: 1, Save: log, crashAt: 4})
+	_, err = Run(t.Context(), Options{Gate: gate.Free(false), Args: []string{self}, Head: 1, Tail: 1, Save: log, crashAt: 4})
 	var e *core.Error
 	if !errors.As(err, &e) || e.Code != core.ExitInternal {
 		t.Fatalf("error %v, want exit %d", err, core.ExitInternal)

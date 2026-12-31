@@ -170,6 +170,17 @@ func (g *Gate) Create(path string) (*os.File, error) {
 	return f, g.missing(err)
 }
 
+// Overwrite opens a file to write, and makes it if there is none. It keeps what is in it
+// until that is overwritten or cut off.
+func (g *Gate) Overwrite(path string) (*os.File, error) {
+	at, err := g.may("open", Write, path)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(at, os.O_WRONLY|os.O_CREATE, 0o666)
+	return f, g.missing(err)
+}
+
 // MkdirAll is fsx.MkdirAll with the usual permissions.
 func (g *Gate) MkdirAll(dir string) error {
 	at, err := g.mayMake(dir)

@@ -22,14 +22,14 @@ import (
 // ungated are the packages that still open files without a gate, and undeclared the
 // commands that do not say what they touch. Both get shorter with step 2 of ADR 0003.
 var (
-	ungated    = strings.Fields("audio core doctor exttool httpget img pdf psd query run script svg video ws")
-	undeclared = strings.Fields("audio csv doctor eval http img json mcp pdf psd run svg video ws yaml")
+	ungated    = strings.Fields("audio core doctor exttool httpget img pdf psd query script svg video ws")
+	undeclared = strings.Fields("audio csv doctor eval http img json mcp pdf psd svg video ws yaml")
 )
 
 // harmless are the names that a command may use from the packages which can also
 // open files: those not listed are refused, new ones included.
 var harmless = map[string][]string{
-	"os": strings.Fields("DevNull File Interrupt IsPathSeparator ModeNamedPipe ModeSymlink SameFile Signal"),
+	"os": strings.Fields("DevNull File Interrupt IsPathSeparator ModeNamedPipe ModeSymlink Pipe SameFile Signal"),
 	"path/filepath": strings.Fields(`Abs Base Clean Dir Ext FromSlash IsAbs IsLocal Join Match Rel Separator SkipAll SkipDir Split
 		ToSlash VolumeName`),
 	// NewLinksOut looks at links that Walk found, to leave them out. PlainPath looks at
@@ -38,14 +38,14 @@ var harmless = map[string][]string{
 		IsBinary IsSpecial LinksOut NewLinksOut Pair PairOptions ParseGlobs PlainPath ReadAll SizeError SkipDir SniffLen Split WalkOptions`),
 	"net/http":  {"DetectContentType"},
 	"go/parser": {"ParseFile", "SkipObjectResolution"}, // ParseFile opens a file only when it is given no text
-	"os/exec":   {}, "net": {}, "syscall": {"EISDIR", "SIGHUP", "SIGTERM"}, "io/ioutil": {},
+	"os/exec":   {"ExitError"}, "net": {}, "syscall": {"EISDIR", "SIGHUP", "SIGTERM"}, "io/ioutil": {},
 	"github.com/christiankakesa/kitnix/internal/gitignore": {},
 }
 
 // closed are the other packages that a command with a gate may import. They open
 // nothing, or are looked at here, too.
 var closed = strings.Fields(`bufio bytes cmp context encoding/json errors fmt io io/fs maps math path regexp regexp/syntax runtime slices sort
-	strconv strings sync time unicode unicode/utf8
+	strconv strings sync time unicode unicode/utf16 unicode/utf8
 	embed go/ast go/token sync/atomic
 	github.com/christiankakesa/kitnix/internal/core github.com/christiankakesa/kitnix/internal/gate
 	github.com/christiankakesa/kitnix/internal/pdf/pdffile

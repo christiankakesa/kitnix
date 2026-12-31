@@ -1,7 +1,7 @@
 # ADR 0003: the commands as a Go package
 
 - **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 and 1, and step 2 for
-  `read`, `search`, `tree`, `edit`, `diff` and `symbols`. The maintainer's answers are in
+  `read`, `search`, `tree`, `edit`, `diff`, `symbols` and `run`. The maintainer's answers are in
   [Questions answered](#questions-answered).
 - **In short:** `github.com/christiankakesa/kitnix/kap` lets another Go program call the
   commands in its own process. It is a thin layer over `internal/`, and the host is asked
@@ -182,6 +182,13 @@ type Access struct {
 - **A file that does not exist yet** has the real path of the nearest folder that does, and the rest
   of the name as given. A link to nothing has the place where it leads: it can come alive during a call.
 - **What was checked is what is opened**: a call that is held opens the real path, not the one given.
+- **A program keeps its name**, since many go by it: `poweroff` and `systemctl` can be one file. The
+  target of `Run` is the program in its real folder, and can itself be a link. `Inside` is about the
+  file behind it. That file, the folder and the arguments are compared again before the start. The
+  target is empty if the `PATH` has no such program.
+- **What was told is what is started.** A link such as `/proc/self/cwd/tool` can lead a new process to
+  another file than the one that was checked. The target is then the file itself. If that is not
+  certain, nothing is started.
 - **A host must refuse a `Kind` it does not know.** Later versions may add some.
 
 Two things work together. [Question 1](#questions-answered) has the reasons.
@@ -223,9 +230,16 @@ It is a permission check, not a sandbox. The documentation will say so first.
 
 - **What a program does is unknown.** The check sees `go test ./...`, not what the tests open.
   This is also true of ffmpeg.
-- **It is not proof against a program that runs at the same time** and replaces a folder by a
-  link between the check and the opening.
+- **It is not proof against a program that runs at the same time** and replaces a file or a folder
+  between the check and the opening or the start.
+- **On Windows, an argument of a batch file can start another program.** `cmd` runs the file, and
+  has rules of its own for a command line ([os/exec](https://pkg.go.dev/os/exec#Command)): after
+  `tool.bat "x&ver"` it runs `ver`, too *(measured)*. The check sees the arguments as they are given. A
+  host that allows a `.bat` or `.cmd` file has to look at them, or refuse those with `&`, `|`, `<`,
+  `>`, `^`, `%` or `"`. The path of the file has no such effect.
 - **A hard link** to a file outside looks like any file inside.
+- **A file system can show each process something else**, as one made with FUSE can. The check knows
+  this of `/proc` and `/dev/fd` only.
 - **Host names are not resolved.** The check sees `example.com`, not the address behind it. The
   rule of `kx http` stays: a public server cannot redirect to a private address.
 - **The parser of `symbols` reads variables of the host's process.** One of them,
@@ -242,6 +256,9 @@ the host. Proxies then need `httpproxy` from `golang.org/x/net`, which is a depe
 
 - No similar names from a folder that the check did not see.
 - What the environment decides follows `Options.Env`.
+- A script can see another path as `$0` than the one given: that of its real folder. The name at the
+  end stays, except behind a link through `/proc`. On Windows, a program that is started in a linked
+  folder sees the real one.
 - A call that the host refuses has an error of its own.
 
 ### Scripts later

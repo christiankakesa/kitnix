@@ -121,7 +121,7 @@ func open(ctx context.Context, in *Input, env Env) (*gate.Gate, error) {
 	if in.Cmd.Access == nil {
 		return nil, Errf(ExitInternal, "", "kx %s does not say what it touches", in.Cmd.Name)
 	}
-	g := gate.Hold(ctx, in.Path("."), in.Cmd.Access(in))
+	g := gate.Hold(ctx, in.Dir, in.Cmd.Access(in))
 	if err := ctx.Err(); err != nil {
 		return nil, Errf(ExitTimeout, "", "stopped before the start: %v", err)
 	}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package gate is the way of a command to the files. A command says what a call
+// Package gate is the way of a command to files and programs. A command says what a call
 // will touch, as a list of Access, and does the rest through a Gate, which can
 // hold it to that list. The gate of kx itself lets everything through.
 //
@@ -9,6 +9,7 @@
 package gate
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -22,7 +23,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
-// Kind is what a call does with a file.
+// Kind is what a call does with a file or a program.
 type Kind int
 
 const (
@@ -31,14 +32,17 @@ const (
 	// Write is for a file that is changed or made, and read before that. The
 	// folders missing on the way to it, and temporary files beside it, belong to it.
 	Write
+	// Run is for a program that is started. What it does then, nobody holds it to.
+	Run
 )
 
 // Access is one thing that a call will touch.
 type Access struct {
 	Kind  Kind
-	Given string // as the call names it
-	Path  string // as the command opens it
-	Tree  bool   // if it is a folder, all that is in it, too
+	Given string   // as the call names it
+	Path  string   // as the command opens it
+	Tree  bool     // if it is a folder, all that is in it, too
+	Args  []string // what a program is given
 
 	// These two are set by Hold.
 
@@ -46,8 +50,13 @@ type Access struct {
 	// exist yet has the target of the nearest folder that does, and the rest as given;
 	// a link to nothing has the place where it leads. A path that leads nowhere, or that
 	// the system does not let us follow, has the place where that ends.
+	//
+	// For a program it is what is started, by its own name, since many go by that: only the
+	// folder is without links, and the program can be one. It is empty if the PATH has none.
 	Target string
-	Inside bool // in the working folder of the call, and that is certain
+	Inside bool // in the working folder of the call, and that is certain; links are followed
+
+	file string // of a program: Target without any link
 }
 
 // ErrRefused is the reason why a held gate does not open something.
@@ -66,7 +75,8 @@ type Gate struct {
 
 	free    bool
 	pipes   bool
-	dir     string // the working folder, as Access.Target
+	given   string // the working folder
+	dir     string // the same, as Access.Target
 	allowed []Access
 	infos   []fs.FileInfo // of allowed; nil for what does not exist
 
@@ -80,16 +90,24 @@ type Gate struct {
 func Free(pipes bool) *Gate { return &Gate{free: true, pipes: pipes} }
 
 // Hold returns a gate that lets through what is in the list, and nothing else. dir
-// is the working folder of the call. If ctx ends before all targets are known, the gate
-// lets nothing through.
+// is the working folder of the call, and empty for that of the process. If ctx ends before
+// all targets are known, the gate lets nothing through.
 func Hold(ctx context.Context, dir string, list []Access) *Gate {
-	g := &Gate{}
-	if at, err := target(dir); err == nil { // nothing is inside of a folder that leads nowhere
+	g := &Gate{given: dir}
+	if at, err := target(cmp.Or(dir, ".")); err == nil { // nothing is inside of a folder that leads nowhere
 		g.dir = at
 	}
 	for _, a := range list {
 		if ctx.Err() != nil {
 			return &Gate{}
+		}
+		if a.Kind == Run {
+			var err error
+			a.Target, a.file, err = program(a.Path)
+			a.Inside = err == nil && within(g.dir, a.file)
+			a.Args = slices.Clone(a.Args) // the command has them, too
+			g.allowed, g.infos = append(g.allowed, a), append(g.infos, nil)
+			continue
 		}
 		at, nowhere := target(a.Path)
 		a.Target = at
@@ -110,7 +128,13 @@ func Hold(ctx context.Context, dir string, list []Access) *Gate {
 
 // Accesses is what the gate was given to let through, with the targets. It is empty for
 // a gate that lets everything through, and for one whose call ended too early, see Hold.
-func (g *Gate) Accesses() []Access { return slices.Clone(g.allowed) }
+func (g *Gate) Accesses() []Access {
+	list := slices.Clone(g.allowed)
+	for i := range list {
+		list[i].Args = slices.Clone(list[i].Args)
+	}
+	return list
+}
 
 // within reports whether path is dir or below it. Both are targets.
 func within(dir, path string) bool {
@@ -309,7 +333,7 @@ func (g *Gate) mayMake(dir string) (string, error) {
 		g.see(Write, at, false)
 	}
 	if ok && err == nil {
-		at, err = resolve(dir, false) // a link to nothing stays one: there is no folder to make
+		at, _, err = resolve(dir, false) // a link to nothing stays one: there is no folder to make
 	}
 	return g.answer("mkdir", dir, at, err, ok)
 }

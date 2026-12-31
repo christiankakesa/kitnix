@@ -5,7 +5,6 @@ package run
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -60,7 +59,7 @@ func repeat(ctx context.Context, in *core.Input, o Options, okCode func(int) boo
 			drop, s.Shown, s.ShownRun = s.Shown, out, s.Runs
 		}
 		if drop != nil && drop.Log != "" {
-			os.Remove(drop.Log) // only the shown run's log is named in the output
+			_ = o.Gate.Remove(drop.Log) // only the shown run's log is named in the output
 		}
 		failed = failed || out.TimedOut || !okCode(out.Exit)
 	}
