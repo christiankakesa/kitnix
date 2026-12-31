@@ -17,6 +17,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/find"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/pdf/pdffile"
 )
 
@@ -44,6 +45,7 @@ func Command() *core.Command {
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "1m", Usage: "stop after this long; 0 = never"},
 		},
 		Examples: []string{"kx pdf text standard.pdf --pages 3:5", "kx pdf text standard.pdf --find '(?i)page tree'"},
+		Access:   func(in *core.Input) []gate.Access { return in.Access(gate.Read, false, in.Arg(1)) },
 		Run:      run,
 	}
 }
@@ -78,7 +80,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	default:
 		return nil, core.UsageErr("actions: text, info", "unknown action %q", action)
 	}
-	data, err := fsx.ReadFile(in.Path(src), maxInput)
+	data, err := in.Gate.ReadFile(in.Path(src), maxInput)
 	if err != nil {
 		return nil, core.PathErr(src, err)
 	}

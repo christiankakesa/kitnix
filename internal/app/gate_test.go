@@ -22,14 +22,14 @@ import (
 // ungated are the packages that still open files without a gate, and undeclared the
 // commands that do not say what they touch. Both get shorter with step 2 of ADR 0003.
 var (
-	ungated    = strings.Fields("audio core doctor exttool httpget img pdf psd query script svg video ws")
-	undeclared = strings.Fields("audio csv doctor eval http img json mcp pdf psd svg video ws yaml")
+	ungated    = strings.Fields("audio core doctor exttool httpget img psd script svg video ws")
+	undeclared = strings.Fields("audio doctor eval http img mcp psd svg video ws")
 )
 
 // harmless are the names that a command may use from the packages which can also
 // open files: those not listed are refused, new ones included.
 var harmless = map[string][]string{
-	"os": strings.Fields("DevNull File Interrupt IsPathSeparator ModeNamedPipe ModeSymlink Pipe SameFile Signal"),
+	"os": strings.Fields("DevNull File Getenv Interrupt IsPathSeparator ModeNamedPipe ModeSymlink Pipe SameFile Signal"),
 	"path/filepath": strings.Fields(`Abs Base Clean Dir Ext FromSlash IsAbs IsLocal Join Match Rel Separator SkipAll SkipDir Split
 		ToSlash VolumeName`),
 	// NewLinksOut looks at links that Walk found, to leave them out. PlainPath looks at
@@ -39,6 +39,10 @@ var harmless = map[string][]string{
 	"net/http":  {"DetectContentType"},
 	"go/parser": {"ParseFile", "SkipObjectResolution"}, // ParseFile opens a file only when it is given no text
 	"os/exec":   {"ExitError"}, "net": {}, "syscall": {"EISDIR", "SIGHUP", "SIGTERM"}, "io/ioutil": {},
+	// These two open files, and read the environment, when an option says so: a loader of
+	// modules, and alias data. No query and no YAML text can.
+	"github.com/itchyny/gojq":                              strings.Fields("Code Compile HaltError Marshal Parse WithVariables"),
+	"go.yaml.in/yaml/v4":                                   strings.Fields("NewDecoder"),
 	"github.com/christiankakesa/kitnix/internal/gitignore": {},
 }
 
@@ -47,8 +51,9 @@ var harmless = map[string][]string{
 var closed = strings.Fields(`bufio bytes cmp context encoding/json errors fmt io io/fs maps math path regexp regexp/syntax runtime slices sort
 	strconv strings sync time unicode unicode/utf16 unicode/utf8
 	embed go/ast go/token sync/atomic
+	compress/zlib crypto/aes crypto/cipher crypto/md5 crypto/rc4 crypto/sha256 crypto/sha512 encoding/ascii85 encoding/binary encoding/csv
 	github.com/christiankakesa/kitnix/internal/core github.com/christiankakesa/kitnix/internal/gate
-	github.com/christiankakesa/kitnix/internal/pdf/pdffile
+	github.com/christiankakesa/kitnix/internal/find github.com/christiankakesa/kitnix/internal/pdf/pdffile
 	github.com/christiankakesa/kitnix/internal/symbols/blood github.com/christiankakesa/kitnix/internal/symbols/rattle`)
 
 // grammars is the library that symbols parses with. It opens files in one case, which no
@@ -153,6 +158,9 @@ func uses(t *testing.T, file string) (list []string) {
 			continue
 		}
 		name := path.Base(p)
+		if ok, _ := path.Match("v[0-9]", name); ok { // the version, not the name
+			name = path.Base(path.Dir(p))
+		}
 		if imp.Name != nil {
 			name = imp.Name.Name
 		}
@@ -181,16 +189,19 @@ func TestUsesSeesWhatOpensFiles(t *testing.T) {
 import (
 	system "os"
 	"path/filepath"
+
+	"go.yaml.in/yaml/v4"
 )
 
 var open = system.Open // as a value, under another name
 var _, _ = filepath.EvalSymlinks("a")
 var _ = filepath.Join("a", system.DevNull)
+var _ = yaml.WithAliasData
 `
 	if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := uses(t, file); len(got) != 2 || !strings.HasSuffix(got[0], "system.Open") || !strings.HasSuffix(got[1], "filepath.EvalSymlinks") {
+	if got := uses(t, file); len(got) != 3 || !strings.HasSuffix(got[0], "system.Open") || !strings.HasSuffix(got[1], "filepath.EvalSymlinks") || !strings.HasSuffix(got[2], "yaml.WithAliasData") {
 		t.Errorf("found %q", got)
 	}
 }

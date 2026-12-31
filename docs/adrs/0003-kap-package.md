@@ -1,8 +1,8 @@
 # ADR 0003: the commands as a Go package
 
 - **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 and 1, and step 2 for
-  `read`, `search`, `tree`, `edit`, `diff`, `symbols` and `run`. The maintainer's answers are in
-  [Questions answered](#questions-answered).
+  `read`, `search`, `tree`, `edit`, `diff`, `symbols`, `run`, `json`, `yaml`, `csv` and `pdf`. The
+  maintainer's answers are in [Questions answered](#questions-answered).
 - **In short:** `github.com/christiankakesa/kitnix/kap` lets another Go program call the
   commands in its own process. It is a thin layer over `internal/`, and the host is asked
   before a command touches anything. `kx` stays as it is, but for two fixes: links that lead
