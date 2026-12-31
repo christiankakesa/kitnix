@@ -18,6 +18,12 @@ type Binding struct {
 	Value any    // any-ok: decoded JSON
 }
 
+// bound splits name=file, as --with and --rawfile have it.
+func bound(arg string) (name, file string) {
+	name, file, _ = strings.Cut(arg, "=")
+	return strings.TrimPrefix(name, "$"), file
+}
+
 // withFiles is what the files of --with, name=file each, give a query.
 type withFiles struct {
 	vars    []Binding
@@ -36,8 +42,7 @@ func loadWith(in *core.Input, used int64) (*withFiles, error) {
 	}
 	w := &withFiles{}
 	for _, arg := range in.Strings("with") {
-		name, file, _ := strings.Cut(arg, "=")
-		name = strings.TrimPrefix(name, "$")
+		name, file := bound(arg)
 		switch {
 		case file == "":
 			return nil, core.UsageErr("use --with name=file, then $name in the query", "bad --with %q: no file", arg)

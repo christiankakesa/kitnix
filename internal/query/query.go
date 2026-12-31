@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Limits.
@@ -58,7 +60,8 @@ func JSONCommand() *core.Command {
 		}, commonFlags()...),
 		Examples: []string{"kx json package.json", "kx json data.json '.items[] | select(.size > 10) | .name' -r",
 			"kx json cart.json --with p=prices.csv '($p | map({(.sku): .price}) | add) as $price | .items[] | $price[.sku]'"},
-		Run: func(ctx context.Context, in *core.Input) (*core.Result, error) { return run(ctx, in, decodeJSON) },
+		Access: access,
+		Run:    func(ctx context.Context, in *core.Input) (*core.Result, error) { return run(ctx, in, decodeJSON) },
 	}
 }
 
@@ -75,6 +78,7 @@ func YAMLCommand() *core.Command {
 			{Name: "slurp", Short: "s", Kind: core.Bool, Usage: "read all documents into one array"},
 		}, commonFlags()...),
 		Examples: []string{"kx yaml .github/workflows/ci.yml", "kx yaml ci.yml '.jobs | keys'", "kx yaml k8s.yaml 'select(.kind == \"Service\") | .metadata.name' -r"},
+		Access:   access,
 		Run:      func(ctx context.Context, in *core.Input) (*core.Result, error) { return run(ctx, in, decodeYAML) },
 	}
 }
@@ -93,6 +97,7 @@ func CSVCommand() *core.Command {
 			{Name: "no-header", Kind: core.Bool, Usage: "first row is data; columns are named c1, c2, …"},
 		}, commonFlags()...),
 		Examples: []string{"kx csv sales.csv", "kx csv sales.csv 'map(select(.amount > 100)) | length'", "kx csv sales.csv 'group_by(.region) | map({region: .[0].region, n: length})' --csv"},
+		Access:   access,
 		Run:      func(ctx context.Context, in *core.Input) (*core.Result, error) { return run(ctx, in, decodeCSV) },
 	}
 }
@@ -111,6 +116,18 @@ type decoder func(in *core.Input, data []byte, name string) (*doc, error)
 // maxInput is MaxInput; tests lower it.
 var maxInput int64 = MaxInput
 
+// access is the file, and those of --with.
+func access(in *core.Input) []gate.Access {
+	files := []string{in.Arg(0)}
+	for _, arg := range in.Strings("with") {
+		if _, file := bound(arg); file != "" { // else the call is refused for it
+			files = append(files, file)
+		}
+	}
+	files = slices.DeleteFunc(files, func(f string) bool { return f == "-" })
+	return in.Access(gate.Read, false, files...)
+}
+
 func readInput(in *core.Input, name string) ([]byte, error) {
 	var r io.Reader
 	if name == "-" {
@@ -119,7 +136,7 @@ func readInput(in *core.Input, name string) ([]byte, error) {
 		}
 		r, in.Piped = in.Stdin, true
 	} else {
-		f, err := fsx.Open(in.Path(name))
+		f, err := in.Gate.Open(in.Path(name))
 		if err != nil {
 			return nil, core.PathErr(name, err)
 		}

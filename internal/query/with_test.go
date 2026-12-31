@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // The limit is for the main file and those of --with together.
@@ -36,7 +37,7 @@ func TestWithLimit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			in.Dir = dir
+			in.Dir, in.Gate = dir, gate.Free(false)
 			_, err = cmd.Run(context.Background(), in)
 			var e *core.Error
 			switch {

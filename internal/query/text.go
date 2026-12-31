@@ -11,7 +11,6 @@ import (
 	"github.com/itchyny/gojq"
 
 	"github.com/christiankakesa/kitnix/internal/core"
-	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // maxRawFile bounds a file of --rawfile, which goes into one message.
@@ -23,8 +22,7 @@ func RawFiles(in *core.Input, values []string) ([]Binding, error) {
 	var vars []Binding
 	taken := map[string]bool{}
 	for _, v := range values {
-		name, file, _ := strings.Cut(v, "=")
-		name = strings.TrimPrefix(name, "$")
+		name, file := bound(v)
 		switch {
 		case file == "":
 			return nil, core.UsageErr("use --rawfile name=file, then $name", "bad --rawfile %q: no file", v)
@@ -34,7 +32,7 @@ func RawFiles(in *core.Input, values []string) ([]Binding, error) {
 			return nil, core.UsageErr("give each file a name of its own", "$%s is bound twice", name)
 		}
 		taken[name] = true
-		data, err := fsx.ReadFile(in.Path(file), maxRawFile)
+		data, err := in.Gate.ReadFile(in.Path(file), maxRawFile)
 		if err != nil {
 			return nil, core.PathErr(file, err)
 		}
