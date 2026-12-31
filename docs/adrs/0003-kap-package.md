@@ -222,7 +222,7 @@ Two things work together. [Question 1](#questions-answered) has the reasons.
 | `edit` | every file that `--edits` names, `--old-file`, `--new-file` | |
 | `http`, `ws` | the URL, `--rawfile`, `-o` | redirects of `http`; `ws` follows none |
 | `run` | the program, its arguments, `--cwd`, `--save` | all that the program does |
-| `video`, `audio` | the files, `-o`, ffmpeg, ffprobe and whisper.cpp, the model | files that a playlist names; for `audio info`, links that lead out |
+| `video`, `audio` | the files, `-o`, ffmpeg, ffprobe and whisper.cpp, the model | files that a playlist names, or that belong to the first, as `a.sub` to `a.idx`; for `audio info`, links that lead out |
 | `video frames` | also the folder of `-o`, as a tree: the length of the film decides how many files | links in it that lead out |
 
 **Links.** A link found in a folder, whose target is outside of what the call names, is left out,
@@ -246,7 +246,8 @@ once for each link.
 It is a permission check, not a sandbox. The documentation will say so first.
 
 - **What a program does is unknown.** The check sees `go test ./...`, not what the tests open.
-  This is also true of ffmpeg.
+  This is also true of ffmpeg: it opens what a playlist names, and for a few formats a second file
+  beside the first, such as `a.sub` for `a.idx`.
 - **It is not proof against a program that runs at the same time** and replaces a file or a folder
   between the check and the opening or the start.
 - **On Windows, an argument of a batch file can start another program.** `cmd` runs the file, and
@@ -511,7 +512,8 @@ repository.
   `Root.Open`, three times each.
 - **Playlist:** a `.m3u8` file that names a file outside, by its absolute path or with `../`. ffmpeg
   itself refused the same in a `ffconcat` file, and a playlist with the name `.mp4`. It followed a link
-  that a `ffconcat` file named, and opened what a DASH manifest named, both with the name `.mp4`.
+  that a `ffconcat` file named, and opened what a DASH manifest named, both with the name `.mp4`. For
+  `a.idx`, it opened `a.sub`, too, and `a.U` and `a.V` for `a.y`.
 - **Links:** a folder with a link to a file outside, searched with kx v0.9.0, GNU grep 3.11, ripgrep and
   `git grep`. Only kx found the text behind the link. kx does not follow a link to a folder.
 - **Hints and calls** were counted by regular expression, so the numbers are close, not exact.
