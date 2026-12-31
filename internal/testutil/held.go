@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package testutil
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/gate"
+)
+
+// Held runs a command line and lets it touch only what the command declares, see
+// core.Command.Access. It fails the test for a command that touches more than that,
+// or less: a program that asks its user first would ask for nothing. A command that
+// declares nothing yet runs as in kx.
+func Held(t testing.TB, reg *core.Registry, args []string, env core.Env) core.Outcome {
+	t.Helper()
+	if len(args) == 0 || reg.Get(args[0]) == nil || reg.Get(args[0]).Access == nil {
+		return core.Exec(context.Background(), reg, args, env)
+	}
+	var mu sync.Mutex
+	var g *gate.Gate
+	touched := map[gate.Kind][]string{}
+	env.Check = func(_ context.Context, asked *gate.Gate) error {
+		g = asked
+		g.Seen = func(k gate.Kind, target string, ok bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			if !ok {
+				t.Errorf("kx %s touches %s, which it does not declare", strings.Join(args, " "), target)
+			}
+			touched[k] = append(touched[k], target)
+		}
+		return nil
+	}
+	o := core.Exec(context.Background(), reg, args, env)
+	if g == nil || o.Code != core.ExitOK && o.Code != core.ExitNoMatch {
+		return o // nothing was asked for, as with --help, or the call ended early
+	}
+	for _, a := range g.Accesses() {
+		if !slices.Contains(touched[a.Kind], a.Target) {
+			t.Errorf("kx %s declares %s and does not touch it", strings.Join(args, " "), a.Target)
+		}
+	}
+	return o
+}

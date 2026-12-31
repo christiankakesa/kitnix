@@ -24,14 +24,19 @@ type SizeError struct{ Max int64 }
 func (e *SizeError) Error() string { return fmt.Sprintf("larger than %s", HumanSize(e.Max)) }
 
 // NoPipes makes Open refuse the pipes this process was started with, too. The
-// MCP server sets it: its standard input is the protocol.
+// MCP server sets it: its standard input is the protocol. For the commands that
+// open their files with a gate, core.Env.Pipes says it instead.
 var NoPipes atomic.Bool
 
 // Open opens a file or a directory for reading. Anything else is refused with
 // ErrSpecial: opening a named pipe waits for a writer, maybe forever, and
 // /dev/zero has no end. What the shell hands over is still read: its pipes, as
 // in `kx json <(command)`, and the null device.
-func Open(path string) (*os.File, error) {
+func Open(path string) (*os.File, error) { return OpenWith(path, !NoPipes.Load()) }
+
+// OpenWith is Open; pipes says whether the pipes this process was started with
+// can be read.
+func OpenWith(path string, pipes bool) (*os.File, error) {
 	if IsPipeName(path) {
 		return nil, &fs.PathError{Op: "open", Path: path, Err: ErrSpecial}
 	}
@@ -39,7 +44,7 @@ func Open(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if IsSpecial(st) && !isNull(path, st) && (st.Mode()&fs.ModeNamedPipe == 0 || !inherited(path)) {
+	if IsSpecial(st) && !isNull(path, st) && (st.Mode()&fs.ModeNamedPipe == 0 || !pipes || !inherited(path)) {
 		return nil, &fs.PathError{Op: "open", Path: path, Err: ErrSpecial}
 	}
 	return os.Open(path)
@@ -47,7 +52,7 @@ func Open(path string) (*os.File, error) {
 
 func isNull(path string, st fs.FileInfo) bool {
 	if path == os.DevNull || runtime.GOOS == "windows" { // where SameFile takes all devices for one
-		return path == os.DevNull
+		return path == os.DevNull || strings.EqualFold(path, `\\.\NUL`) // its whole name
 	}
 	null, err := os.Stat(os.DevNull)
 	return err == nil && os.SameFile(st, null)
@@ -70,22 +75,27 @@ func IsSpecial(st fs.FileInfo) bool {
 
 // inherited reports whether path is a file this process already has open.
 func inherited(path string) bool {
-	return !NoPipes.Load() && (path == "/dev/stdin" || strings.HasPrefix(path, "/dev/fd/") || strings.HasPrefix(path, "/proc/self/fd/"))
+	return path == "/dev/stdin" || strings.HasPrefix(path, "/dev/fd/") || strings.HasPrefix(path, "/proc/self/fd/")
 }
 
-// ReadFile reads a whole file of at most limit bytes, opened as Open does. The
-// size the system gives is only a hint: files in /proc say 0.
+// ReadFile reads a whole file of at most limit bytes, opened as Open does.
 func ReadFile(path string, limit int64) ([]byte, error) {
 	f, err := Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	return ReadAll(f, limit)
+}
+
+// ReadAll reads an open file of at most limit bytes. The size the system gives is
+// only a hint: files in /proc say 0.
+func ReadAll(f *os.File, limit int64) ([]byte, error) {
 	st, err := f.Stat()
 	if err != nil {
 		return nil, err
 	}
-	tooLarge := &fs.PathError{Op: "read", Path: path, Err: &SizeError{limit}}
+	tooLarge := &fs.PathError{Op: "read", Path: f.Name(), Err: &SizeError{limit}}
 	var b bytes.Buffer
 	if !st.IsDir() {
 		if st.Size() > limit {

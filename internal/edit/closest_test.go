@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 func TestFindClosest(t *testing.T) {
@@ -158,7 +159,7 @@ func TestApplyAfterOthers(t *testing.T) {
 			for _, e := range c.edits {
 				s.blocks = append(s.blocks, block{old: e.Old, new: e.New, all: e.All})
 			}
-			_, err := check(&core.Input{Dir: dir}, []section{s})
+			_, err := check(&core.Input{Dir: dir, Gate: gate.Free(false)}, []section{s})
 			if e := core.AsError(err); !strings.Contains(e.Msg, c.msg) || !strings.Contains(e.Msg, c.next) {
 				t.Errorf("a patch says\n%s\nwant\n%s\n%s", e.Msg, c.msg, c.next)
 			}

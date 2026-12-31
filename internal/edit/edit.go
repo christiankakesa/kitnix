@@ -19,11 +19,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Command returns the `kx edit` command.
@@ -49,8 +51,40 @@ func Command() *core.Command {
 		},
 		Examples: []string{"kx edit main.go --old 'x := 1' --new 'x := 2'"},
 		NoPaging: true,
+		Access:   access,
 		Run:      run,
 	}
+}
+
+// access lists the files that change or are made, and those that --old-file and
+// --new-file name. A dry run only reads them all.
+func access(in *core.Input) []gate.Access {
+	raw, err := rawEdits(in)
+	if err != nil {
+		return nil // Run fails for the same reason
+	}
+	kind := gate.Write
+	if in.Bool("dry-run") {
+		kind = gate.Read
+	}
+	if isPatch(raw) {
+		sections, err := parsePatch(raw, in.Arg(0))
+		if err != nil {
+			return nil
+		}
+		list := make([]gate.Access, len(sections))
+		for i, s := range sections {
+			list[i] = gate.Access{Kind: kind, Given: s.path, Path: s.osPath(in)}
+		}
+		return list
+	}
+	list := in.Access(kind, false, in.Args...)
+	for _, f := range []string{"old-file", "new-file"} {
+		if in.IsSet(f) {
+			list = append(list, in.Access(gate.Read, false, in.String(f))...)
+		}
+	}
+	return list
 }
 
 // Edit is one replacement.
@@ -359,14 +393,22 @@ func create(in *core.Input) (*core.Result, error) {
 	name, dry := in.Arg(0), in.Bool("dry-run")
 	p := in.Path(name)
 	exists := core.Errf(core.ExitPrecondition, "choose another name, or change the file with --old and --new", "%s already exists", name)
-	if _, err := os.Lstat(p); err == nil {
+	if _, err := in.Gate.Lstat(p); err == nil {
 		return nil, exists
+	} else if name != "" && os.IsPathSeparator(name[len(name)-1]) { // named as a folder
+		if errors.Is(err, fs.ErrNotExist) {
+			err = syscall.EISDIR
+		}
+		return nil, core.PathErr(name, err)
 	}
 	if !dry {
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			return nil, core.PathErr(name, err)
+		dir, base := fsx.Split(p)
+		if base != "." && base != ".." { // these can be no file, and Create says so
+			if err := in.Gate.MkdirAll(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return nil, core.PathErr(name, err)
+			}
 		}
-		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		f, err := in.Gate.Create(p)
 		if errors.Is(err, fs.ErrExist) {
 			return nil, exists
 		}
@@ -375,7 +417,7 @@ func create(in *core.Input) (*core.Result, error) {
 		}
 		_, err = f.WriteString(text)
 		if err = errors.Join(err, f.Close()); err != nil {
-			os.Remove(p)
+			_ = in.Gate.Remove(p)
 			return nil, core.PathErr(name, err)
 		}
 	}
@@ -473,7 +515,7 @@ func change(ctx context.Context, in *core.Input, raw string) (*core.Result, erro
 		return nil, err
 	}
 	defer unlock()
-	data, err := fsx.ReadFile(p, maxFile)
+	data, err := in.Gate.ReadFile(p, maxFile)
 	if err != nil {
 		e := core.PathErr(name, err)
 		if e.Code == core.ExitNotFound {
@@ -490,13 +532,13 @@ func change(ctx context.Context, in *core.Input, raw string) (*core.Result, erro
 	}
 	changed := out != string(data)
 	if changed && !in.Bool("dry-run") {
-		if now, err := os.ReadFile(p); err != nil {
+		if same, err := has(in.Gate, p, data); err != nil {
 			return nil, core.PathErr(name, err)
-		} else if !bytes.Equal(now, data) {
+		} else if !same {
 			return nil, changedMeanwhile(name, "the edit")
 		}
-		notes := fileNotes(name, p)
-		if err := fsx.WriteFileAtomic(p, []byte(out), 0o644); err != nil {
+		notes := fileNotes(in.Gate, name, p)
+		if err := in.Gate.WriteFile(p, []byte(out), 0o644); err != nil {
 			return nil, core.PathErr(name, err)
 		}
 		res := report(in, name, out, changes, changed)
@@ -505,20 +547,30 @@ func change(ctx context.Context, in *core.Input, raw string) (*core.Result, erro
 	}
 	res := report(in, name, out, changes, changed)
 	if changed {
-		res.Notes = fileNotes(name, p)
+		res.Notes = fileNotes(in.Gate, name, p)
 	}
 	return res, nil
 }
 
+// has reports whether a file has this content.
+func has(g *gate.Gate, path string, content []byte) (bool, error) {
+	now, err := g.ReadFile(path, int64(len(content)))
+	var longer *fsx.SizeError
+	if errors.As(err, &longer) {
+		return false, nil
+	}
+	return bytes.Equal(now, content), err
+}
+
 // fileNotes says what is special about a file before it is replaced.
-func fileNotes(name, path string) (notes []string) {
-	if fsx.ReadOnly(path) {
+func fileNotes(g *gate.Gate, name, path string) (notes []string) {
+	if g.ReadOnly(path) {
 		notes = append(notes, name+" is read-only; kx edit replaces it all the same")
 	}
-	if n := fsx.Links(path); n > 1 {
+	if n := g.Links(path); n > 1 {
 		notes = append(notes, fmt.Sprintf("%s is one of %d hard links to the same file; the others keep the old text", name, n))
 	}
-	if st, err := os.Stat(path); err == nil && st.Mode()&(fs.ModeSetuid|fs.ModeSetgid) != 0 {
+	if st, err := g.Stat(path); err == nil && st.Mode()&(fs.ModeSetuid|fs.ModeSetgid) != 0 {
 		notes = append(notes, name+" loses its setuid or setgid bit, as with any write")
 	}
 	return notes
@@ -536,11 +588,13 @@ func lock(ctx context.Context, in *core.Input, names ...string) (func(), error) 
 	for i, n := range names {
 		paths[i] = in.Path(n)
 	}
-	unlock, err := fsx.Lock(ctx, paths...)
+	unlock, err := in.Gate.Lock(ctx, paths...)
 	var pe *fs.PathError
 	switch {
 	case err == nil:
 		return unlock, nil
+	case errors.Is(err, gate.ErrRefused):
+		return nil, core.PathErr(strings.Join(names, ", "), err)
 	case errors.As(err, &pe):
 		return nil, core.Errf(core.ExitTimeout, "send the edit again", "%s: %v; nothing was written", filepath.ToSlash(pe.Path), pe.Err)
 	}
@@ -622,6 +676,8 @@ func rawEdits(in *core.Input) (string, error) {
 	}
 	const most = 16 << 20
 	b, err := io.ReadAll(io.LimitReader(in.Stdin, most+1))
+	// Both access and run need it. The one after gets the same, an error included.
+	in.Stdin = io.MultiReader(bytes.NewReader(b), rest{in.Stdin, err})
 	if err != nil {
 		return "", core.UsageErr("pipe the edits to stdin", "cannot read stdin: %v", err)
 	}
@@ -629,6 +685,19 @@ func rawEdits(in *core.Input) (string, error) {
 		return "", core.Errf(core.ExitLimit, "split the edits over several calls", "the edits are over 16 MB")
 	}
 	return string(b), nil
+}
+
+// rest is what follows the part of a reader that was read until err.
+type rest struct {
+	io.Reader
+	err error
+}
+
+func (r rest) Read(p []byte) (int, error) {
+	if r.err != nil {
+		return 0, r.err
+	}
+	return r.Reader.Read(p)
 }
 
 func gatherEdits(in *core.Input, raw string) ([]Edit, error) {
@@ -661,7 +730,7 @@ func textFlag(in *core.Input, name string) (string, error) {
 			return "", core.UsageErr("use one of them", "--%s and --%s-file cannot be combined", name, name)
 		}
 		f := in.String(name + "-file")
-		b, err := fsx.ReadFile(in.Path(f), maxFile)
+		b, err := in.Gate.ReadFile(in.Path(f), maxFile)
 		if err != nil {
 			return "", core.PathErr(f, err)
 		}

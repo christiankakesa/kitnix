@@ -28,7 +28,7 @@ func Main(reg *core.Registry, args []string, stdin io.Reader, stdout, stderr io.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan core.Outcome, 1)
-	go func() { done <- core.Exec(ctx, reg, args, core.Env{Stdin: stdin, Mode: core.ModeCLI}) }()
+	go func() { done <- core.Exec(ctx, reg, args, core.Env{Stdin: stdin, Mode: core.ModeCLI, Pipes: true}) }()
 	var out core.Outcome
 	select {
 	case out = <-done:

@@ -16,13 +16,10 @@ const maxNear = 3
 // close to the missing one: another case, another or a longer extension
 // (Makefile, Makefile.in), or a small typo. display is the path as the user
 // wrote it, osPath the one that was opened; the suggestions keep display's form.
-func nearPaths(display, osPath string) []string {
+// list gives the names in the folder.
+func nearPaths(display, osPath string, list func() []string) []string {
 	base := filepath.Base(osPath)
 	if osPath == "" || !strings.HasSuffix(display, base) {
-		return nil
-	}
-	entries, err := os.ReadDir(filepath.Dir(osPath))
-	if err != nil {
 		return nil
 	}
 	type cand struct {
@@ -30,9 +27,9 @@ func nearPaths(display, osPath string) []string {
 		rank int
 	}
 	var cands []cand
-	for _, e := range entries {
-		if rank, ok := nearRank(base, e.Name()); ok {
-			cands = append(cands, cand{e.Name(), rank})
+	for _, name := range list() {
+		if rank, ok := nearRank(base, name); ok {
+			cands = append(cands, cand{name, rank})
 		}
 	}
 	sort.SliceStable(cands, func(i, j int) bool { return cands[i].rank < cands[j].rank })
@@ -41,6 +38,20 @@ func nearPaths(display, osPath string) []string {
 		out = append(out, Quote(strings.TrimSuffix(display, base)+c.name))
 	}
 	return out
+}
+
+// namesIn lists a folder that no gate was asked for: that of a command which does
+// not open its files with one yet. It goes away with the last of them (ADR 0003).
+func namesIn(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name()
+	}
+	return names
 }
 
 // nearRank reports whether name is a likely meaning of want; lower is closer.

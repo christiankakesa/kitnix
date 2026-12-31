@@ -4,6 +4,7 @@ package edit_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -217,6 +218,76 @@ func TestCreate(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "x")); err == nil {
 		t.Error("a refused call made a file")
+	}
+}
+
+// link/.. is the folder that holds the target of the link: the new file and the
+// folders on the way to it belong there.
+func TestCreateUpFromALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows goes by the text of a path, too")
+	}
+	dir := t.TempDir()
+	if err := errors.Join(os.MkdirAll(filepath.Join(dir, "other", "sub"), 0o755), os.Mkdir(filepath.Join(dir, "ws"), 0o755),
+		os.Symlink("../other/sub", filepath.Join(dir, "ws", "link"))); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"n.txt", "new/n.txt", "patch.txt", "patch/n.txt"} {
+		p := filepath.Join(dir, "ws", "link") + "/../" + name
+		args := []string{"edit", p, "--create", "--new", "text"}
+		if strings.HasPrefix(name, "patch") {
+			args = []string{"edit", "--edits", "@@@ create " + p + "\ntext"}
+		}
+		if o := testutil.Exec(t, app.Registry(), "", args...); o.Code != core.ExitOK {
+			t.Errorf("%s: exit %d: %s", name, o.Code, o.Stderr)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "other", name)); err != nil || strings.TrimSpace(string(b)) != "text" {
+			t.Errorf("%s: %q, %v", name, b, err)
+		}
+		if o := testutil.Exec(t, app.Registry(), "", args...); o.Code != core.ExitPrecondition || !strings.Contains(o.Stderr, "already exists") {
+			t.Errorf("%s once more: exit %d: %s", name, o.Code, o.Stderr)
+		}
+	}
+	if left, err := os.ReadDir(filepath.Join(dir, "ws")); err != nil || len(left) != 1 {
+		t.Errorf("beside the link: %v, %v", left, err)
+	}
+}
+
+// Where nope does not exist, nope/.. is no folder. A call that fails makes none.
+func TestCreateUpFromNothing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows goes by the text of a path")
+	}
+	dir := t.TempDir()
+	for _, name := range []string{"nope/../n.txt", "nope/../new/n.txt", "a/../../n.txt", "n.txt/", "q/n.txt/", "q/r/..", "q/r/.",
+		strings.Repeat("n/", 5000) + "n.txt", strings.Repeat("n/", 5000) + "../../n.txt"} {
+		args := []string{"edit", dir + "/" + name, "--create", "--new", "text"}
+		free, held := core.Exec(t.Context(), app.Registry(), args, core.Env{}), testutil.Exec(t, app.Registry(), "", args...)
+		if free.Code == core.ExitOK || held.Code != free.Code || held.Stderr != free.Stderr {
+			t.Errorf("%s: exit %d: %s\nheld: exit %d: %s", name, free.Code, free.Stderr, held.Code, held.Stderr)
+		}
+		if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+			t.Errorf("%s: left behind %v, %v", name, left, err)
+		}
+	}
+}
+
+// A name that ends with a slash is that of a folder, which edit does not make.
+func TestCreateNamedAsAFolder(t *testing.T) {
+	dir := t.TempDir()
+	for _, args := range [][]string{{"edit", "n.txt/", "--create", "--new", "x"}, {"edit", "new/n.txt/", "--create", "--new", "x", "--dry-run"}} {
+		if o := testutil.Exec(t, app.Registry(), dir, args...); o.Code != core.ExitNotFound || !strings.Contains(o.Stderr, "is a directory") {
+			t.Errorf("%q: exit %d: %s", args, o.Code, o.Stderr)
+		}
+	}
+}
+
+// A name can be empty, and the working folder of another program can be gone.
+func TestCreateWithoutAName(t *testing.T) {
+	for _, dir := range []string{t.TempDir(), filepath.Join(t.TempDir(), "gone", "too")} {
+		if o := core.Exec(t.Context(), app.Registry(), []string{"edit", "", "--create", "--new", "x", "--dry-run"}, core.Env{Dir: dir}); o.Code == core.ExitInternal {
+			t.Errorf("in %s: exit %d: %s", dir, o.Code, o.Stderr)
+		}
 	}
 }
 

@@ -24,6 +24,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Command returns the `kx search` command.
@@ -55,6 +56,7 @@ func Command() *core.Command {
 			{Name: "width", Kind: core.Int, Default: "240", Usage: "characters per line", Hidden: true},
 		},
 		Examples: []string{`kx search 'func \w+Handler' internal -g '*.go'`},
+		Access:   access,
 		Run:      run,
 	}
 }
@@ -70,6 +72,7 @@ type Options struct {
 	Pattern    *regexp.Regexp
 	Paths      []string // display paths given by the user
 	Dir        string   // working directory used to resolve Paths
+	Gate       *gate.Gate
 	Globs      []string
 	Before     int // context lines before each match
 	After      int // context lines after each match
@@ -116,6 +119,7 @@ type job struct {
 	display, osPath string
 	idx             int
 	named           bool      // given by the user, not found by walking
+	noFile          bool      // a link to a folder or to nothing: only its name counts
 	stdin           io.Reader // to read instead of a file
 }
 
@@ -132,10 +136,9 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		}
 		return filepath.Join(o.Dir, p)
 	}
-	piped := func(p string) bool { return p == "-" && o.Stdin != nil }
 	var named []string
 	for _, p := range o.Paths {
-		if !piped(p) {
+		if !piped(p, o.Stdin) {
 			named = append(named, resolve(p))
 		}
 	}
@@ -150,7 +153,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 	}
 	read := false // the piped text, which can be read once
 	for _, p := range o.Paths {
-		if piped(p) {
+		if piped(p, o.Stdin) {
 			if !read {
 				jobs = append(jobs, job{display: p, idx: len(jobs), named: true, stdin: o.Stdin})
 			}
@@ -158,7 +161,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 			continue
 		}
 		osPath := resolve(p)
-		st, err := os.Stat(osPath)
+		st, err := o.Gate.Stat(osPath)
 		if err != nil {
 			giveUp(p, err)
 			continue
@@ -175,14 +178,14 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		}
 		walk := o.Walk
 		walk.OnUnreadable = func(rel string, _ error) { unreadable = append(unreadable, display(rel)+"/") }
-		err = fsx.Walk(osPath, walk, func(e fsx.Entry) error {
+		err = o.Gate.Walk(osPath, walk, func(e fsx.Entry) error {
 			if e.Dir || !e.D.Type().IsRegular() && e.D.Type()&os.ModeSymlink == 0 {
 				return nil
 			}
 			if !globs.Match(e.Rel, display(e.Rel)) || links.LeadOut(e, display(e.Rel)) {
 				return nil
 			}
-			jobs = append(jobs, job{display: display(e.Rel), osPath: e.Path, idx: len(jobs)})
+			jobs = append(jobs, job{display: display(e.Rel), osPath: e.Path, idx: len(jobs), noFile: links.ToNoFile(e)})
 			return nil
 		})
 		if err != nil {
@@ -315,7 +318,7 @@ type scanResult struct {
 }
 
 // content reads what to search. Without any, status says why.
-func (j job) content() (data []byte, status scanStatus, err error) {
+func (j job) content(g *gate.Gate) (data []byte, status scanStatus, err error) {
 	if j.stdin != nil {
 		data, err = io.ReadAll(io.LimitReader(j.stdin, MaxFileSize+1))
 		switch {
@@ -326,18 +329,25 @@ func (j job) content() (data []byte, status scanStatus, err error) {
 		}
 		return data, scanOK, nil
 	}
-	st, err := os.Stat(j.osPath)
+	if j.noFile {
+		return nil, scanNothing, nil
+	}
+	f, err := g.Open(j.osPath)
 	switch {
-	case !j.named && errors.Is(err, fs.ErrNotExist):
+	case !j.named && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, fsx.ErrSpecial)):
 		return nil, scanNothing, nil
 	case err != nil:
 		return nil, scanError, err
-	case st.IsDir():
-		return nil, scanNothing, nil
-	case !j.named && fsx.IsSpecial(st):
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	switch {
+	case err != nil:
+		return nil, scanError, err
+	case st.IsDir(), !j.named && fsx.IsSpecial(st):
 		return nil, scanNothing, nil
 	}
-	data, err = fsx.ReadFile(j.osPath, MaxFileSize)
+	data, err = fsx.ReadAll(f, MaxFileSize)
 	var size *fsx.SizeError
 	if errors.As(err, &size) {
 		return nil, scanLarge, nil
@@ -349,7 +359,7 @@ func (j job) content() (data []byte, status scanStatus, err error) {
 }
 
 func scanFile(j job, o Options, pre *regexp.Regexp) scanResult {
-	data, status, err := j.content()
+	data, status, err := j.content(o.Gate)
 	if status != scanOK {
 		return scanResult{status: status, err: err}
 	}
@@ -459,6 +469,22 @@ func trimLineBreak(p string, fixed bool) string {
 	}
 }
 
+// piped reports whether a path stands for the standard input.
+func piped(p string, stdin io.Reader) bool { return p == "-" && stdin != nil }
+
+// given are the paths of a call.
+func given(in *core.Input) []string {
+	if len(in.Args) < 2 {
+		return []string{"."}
+	}
+	return in.Args[1:]
+}
+
+func access(in *core.Input) []gate.Access {
+	files := slices.DeleteFunc(slices.Clone(given(in)), func(p string) bool { return piped(p, in.Stdin) })
+	return in.Access(gate.Read, true, files...)
+}
+
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	re, err := Compile(in.Arg(0), in.Bool("fixed"), in.Bool("ignore-case"), in.Bool("word"))
 	if err != nil {
@@ -472,10 +498,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 			re = r
 		}
 	}
-	paths := in.Args[1:]
-	if len(paths) == 0 {
-		paths = []string{"."}
-	}
+	paths := given(in)
 	maxPer := in.Int("max-per-file")
 	if maxPer <= 0 {
 		return nil, core.UsageErr("use --max-per-file 1 or more", "--max-per-file must be positive")
@@ -501,7 +524,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	in.Piped = in.Stdin != nil && slices.Contains(paths, "-")
 	sum, err := Search(ctx, Options{
 		Pattern: re, Paths: paths, Dir: in.Dir, Globs: in.Strings("glob"),
-		Before: before, After: after, MaxPerFile: stored, Only: in.Bool("only-matching"), Width: width, Stdin: in.Stdin,
+		Gate: in.Gate, Before: before, After: after, MaxPerFile: stored, Only: in.Bool("only-matching"), Width: width, Stdin: in.Stdin,
 		Walk: fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore")},
 	})
 	if err != nil {

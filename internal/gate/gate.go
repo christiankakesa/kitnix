@@ -1,0 +1,396 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package gate is the way of a command to the files. A command says what a call
+// will touch, as a list of Access, and does the rest through a Gate, which can
+// hold it to that list. The gate of kx itself lets everything through.
+//
+// It is a check, not a sandbox: another program that puts a link in the place of
+// a folder just before a file is opened gets past it.
+package gate
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/christiankakesa/kitnix/internal/fsx"
+)
+
+// Kind is what a call does with a file.
+type Kind int
+
+const (
+	// Read is for a file, or the names in a folder.
+	Read Kind = iota + 1
+	// Write is for a file that is changed or made, and read before that. The
+	// folders missing on the way to it, and temporary files beside it, belong to it.
+	Write
+)
+
+// Access is one thing that a call will touch.
+type Access struct {
+	Kind  Kind
+	Given string // as the call names it
+	Path  string // as the command opens it
+	Tree  bool   // if it is a folder, all that is in it, too
+
+	// These two are set by Hold.
+
+	// Target is Path from the root of the file system, without links. What does not
+	// exist yet has the target of the nearest folder that does, and the rest as given;
+	// a link to nothing has the place where it leads. A path that leads nowhere, or that
+	// the system does not let us follow, has the place where that ends.
+	Target string
+	Inside bool // in the working folder of the call, and that is certain
+}
+
+// ErrRefused is the reason why a held gate does not open something.
+var ErrRefused = errors.New("not among what this call was allowed to touch")
+
+// Gate opens files for one call. All of its methods do what those of the same name
+// in os, filepath and fsx do, after a check. They can be called at the same time. A
+// nil Gate refuses everything: a command that was given none must not go unchecked.
+//
+// A gate that holds opens the target that it checked, not the path that it was given:
+// the two cannot differ then. So a FileInfo or a File has the name of the target.
+type Gate struct {
+	// Seen, if set, is told of each check: what was asked for, as the path without
+	// links, and whether it was let through. It is set before the first use.
+	Seen func(k Kind, target string, ok bool)
+
+	free    bool
+	pipes   bool
+	dir     string // the working folder, as Access.Target
+	allowed []Access
+	infos   []fs.FileInfo // of allowed; nil for what does not exist
+
+	folders sync.Map // targets of the folders met so far, by path
+	staged  sync.Map // the names of the temporary files that this gate made
+	made    sync.Map // and those of the folders
+}
+
+// Free returns a gate that lets everything through. pipes says whether files that
+// this process was started with can be read, such as those of kx read <(command).
+func Free(pipes bool) *Gate { return &Gate{free: true, pipes: pipes} }
+
+// Hold returns a gate that lets through what is in the list, and nothing else. dir
+// is the working folder of the call. If ctx ends before all targets are known, the gate
+// lets nothing through.
+func Hold(ctx context.Context, dir string, list []Access) *Gate {
+	g := &Gate{}
+	if at, err := target(dir); err == nil { // nothing is inside of a folder that leads nowhere
+		g.dir = at
+	}
+	for _, a := range list {
+		if ctx.Err() != nil {
+			return &Gate{}
+		}
+		at, nowhere := target(a.Path)
+		a.Target = at
+		var is fs.FileInfo  // of the target: that of the path could be of another file
+		if nowhere == nil { // else opening it gives the same error
+			if st, err := os.Stat(at); err == nil {
+				is, a.Tree = st, a.Tree && st.IsDir()
+			}
+		}
+		if slices.ContainsFunc(g.allowed, func(b Access) bool { return b.Kind == a.Kind && b.Target == a.Target && b.Tree == a.Tree }) {
+			continue
+		}
+		a.Inside = nowhere == nil && within(g.dir, a.Target)
+		g.allowed, g.infos = append(g.allowed, a), append(g.infos, is)
+	}
+	return g
+}
+
+// Accesses is what the gate was given to let through, with the targets. It is empty for
+// a gate that lets everything through, and for one whose call ended too early, see Hold.
+func (g *Gate) Accesses() []Access { return slices.Clone(g.allowed) }
+
+// within reports whether path is dir or below it. Both are targets.
+func within(dir, path string) bool {
+	if below(dir, path) {
+		return true
+	}
+	st, err := os.Stat(dir)
+	return err == nil && reaches(st, path, true)
+}
+
+// below is within by the text of the paths.
+func below(dir, path string) bool {
+	rest, ok := strings.CutPrefix(path, dir)
+	if !ok || dir == "" { // the target of a path that leads nowhere can be empty
+		return false
+	}
+	return rest == "" || os.IsPathSeparator(rest[0]) || os.IsPathSeparator(dir[len(dir)-1])
+}
+
+// reaches reports whether path is st or, with tree, below it. It asks the system,
+// which knows a folder with a second name, or by another case.
+func reaches(st fs.FileInfo, path string, tree bool) bool {
+	for {
+		if here, err := os.Lstat(path); err == nil && os.SameFile(here, st) {
+			return true
+		}
+		above := filepath.Dir(path)
+		if !tree || above == path {
+			return false
+		}
+		path = above
+	}
+}
+
+// find is the target of a path about to be opened. It takes less than target, which
+// starts at the root each time: the files of a tree have their folders in common.
+func (g *Gate) find(path string) (string, error) {
+	at, link, err := g.place(path)
+	if link {
+		return target(path)
+	}
+	return at, err
+}
+
+// place is the target of a path whose last part is not followed if it is a link.
+func (g *Gate) place(path string) (at string, link bool, err error) {
+	dir, base := fsx.Split(asRead(path))
+	if base == "" || base == ".." || asFolder(path) || fsx.TooLong(path) != nil {
+		at, err = target(path)
+		return at, false, err
+	}
+	if at, err = g.folder(dir); err != nil {
+		at, err = target(path) // the same as Hold said
+		return at, false, err
+	}
+	at = join(at, base)
+	st, err := os.Lstat(at)
+	if err != nil && !notThere(err) {
+		at, err = target(path)
+		return at, false, err
+	}
+	return at, err == nil && isLink(st), nil
+}
+
+// folder is the target of a folder. It remembers those that exist: another one can
+// lead elsewhere once it does.
+func (g *Gate) folder(dir string) (string, error) {
+	if at, ok := g.known(dir); ok {
+		return at, nil
+	}
+	at, err := target(dir)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(at); err == nil {
+		g.folders.Store(dir, at)
+	}
+	return at, nil
+}
+
+// known is the target of a folder that is known, or that has only plain folders between
+// it and one that is. All else, such as a link, takes a full look at the path: one, and
+// not one for each part.
+func (g *Gate) known(dir string) (at string, ok bool) {
+	if at, ok := g.folders.Load(dir); ok {
+		return at.(string), true //nolint:errcheck // only strings are stored
+	}
+	above, base := fsx.Split(dir)
+	if base == "" || base == "." || base == ".." || runtime.GOOS == "windows" { // where one folder has several names
+		return "", false
+	}
+	if at, ok = g.known(above); !ok {
+		return "", false
+	}
+	at = join(at, base)
+	if st, err := os.Lstat(at); err != nil || isLink(st) {
+		return "", false
+	}
+	g.folders.Store(dir, at)
+	return at, true
+}
+
+func join(folder, name string) string {
+	if os.IsPathSeparator(folder[len(folder)-1]) {
+		return folder + name
+	}
+	return folder + string(filepath.Separator) + name
+}
+
+// lets reports whether a target is in the list. all is for a folder with what is in it.
+// To read, another name of the same file will do. To write, it is the name that counts:
+// a file is replaced, and its other names keep the old one.
+func (g *Gate) lets(k Kind, target string, all bool) bool {
+	fits := func(a Access) bool { return (a.Kind == k || a.Kind == Write) && (a.Tree || !all) }
+	for _, a := range g.allowed {
+		if fits(a) && (a.Target == target || a.Tree && below(a.Target, target)) {
+			return true
+		}
+	}
+	for i, a := range g.allowed {
+		if fits(a) && (k == Read || a.Tree) && g.infos[i] != nil && reaches(g.infos[i], target, a.Tree) {
+			return true
+		}
+	}
+	if runtime.GOOS == "windows" { // A.TXT is a.txt there, and declared as that
+		if st, err := os.Lstat(target); err == nil && !isLink(st) {
+			if real, err := fsx.RealPath(target); err == nil && real != target {
+				return g.lets(k, real, all)
+			}
+		}
+	}
+	return false
+}
+
+// may returns the path to do this with, if the call can: the target, or the path itself
+// for a gate that lets everything through.
+func (g *Gate) may(op string, k Kind, path string) (string, error) {
+	if g == nil || g.free {
+		return path, g.unheld(op, path)
+	}
+	at, err := g.find(path)
+	return g.answer(op, path, at, err, g.report(k, at, false))
+}
+
+// mayList is may for a folder and all that is in it.
+func (g *Gate) mayList(path string) (string, error) {
+	if g == nil || g.free {
+		return path, g.unheld("open", path)
+	}
+	at, err := g.find(path)
+	return g.answer("open", path, at, err, g.report(Read, at, true))
+}
+
+// mayLook is may for what a path is, and not what it leads to if it is a link.
+func (g *Gate) mayLook(op, path string) (string, error) {
+	if g == nil || g.free {
+		return path, g.unheld(op, path)
+	}
+	at, link, err := g.place(path)
+	if link && !g.lets(Read, at, false) { // what it leads to can be what was named, also if that is nowhere
+		if _, err := g.may(op, Read, path); errors.Is(err, ErrRefused) {
+			return "", err
+		}
+		return at, nil
+	}
+	return g.answer(op, path, at, err, g.report(Read, at, false))
+}
+
+// mayChange is may for the name that a path is, to give it to another file or to
+// remove it. The temporary files of this gate are its own.
+func (g *Gate) mayChange(op, path string) (string, error) {
+	if g == nil || g.free {
+		return path, g.unheld(op, path)
+	}
+	if g.isStaged(path) {
+		return path, nil
+	}
+	at, _, err := g.place(path)
+	return g.answer(op, path, at, err, g.report(Write, at, false))
+}
+
+func (g *Gate) isStaged(path string) bool {
+	_, ok := g.staged.Load(path)
+	return ok
+}
+
+// mayMake is may for a folder on the way to a file that is written.
+func (g *Gate) mayMake(dir string) (string, error) {
+	if g == nil || g.free {
+		return dir, g.unheld("mkdir", dir)
+	}
+	at, err := g.find(dir)
+	onTheWay := func(a Access) bool { return a.Kind == Write && below(at, a.Target) }
+	ok := slices.ContainsFunc(g.allowed, onTheWay) || g.lets(Write, at, false)
+	if !ok {
+		g.see(Write, at, false)
+	}
+	if ok && err == nil {
+		at, err = resolve(dir, false) // a link to nothing stays one: there is no folder to make
+	}
+	return g.answer("mkdir", dir, at, err, ok)
+}
+
+// unheld is the answer of a gate that holds nothing: no error if it lets everything
+// through, and an error if there is no gate.
+func (g *Gate) unheld(op, path string) error {
+	if g == nil {
+		return refused(op, path)
+	}
+	return nil
+}
+
+// answer is the target at of a path, or the reason why the call cannot have it. err is
+// that of target.
+func (g *Gate) answer(op, path, at string, err error, ok bool) (string, error) {
+	switch {
+	case !ok:
+		return "", refused(op, path)
+	case err != nil:
+		return "", g.missing(&fs.PathError{Op: op, Path: path, Err: err})
+	case asFolder(path) && !os.IsPathSeparator(at[len(at)-1]):
+		at += string(filepath.Separator)
+	}
+	return at, nil
+}
+
+func (g *Gate) report(k Kind, target string, all bool) bool {
+	ok := g.lets(k, target, all)
+	g.see(k, target, ok)
+	return ok
+}
+
+func (g *Gate) see(k Kind, target string, ok bool) {
+	if g.Seen != nil {
+		g.Seen(k, target, ok)
+	}
+}
+
+func refused(op, path string) error { return &fs.PathError{Op: op, Path: path, Err: ErrRefused} }
+
+// Missing is the error for a path that does not exist. It knows the names in the
+// folder, if the call may: one of them can be what was meant.
+type Missing struct {
+	err  error
+	path string
+	gate *Gate
+}
+
+func (m *Missing) Error() string { return m.err.Error() }
+
+// Unwrap returns the error of the system.
+func (m *Missing) Unwrap() error { return m.err }
+
+// Names lists the folder of the path. It is empty if the folder is neither in the
+// working folder of the call nor among what the call may list.
+func (m *Missing) Names() []string {
+	dir := filepath.Dir(m.path)
+	if g := m.gate; !g.free {
+		at, err := g.find(dir)
+		if err != nil || !within(g.dir, at) && !g.lets(Read, at, true) {
+			return nil
+		}
+		dir = at
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name()
+	}
+	return names
+}
+
+// missing makes a Missing of the error for a path that does not exist.
+func (g *Gate) missing(err error) error {
+	var pe *fs.PathError
+	if errors.Is(err, fs.ErrNotExist) && errors.As(err, &pe) {
+		return &Missing{err: err, path: pe.Path, gate: g}
+	}
+	return err
+}

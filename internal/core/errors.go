@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"strings"
 
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Error is the only error type commands should return to the user. It carries
@@ -40,7 +42,12 @@ func UsageErr(next, format string, args ...any) *Error { // any-ok: as fmt.Sprin
 func PathErr(path string, err error) *Error {
 	var pe *fs.PathError
 	var size *fsx.SizeError
+	var missing *gate.Missing
 	osPath := ""
+	names := func() []string { return namesIn(filepath.Dir(osPath)) }
+	if errors.As(err, &missing) {
+		names = missing.Names
+	}
 	if errors.As(err, &pe) {
 		err, osPath = pe.Err, pe.Path
 	}
@@ -51,13 +58,15 @@ func PathErr(path string, err error) *Error {
 			next = "a bash-like shell removes the backslashes of a Windows path; write it with /, as in C:/dir/file, or use a relative path"
 		} else if strings.HasPrefix(path, "[") && strings.HasSuffix(path, "]") {
 			next = "pass the path without the brackets, or a list as [\"a\", \"b\"]; kx tree shows what exists"
-		} else if near := nearPaths(path, osPath); len(near) > 0 {
+		} else if near := nearPaths(path, osPath, names); len(near) > 0 {
 			next = "did you mean " + strings.Join(near, " or ") + "? kx tree shows what exists"
 		}
 		return &Error{Code: ExitNotFound, Msg: path + ": no such file or directory", Next: next, Err: err}
 	case errors.Is(err, fs.ErrPermission):
 		return &Error{Code: ExitNotFound, Msg: path + ": permission denied",
 			Next: "check file permissions", Err: err}
+	case errors.Is(err, gate.ErrRefused):
+		return &Error{Code: ExitPrecondition, Msg: path + ": " + err.Error(), Next: "name the file itself in a call", Err: err}
 	case errors.Is(err, fsx.ErrSpecial):
 		return &Error{Code: ExitPrecondition, Msg: path + " is " + err.Error(),
 			Next: "copy what it gives to a file first", Err: err}

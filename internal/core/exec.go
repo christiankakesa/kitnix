@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"runtime/debug"
+
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Outcome is a rendered command run: what to print and the exit code.
@@ -33,6 +35,13 @@ type Env struct {
 	// 0: what the command allows by itself. The conditions of kx ws (--until,
 	// --wait-for) have no limit but its --timeout.
 	MaxMemory uint64
+	// Pipes lets a command read a pipe that this process was started with, by its
+	// name, as in kx read <(command): only on the command line are they the user's.
+	Pipes bool
+	// Check is asked before the command runs, and an error refuses the call. The
+	// gate has the list of what the call will touch, and lets nothing else through.
+	// Without Check, which is kx itself, it lets everything through.
+	Check func(ctx context.Context, g *gate.Gate) error
 }
 
 // Exec parses argv ([command, args...]) and runs the command.
@@ -76,15 +85,20 @@ func RunInput(ctx context.Context, in *Input, env Env) Outcome {
 	if env.MaxMemory > 0 {
 		ctx = context.WithValue(ctx, maxMemoryKey{}, env.MaxMemory)
 	}
-	res, err := safeRun(ctx, in)
+	res, err := safeRun(ctx, in, env)
 	if err != nil {
 		return errOutcome(in.JSON, err)
 	}
 	return Render(in, res)
 }
 
-func safeRun(ctx context.Context, in *Input) (res *Result, err error) {
-	if crash := Guard("kx "+in.Cmd.Name, func() { res, err = in.Cmd.Run(ctx, in) }); crash != nil {
+func safeRun(ctx context.Context, in *Input, env Env) (res *Result, err error) {
+	crash := Guard("kx "+in.Cmd.Name, func() {
+		if in.Gate, err = open(ctx, in, env); err == nil {
+			res, err = in.Cmd.Run(ctx, in)
+		}
+	})
+	if crash != nil {
 		return nil, crash
 	}
 	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
@@ -94,6 +108,24 @@ func safeRun(ctx context.Context, in *Input) (res *Result, err error) {
 		res = &Result{}
 	}
 	return res, err
+}
+
+// open returns the gate of a call, unless the call is refused.
+func open(ctx context.Context, in *Input, env Env) (*gate.Gate, error) {
+	if env.Check == nil {
+		return gate.Free(env.Pipes), nil
+	}
+	if in.Cmd.Access == nil {
+		return nil, Errf(ExitInternal, "", "kx %s does not say what it touches", in.Cmd.Name)
+	}
+	g := gate.Hold(ctx, in.Path("."), in.Cmd.Access(in))
+	if err := ctx.Err(); err != nil {
+		return nil, Errf(ExitTimeout, "", "stopped before the start: %v", err)
+	}
+	if err := env.Check(ctx, g); err != nil {
+		return nil, &Error{Code: ExitPrecondition, Msg: err.Error(), Err: err}
+	}
+	return g, nil
 }
 
 // Guard runs f and turns a panic into the error of a crashed command. RunInput

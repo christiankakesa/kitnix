@@ -4,11 +4,14 @@ package fsx_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/christiankakesa/kitnix/internal/fsx"
 )
@@ -125,5 +128,72 @@ func TestLinksOutNote(t *testing.T) {
 				t.Errorf("got  %s\nwant %s", got, tt.want)
 			}
 		})
+	}
+}
+
+// A path is as the system reads it: up from a link is the folder that holds its target.
+func TestPlainPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows goes by the text of a path")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"ws/a", "out/inner"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("../out/inner", filepath.Join(root, "ws/link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ name, path, want string }{
+		{"PlainPath_without_dots_need_not_exist", "nope/x/", "ws/nope/x"},
+		{"PlainPath_through_a_link_keeps_it", "link/n.txt", "ws/link/n.txt"},
+		{"PlainPath_up_from_a_folder", "a/../n.txt", "ws/n.txt"},
+		{"PlainPath_up_from_a_link", "link/../n.txt", "out/n.txt"},
+		{"PlainPath_up_from_a_link_to_new_folders", "link/../x/./y/n.txt", "out/x/y/n.txt"},
+		{"PlainPath_up_from_nothing_is_an_error", "nope/../n.txt", ""},
+		{"PlainPath_up_from_nothing_to_new_folders_is_an_error", "nope/../x/n.txt", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := fsx.PlainPath(root + "/ws/" + tt.path)
+			want := ""
+			if tt.want != "" {
+				want = filepath.Join(root, tt.want)
+			}
+			if got != want || (err != nil) != (want == "") {
+				t.Errorf("%q, %v, want %q", got, err, want)
+			}
+		})
+	}
+}
+
+// Each look at a path that goes through many links with long texts takes a while. One is
+// enough, however many folders are still to be made.
+func TestPlainPathLooksOnce(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("elsewhere paths are shorter")
+	}
+	root := t.TempDir()
+	if err := os.Mkdir(root+"/x", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	to := "x"
+	for i := range 19 {
+		name := fmt.Sprint("l", i)
+		if err := os.Symlink(strings.Repeat("x/../", 800)+to, root+"/"+name); err != nil {
+			t.Fatal(err)
+		}
+		to = name
+	}
+	missing := strings.Repeat("/n", 1900)
+	start := time.Now()
+	if got, err := fsx.PlainPath(root + "/" + to + "/../x" + missing); err != nil || got != root+"/x"+missing {
+		t.Errorf("%.80q, %v", got, err)
+	}
+	if d := time.Since(start); d > 500*time.Millisecond { // some 5 ms, and more than a second with one for each
+		t.Errorf("took %v", d)
 	}
 }

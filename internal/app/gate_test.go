@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package app_test
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/testutil"
+)
+
+// ungated are the packages that still open files without a gate, and undeclared the
+// commands that do not say what they touch. Both get shorter with step 2 of ADR 0003.
+var (
+	ungated    = strings.Fields("audio core doctor exttool httpget img pdf psd query run script svg symbols video ws")
+	undeclared = strings.Fields("audio csv doctor eval http img json mcp pdf psd run svg symbols video ws yaml")
+)
+
+// harmless are the names that a command may use from the packages which can also
+// open files: those not listed are refused, new ones included.
+var harmless = map[string][]string{
+	"os": strings.Fields("DevNull File Interrupt IsPathSeparator ModeNamedPipe ModeSymlink SameFile Signal"),
+	"path/filepath": strings.Fields(`Abs Base Clean Dir Ext FromSlash IsAbs IsLocal Join Match Rel Separator SkipAll SkipDir Split
+		ToSlash VolumeName`),
+	// NewLinksOut looks at links that Walk found, to leave them out. PlainPath looks at
+	// those on the way to a file, as the gate does for each path that is declared.
+	"github.com/christiankakesa/kitnix/internal/fsx": strings.Fields(`ContentType Display Entry ErrSpecial GlobHelp HumanSize IsBinary
+		IsSpecial LinksOut NewLinksOut Pair PairOptions ParseGlobs PlainPath ReadAll SizeError SkipDir SniffLen Split WalkOptions`),
+	"net/http": {"DetectContentType"},
+	"os/exec":  {}, "net": {}, "syscall": {"EISDIR", "SIGHUP", "SIGTERM"}, "io/ioutil": {},
+	"github.com/christiankakesa/kitnix/internal/gitignore": {},
+}
+
+// closed are the other packages that a command with a gate may import. They open
+// nothing, or are looked at here, too.
+var closed = strings.Fields(`bufio bytes cmp context encoding/json errors fmt io io/fs maps math regexp regexp/syntax runtime slices sort
+	strconv strings sync time unicode unicode/utf8
+	github.com/christiankakesa/kitnix/internal/core github.com/christiankakesa/kitnix/internal/gate
+	github.com/christiankakesa/kitnix/internal/pdf/pdffile`)
+
+// A command opens files only with the gate that it was given: another program may
+// hold it to what its user allowed. So its package, and those it uses, name nothing
+// that opens a file by itself.
+func TestOnlyTheGateOpensFiles(t *testing.T) {
+	root := filepath.Join(testutil.RepoRoot(), "internal")
+	// These make up the gate, are kx itself, or are for tests.
+	own := []string{"fsx", "gate", "gitignore", "app", "cli", "mcpserver", "testutil", "testdata"}
+	found := map[string]int{}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if slices.Contains(own, d.Name()) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return err
+		}
+		pkg, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
+		if strings.HasSuffix(path.Dir(filepath.ToSlash(rel)), "test") { // pdf/pdftest and psd/psdtest
+			return nil
+		}
+		if rel == filepath.Join("search", "stdin_windows.go") { // asks the system whether there is piped text
+			return nil
+		}
+		folder := path.Dir(filepath.ToSlash(rel))
+		for _, use := range uses(t, p) {
+			found[pkg]++
+			// All commands use core. It lists a folder for those that have no gate yet.
+			if !slices.Contains(ungated, pkg) || folder == "pdf/pdffile" || pkg == "core" && !strings.HasSuffix(use, ": os.ReadDir") {
+				t.Errorf("%s: goes around the gate", use)
+			}
+		}
+		if found["core"] > 1 {
+			t.Error("internal/core lists more than the one folder")
+		}
+		if !slices.Contains(ungated, pkg) {
+			for _, i := range imports(t, p) {
+				if _, ok := harmless[i]; !ok && !slices.Contains(closed, i) {
+					t.Errorf("%s: imports %s, which may open files: add it to harmless or closed", p, i)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pkg := range ungated {
+		if found[pkg] == 0 {
+			t.Errorf("internal/%s goes around the gate nowhere: take it off the list", pkg)
+		}
+	}
+}
+
+func imports(t *testing.T, file string) (list []string) {
+	t.Helper()
+	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range f.Imports {
+		p, err := strconv.Unquote(i.Path.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list = append(list, p)
+	}
+	return list
+}
+
+// uses lists what a file takes from the packages in harmless that is not harmless,
+// with its place.
+func uses(t *testing.T, file string) (list []string) {
+	t.Helper()
+	set := token.NewFileSet()
+	f, err := parser.ParseFile(set, file, nil, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{} // of the imports, with their paths
+	for _, imp := range f.Imports {
+		p, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := harmless[p]; !ok {
+			continue
+		}
+		name := path.Base(p)
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		if name == "." {
+			list = append(list, set.Position(imp.Pos()).String()+": import . "+p)
+		}
+		names[name] = p
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		s, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if x, ok := s.X.(*ast.Ident); ok && names[x.Name] != "" && !slices.Contains(harmless[names[x.Name]], s.Sel.Name) {
+			list = append(list, set.Position(s.Pos()).String()+": "+x.Name+"."+s.Sel.Name)
+		}
+		return true
+	})
+	return list
+}
+
+func TestUsesSeesWhatOpensFiles(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a.go")
+	src := `package a
+
+import (
+	system "os"
+	"path/filepath"
+)
+
+var open = system.Open // as a value, under another name
+var _, _ = filepath.EvalSymlinks("a")
+var _ = filepath.Join("a", system.DevNull)
+`
+	if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := uses(t, file); len(got) != 2 || !strings.HasSuffix(got[0], "system.Open") || !strings.HasSuffix(got[1], "filepath.EvalSymlinks") {
+		t.Errorf("found %q", got)
+	}
+}
+
+func TestCommandsDeclareWhatTheyTouch(t *testing.T) {
+	for _, c := range app.Registry().Commands() {
+		if listed := slices.Contains(undeclared, c.Name); listed == (c.Access != nil) {
+			t.Errorf("kx %s: declares what it touches %v, listed as one that does not %v", c.Name, c.Access != nil, listed)
+		}
+	}
+}

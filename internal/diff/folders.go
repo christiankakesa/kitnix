@@ -17,6 +17,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Entry is one path that is not the same in two folders.
@@ -35,7 +36,10 @@ type Entry struct {
 }
 
 // folder is one of the two.
-type folder struct{ name, root string }
+type folder struct {
+	name, root string
+	gate       *gate.Gate
+}
 
 func (f folder) path(rel string) string { return filepath.Join(f.root, filepath.FromSlash(rel)) }
 
@@ -46,9 +50,13 @@ type skipped struct {
 }
 
 func folders(ctx context.Context, in *core.Input, names [2]string) (*core.Result, error) {
-	dirs := [2]folder{{names[0], in.Path(names[0])}, {names[1], in.Path(names[1])}}
-	for _, d := range dirs {
-		if _, err := os.ReadDir(d.root); err != nil {
+	dirs := [2]folder{{names[0], in.Path(names[0]), in.Gate}, {names[1], in.Path(names[1]), in.Gate}}
+	for i, d := range dirs {
+		_, err := in.Gate.ReadDir(d.root)
+		if err == nil {
+			dirs[i].root, err = in.Gate.PlainRoot(d.root)
+		}
+		if err != nil {
 			return nil, core.PathErr(d.name, err)
 		}
 	}
@@ -56,7 +64,7 @@ func folders(ctx context.Context, in *core.Input, names [2]string) (*core.Result
 	entries := []Entry{}
 	same := 0
 	whole := "" // the last entry, if it is a folder that only one side has
-	err := fsx.WalkPair([2]string{dirs[0].root, dirs[1].root}, fsx.PairOptions{
+	err := in.Gate.WalkPair([2]string{dirs[0].root, dirs[1].root}, fsx.PairOptions{
 		Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"),
 		OnLeftOut: func() { out.leftOut++ },
 		OnVCS: func(name string) {
@@ -149,7 +157,7 @@ func pair(ctx context.Context, dirs [2]folder, p fsx.Pair) (*Entry, error) {
 		var to [2]string
 		for i, d := range dirs {
 			var err error
-			if to[i], err = os.Readlink(d.path(p.Rel)); err != nil {
+			if to[i], err = d.gate.Readlink(d.path(p.Rel)); err != nil {
 				return e.unreadable(d, err), nil
 			}
 		}
@@ -194,7 +202,7 @@ func kind(d fs.DirEntry) string {
 // opened, for the reason err.
 func open(dirs [2]folder, rel string) (files [2]*os.File, bad *folder, err error) {
 	for i := range dirs {
-		if files[i], err = fsx.Open(dirs[i].path(rel)); err != nil {
+		if files[i], err = dirs[i].gate.Open(dirs[i].path(rel)); err != nil {
 			if i > 0 {
 				_ = files[0].Close() //nolint:errcheck // only read
 			}

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Files over one of these are compared by their bytes only.
@@ -47,8 +47,21 @@ func Command() *core.Command {
 			{Name: "new-file", Short: "N", Kind: core.Bool, Usage: "no effect: files that one folder lacks are listed", Hidden: true, NoOp: true},
 		},
 		Examples: []string{"kx diff old.txt new.txt", "kx diff build-1 build-2", "git show HEAD:a.go | kx diff - a.go"},
+		Access:   access,
 		Run:      run,
 	}
+}
+
+// piped reports whether an argument stands for the standard input.
+func piped(in *core.Input, i int) bool { return in.Arg(i) == "-" && in.Stdin != nil }
+
+func access(in *core.Input) (list []gate.Access) {
+	for i, name := range in.Args {
+		if !piped(in, i) {
+			list = append(list, in.Access(gate.Read, true, name)...)
+		}
+	}
+	return list
 }
 
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
@@ -61,17 +74,16 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		return nil, core.UsageErr("use --context 0 or more", "bad --context %d", around)
 	}
 	names := [2]string{in.Arg(0), in.Arg(1)}
-	piped := func(i int) bool { return names[i] == "-" && in.Stdin != nil }
-	if piped(0) && piped(1) {
+	if piped(in, 0) && piped(in, 1) {
 		return nil, core.UsageErr("name a file for one of the two", "stdin cannot be both sides")
 	}
-	in.Piped = piped(0) || piped(1)
+	in.Piped = piped(in, 0) || piped(in, 1)
 	var infos [2]fs.FileInfo
 	for i, name := range names {
-		if piped(i) {
+		if piped(in, i) {
 			continue
 		}
-		if infos[i], err = os.Stat(in.Path(name)); err != nil {
+		if infos[i], err = in.Gate.Stat(in.Path(name)); err != nil {
 			return nil, core.PathErr(name, err)
 		}
 	}
@@ -86,7 +98,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		}
 		next := "compare two files or two folders"
 		if inside := fsx.Display(dir, filepath.Base(file)); file != "-" {
-			if st, err := os.Stat(in.Path(inside)); err == nil && !st.IsDir() {
+			if st, err := in.Gate.Stat(in.Path(inside)); err == nil && !st.IsDir() {
 				next = "kx diff " + arg(file) + " " + arg(inside)
 			}
 		}
@@ -96,10 +108,10 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	var sides [2]*side
 	for i, name := range names {
 		r := in.Stdin
-		if piped(i) {
+		if piped(in, i) {
 			name = "stdin"
 		} else {
-			f, err := fsx.Open(in.Path(name))
+			f, err := in.Gate.Open(in.Path(name))
 			if err != nil {
 				return nil, core.PathErr(name, err)
 			}

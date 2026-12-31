@@ -12,7 +12,7 @@ import (
 // Another program holds c open without sharing deletion, as editors and
 // antivirus programs do: Windows then refuses to replace it.
 func TestCommitLockedFile(t *testing.T) {
-	dir, ts := three(t)
+	dir, g, ts := three(t)
 	p, err := syscall.UTF16PtrFromString(filepath.Join(dir, "c"))
 	if err != nil {
 		t.Fatal(err)
@@ -21,7 +21,7 @@ func TestCommitLockedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = commit(ts)
+	err = commit(g, ts)
 	if cerr := syscall.CloseHandle(h); cerr != nil {
 		t.Fatal(cerr)
 	}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Command returns the `kx tree` command.
@@ -35,6 +36,7 @@ func Command() *core.Command {
 			{Name: "times", Kind: core.Bool, Usage: "show last change; with --glob, newest first"},
 		},
 		Examples: []string{"kx tree cmd internal -g '*.test.ts'"},
+		Access:   func(in *core.Input) []gate.Access { return in.Access(gate.Read, true, given(in)...) },
 		Run: func(_ context.Context, in *core.Input) (*core.Result, error) {
 			return list(in, MaxWalk)
 		},
@@ -62,7 +64,7 @@ type Node struct {
 
 // Build walks root and returns its tree. truncated is true if there were more
 // than most entries.
-func Build(root string, opt fsx.WalkOptions, most int) (n *Node, truncated bool, err error) {
+func Build(g *gate.Gate, root string, opt fsx.WalkOptions, most int) (n *Node, truncated bool, err error) {
 	top := &Node{Name: ".", Dir: true}
 	byRel := map[string]*Node{"": top}
 	count := 0
@@ -71,7 +73,7 @@ func Build(root string, opt fsx.WalkOptions, most int) (n *Node, truncated bool,
 			n.Unreadable = true
 		}
 	}
-	err = fsx.Walk(root, opt, func(e fsx.Entry) error {
+	err = g.Walk(root, opt, func(e fsx.Entry) error {
 		count++
 		if count > most {
 			truncated = true
@@ -284,16 +286,24 @@ func vcsSummary(vcs map[string]int) string {
 // folder is a directory to list: its path as given, and the one to open.
 type folder struct{ given, osPath string }
 
+// given are the paths of a call.
+func given(in *core.Input) []string {
+	if len(in.Args) == 0 {
+		return []string{"."}
+	}
+	paths := slices.Clone(in.Args)
+	for i, p := range paths {
+		paths[i] = cmp.Or(p, ".")
+	}
+	return paths
+}
+
 // real is the folder's path without links, the same however it was given.
-func (f folder) real() string {
-	p := f.osPath
-	if abs, err := filepath.Abs(p); err == nil {
-		p = abs
+func (f folder) real(g *gate.Gate) string {
+	if p, err := g.RealPath(f.osPath); err == nil {
+		return p
 	}
-	if target, err := filepath.EvalSymlinks(p); err == nil {
-		p = target
-	}
-	return p
+	return f.osPath
 }
 
 // addNew adds what is below n, the folder path, to sum. What is in seen was
@@ -318,16 +328,9 @@ func addNew(sum, n *Node, path string, seen map[string]bool) {
 // folders checks the paths of a call. One bad path among several should not
 // hide the others: it is only an error when all are bad.
 func folders(in *core.Input) (good []folder, skipped []string, err error) {
-	paths := in.Args
-	if len(paths) == 0 {
-		paths = []string{"."}
-	}
-	for _, p := range paths {
-		if p == "" {
-			p = "."
-		}
+	for _, p := range given(in) {
 		f := folder{p, in.Path(p)}
-		st, statErr := os.Stat(f.osPath)
+		st, statErr := in.Gate.Stat(f.osPath)
 		switch {
 		case statErr != nil:
 			err = core.PathErr(p, statErr)
@@ -395,10 +398,10 @@ func listFiles(in *core.Input, dirs []folder, skipped []string, maxWalk int) (*c
 			skipped = append(skipped, d.given+": not reached")
 			continue
 		}
-		before, top := count, d.real()
+		before, top := count, d.real(in.Gate)
 		opt := fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"),
 			OnUnreadable: func(rel string, _ error) { unreadable = append(unreadable, fsx.Display(d.given, rel)+"/") }}
-		err := fsx.Walk(d.osPath, opt, func(e fsx.Entry) error {
+		err := in.Gate.Walk(d.osPath, opt, func(e fsx.Entry) error {
 			if count++; count > maxWalk {
 				truncated = true
 				return filepath.SkipAll
@@ -509,7 +512,7 @@ func list(in *core.Input, maxWalk int) (*core.Result, error) {
 			continue
 		}
 		left := maxWalk - walked
-		root, cut, err := Build(d.osPath, opt, left)
+		root, cut, err := Build(in.Gate, d.osPath, opt, left)
 		if err != nil {
 			failed = core.PathErr(d.given, err)
 			skipped = append(skipped, core.AsError(failed).Msg)
@@ -523,7 +526,7 @@ func list(in *core.Input, maxWalk int) (*core.Result, error) {
 		listed = append(listed, d)
 		walked += root.Files + root.Dirs
 		if len(dirs) > 1 {
-			addNew(sum, root, d.real(), seen)
+			addNew(sum, root, d.real(in.Gate), seen)
 		} else {
 			sum = root
 		}

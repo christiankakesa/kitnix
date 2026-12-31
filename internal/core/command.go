@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Kind is the type of a flag value.
@@ -78,7 +79,11 @@ type Command struct {
 	Raw bool
 	// NoPaging hides the global --offset flag (the command has its own window).
 	NoPaging bool
-	Run      func(ctx context.Context, in *Input) (*Result, error)
+	// Access lists what a call will touch, from its arguments alone: it opens
+	// nothing. Run then does all of it through Input.Gate, which can refuse the
+	// rest. Of a call that Run refuses for its arguments, it lists what it can.
+	Access func(in *Input) []gate.Access
+	Run    func(ctx context.Context, in *Input) (*Result, error)
 }
 
 // Flag returns the flag named name, or nil.
@@ -144,8 +149,9 @@ type Input struct {
 	Limit  int // always > 0 after parsing
 	Offset int
 	JSON   bool
-	Whole  bool // the call is kx.Data in kx eval
-	Piped  bool // set by a command that read Stdin: another call needs it again
+	Whole  bool       // the call is kx.Data in kx eval
+	Piped  bool       // set by a command that read Stdin: another call needs it again
+	Gate   *gate.Gate // opens the files of the call; set by RunInput
 
 	vals  map[string]any // parsed flag values (explicitly set only)
 	order []string       // flag names in the order the user set them
@@ -200,6 +206,16 @@ func (in *Input) Path(p string) string {
 		return p
 	}
 	return filepath.Join(in.Dir, p)
+}
+
+// Access is the access to the files that a call names, for Command.Access; tree
+// says that a folder is listed, with all that is in it.
+func (in *Input) Access(k gate.Kind, tree bool, names ...string) []gate.Access {
+	list := make([]gate.Access, len(names))
+	for i, name := range names {
+		list[i] = gate.Access{Kind: k, Given: name, Path: in.Path(name), Tree: tree}
+	}
+	return list
 }
 
 // LinksOut judges the links below the folders among paths, which are all that

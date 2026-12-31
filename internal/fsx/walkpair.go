@@ -41,6 +41,14 @@ func WalkPair(roots [2]string, opt PairOptions, fn func(Pair) error) error {
 		if err != nil {
 			return err
 		}
+		st, err := os.Stat(root)
+		if err != nil {
+			return err
+		}
+		if root, err = PlainRoot(root, st); err != nil {
+			return err
+		}
+		w.roots[i] = root
 		top[i] = pairSide{here: true, entries: entries, m: &gitignore.Matcher{}}
 		if !opt.NoIgnore {
 			top[i].m, w.prefix[i] = ancestorIgnores(root)

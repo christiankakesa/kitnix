@@ -27,7 +27,7 @@ func linkedFolders(t *testing.T) (root string) {
 	if err := errors.Join(errPNG, errWAV); err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range []string{"ws/sub", "out", "pics", "a", "b/below", "home", "far/ws", "far/other"} {
+	for _, d := range []string{"ws/sub", "out", "pics", "a", "b/below", "home", "far/ws", "far/other", "gone"} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(d)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -53,6 +53,7 @@ func linkedFolders(t *testing.T) (root string) {
 		"to-ws": "ws", "ws/-": "..", "pics/leads.png": "../out/o.png", "to-below": "b/below",
 		"a/to-below": "../b/below", "a/f.go": "../out/o.go", "a/f.png": "../out/o.png", "a/f.wav": "../out/o.wav",
 		"home/proj": "../far/ws", "far/other/same.go": "in.go", "far/other/leads.go": "../../out/o.go",
+		"gone/out": "../out/nothing", "gone/in": "nothing",
 	} {
 		if err := os.Symlink(filepath.FromSlash(to), filepath.Join(root, filepath.FromSlash(link))); err != nil {
 			t.Skip("no symbolic links here:", err)
@@ -88,10 +89,11 @@ func TestLinksOut(t *testing.T) {
 	}
 	// here runs a call as the command line and the MCP server do: without a
 	// folder, which is then that of the process.
-	here := func(t *testing.T, c call) core.Outcome {
+	here := func(t *testing.T, c call) {
 		t.Helper()
 		t.Chdir(filepath.Join(root, c.dir))
-		return core.Exec(context.Background(), app.Registry(), c.args, core.Env{Stdin: strings.NewReader("")})
+		check(t, c, core.Exec(context.Background(), app.Registry(), c.args, core.Env{Stdin: strings.NewReader("")}))
+		check(t, c, testutil.Held(t, app.Registry(), c.args, core.Env{Stdin: strings.NewReader("")}))
 	}
 	for _, c := range []call{
 		{"Search_link_out_is_named_and_not_read", "ws", []string{"search", "word", "-g", "*.go"},
@@ -100,6 +102,9 @@ func TestLinksOut(t *testing.T) {
 			[]string{"no matches (3 files scanned, 1 link leads out", "leads.go -> "}, nil},
 		{"Search_files_names_the_link", "ws", []string{"search", "word", "-l", "-g", "*.go"}, []string{"1 link leads out"}, []string{"leads.go\n"}},
 		{"Search_count_names_the_link", "ws", []string{"search", "word", "-c", "-g", "*.go"}, []string{"1 link leads out"}, []string{"leads.go 1"}},
+		{"Search_link_to_a_folder_is_passed_over", "ws", []string{"search", "word"}, []string{"leads.go -> "}, []string{"OUTSIDE", "not readable", "away"}},
+		{"Search_link_to_a_folder_counts_by_its_name", "ws", []string{"search", "away"}, []string{"the pattern does match 1 file name: away"}, nil},
+		{"Search_link_to_nothing_is_passed_over", "gone", []string{"search", "word"}, []string{"no matches (0 files scanned)"}, []string{"not readable"}},
 		{"Search_glob_for_the_link_only", "ws", []string{"search", "word", "-g", "leads.go"},
 			[]string{"0 files scanned, 1 link leads out"}, []string{"no file passes"}},
 		{"Search_glob_leaves_the_link_out", "ws", []string{"search", "word", "-g", "in.go"}, []string{"(1 file scanned)"}, []string{"leads"}},
@@ -144,7 +149,7 @@ func TestLinksOut(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			check(t, c, testutil.Exec(t, app.Registry(), filepath.Join(root, c.dir), c.args...))
-			check(t, c, here(t, c))
+			here(t, c)
 		})
 	}
 
@@ -162,12 +167,13 @@ func TestLinksOut(t *testing.T) {
 		{"Audio_folder_above_a_link", "", []string{"audio", "info", "a/to-below/..", "ws/in.wav"},
 			[]string{"a/to-below/../f.wav: ", "ws/in.wav: WAV", "1 of 2 files could not be read"}, []string{"f.wav: WAV"}},
 		{"Tree_folder_above_a_link", "", []string{"tree", "a/to-below/..", "-g", "*.go"}, []string{"a/to-below/../f.go "}, nil},
+		{"Diff_folder_above_a_link", "", []string{"diff", "a/to-below/..", "b"}, []string{"identical: a/to-below/.. and b (3 files)"}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if runtime.GOOS == "windows" {
 				t.Skip("Windows goes by the text of a path, too")
 			}
-			check(t, c, here(t, c))
+			here(t, c)
 		})
 	}
 }

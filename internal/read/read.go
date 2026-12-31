@@ -11,12 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/pdf/pdffile"
 )
 
@@ -33,6 +33,7 @@ func Command() *core.Command {
 		},
 		Examples: []string{"kx read main.go --lines 40:80", "kx read a.go b.go", "kx read GUIDE.md --section 'Step 3'"},
 		NoPaging: true,
+		Access:   func(in *core.Input) []gate.Access { return in.Access(gate.Read, false, in.Args...) },
 		Run:      run,
 	}
 }
@@ -99,20 +100,15 @@ type File struct {
 	Lines []string `json:"lines"`
 }
 
-// Read reads the lines of osPath selected by r, showing at most limit lines.
-// path is the name used in messages (as the user wrote it).
-func Read(osPath, path string, r Range, limit int) (*File, error) {
-	return readFile(osPath, path, r, limit, nil)
-}
-
 // maxWhole bounds the lines that a script gets from one call without --limit.
 // They take about ten times as much memory on their way through JSON.
 const maxWhole = 100 << 20
 
-// readFile is Read. If room is not nil, lines are not cut, and room is what is
-// left of maxWhole: more is an error.
-func readFile(osPath, path string, r Range, limit int, room *int) (*File, error) {
-	f, err := fsx.Open(osPath)
+// readFile reads the lines of a file selected by r, showing at most limit lines.
+// If room is not nil, lines are not cut, and room is what is left of maxWhole: more
+// is an error.
+func readFile(in *core.Input, path string, r Range, limit int, room *int) (*File, error) {
+	f, err := in.Gate.Open(in.Path(path))
 	if err != nil {
 		return nil, core.PathErr(path, err)
 	}
@@ -285,7 +281,7 @@ func show(in *core.Input) (*core.Result, error) {
 
 func single(in *core.Input, rng Range) (*core.Result, error) {
 	name := in.Args[0]
-	f, err := readFile(in.Path(name), name, rng, in.MaxItems(), roomFor(in))
+	f, err := readFile(in, name, rng, in.MaxItems(), roomFor(in))
 	if err != nil {
 		return nil, err
 	}
@@ -406,7 +402,7 @@ func multi(in *core.Input, rng Range) (*core.Result, error) {
 	for i, name := range in.Args {
 		if used >= most && !in.IsSet("limit") {
 			for _, r := range in.Args[i:] {
-				if _, err := os.Stat(in.Path(r)); err != nil {
+				if _, err := in.Gate.Stat(in.Path(r)); err != nil {
 					failure(r, err)
 				} else {
 					more = append(more, r)
@@ -423,7 +419,7 @@ func multi(in *core.Input, rng Range) (*core.Result, error) {
 			res.Footer = append(res.Footer, fmt.Sprintf("… %d more files not shown. next: %s", len(more), next))
 			break
 		}
-		f, err := readFile(in.Path(name), name, rng, per, room)
+		f, err := readFile(in, name, rng, per, room)
 		if room != nil && *room < 0 {
 			return nil, err
 		}
