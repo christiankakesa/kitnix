@@ -24,6 +24,17 @@ func bound(arg string) (name, file string) {
 	return strings.TrimPrefix(name, "$"), file
 }
 
+// Files are the files of --with or --rawfile, for Command.Access: name=file each. A value
+// without a file is left out, as the call is refused for it.
+func Files(values []string) (files []string) {
+	for _, v := range values {
+		if _, file := bound(v); file != "" {
+			files = append(files, file)
+		}
+	}
+	return files
+}
+
 // withFiles is what the files of --with, name=file each, give a query.
 type withFiles struct {
 	vars    []Binding

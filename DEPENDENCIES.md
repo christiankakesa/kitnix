@@ -42,7 +42,7 @@ Linux .tar.xz would have needed an xz decoder, so it is not used. Python is used
 | github.com/mewkiz/flac | v1.0.14 | Unlicense | `kx audio`: FLAC decoding. Active (Dec 2026), 368 stars. Bit-identical to ffmpeg on 16- and 24-bit files. | — |
 | github.com/jfreymuth/oggvorbis | v1.0.6 | MIT | `kx audio`: Ogg Vorbis decoding. Active (Nov 2026); its old dependency jfreymuth/vorbis (archived) is no longer used. 134 dB SNR against ffmpeg. | — |
 | github.com/tphakala/go-opus | v1.5.0 | BSD-3-Clause (a port of libopus 1.6.1, same license; GitHub shows NOASSERTION because the file lists two copyright holders) | `kx audio`: Ogg Opus decoding, a pure-Go port of libopus's fixed-point build; Go assembly via tphakala/simd, no cgo (its cgo test oracle is behind a build tag, not in the module build). Young (Dec 2026, one author), so checked here: all 12 RFC 6716/8251 conformance vectors pass with `CGO_ENABLED=0` (final range state equal on every packet; opus_compare quality 96–98); SILK mono and stereo bit-identical to libopus; CELT and hybrid at every frame size 2.5–60 ms, mode switching and 5.1 at 72–75 dB SNR against libopus's float build (the expected fixed-point vs float gap). Mapping family 3 (ambisonics with demixing) is not supported. | ffmpeg for Opus: the mission prefers a complete pure-Go decoder; this one is. |
-| golang.org/x/net | v0.65.0 | BSD-3-Clause | `x/net/html` only, for `http get`: turns HTML pages into readable text (the HTML5 parsing algorithm). Tests also use `x/net/websocket`, as a server to check `kx ws` against; it is not linked. Go team. | A regex tag stripper: breaks on scripts, comments and malformed markup. Showing raw HTML: several times the tokens. |
+| golang.org/x/net | v0.65.0 | BSD-3-Clause | `x/net/html`, for `http get`: turns HTML pages into readable text (the HTML5 parsing algorithm). `x/net/idna`, for `http` and `ws`: host names in ASCII, as `net/http` looks them up; it adds 0.26 MB. Tests also use `x/net/websocket`, as a server to check `kx ws` against; it is not linked. Go team. | A regex tag stripper: breaks on scripts, comments and malformed markup. Showing raw HTML: several times the tokens. |
 
 ## Indirect dependencies (pulled in by the above)
 
@@ -52,7 +52,7 @@ Linux .tar.xz would have needed an xz decoder, so it is not used. Python is used
 | github.com/segmentio/encoding, segmentio/asm | MCP SDK | MIT, MIT-0 | pure Go plus Go assembly, no cgo |
 | github.com/yosida95/uritemplate/v3 | MCP SDK | BSD-3-Clause | last change Apr 2022; small and stable |
 | golang.org/x/oauth2, x/sync, x/sys, x/time | MCP SDK, x/net, go-webp (x/sys) | BSD-3-Clause | Go team; x/sys v0.51.0, x/sync v0.25.0 (both latest) |
-| golang.org/x/text | x/image's `font/sfnt` (old Mac charmaps) | BSD-3-Clause | Go team; v0.45.0 (latest, Dec 2026). Linked by the SVG renderer |
+| golang.org/x/text | x/image's `font/sfnt` (old Mac charmaps), `x/net/idna` | BSD-3-Clause | Go team; v0.45.0 (latest, Dec 2026). Linked by the SVG renderer, `http` and `ws` |
 | github.com/itchyny/timefmt-go | gojq | MIT | same author as gojq, active (Oct 2026) |
 | github.com/tphakala/simd | go-opus | MIT | v1.19.0, active (Dec 2026); pure Go plus Go assembly, no cgo |
 | github.com/icza/bitio | mewkiz/flac | Apache-2.0 | v1.1.0, active (Nov 2026) |

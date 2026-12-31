@@ -23,6 +23,8 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
+	"github.com/christiankakesa/kitnix/internal/gate/web"
 	"github.com/christiankakesa/kitnix/internal/httpget"
 	"github.com/christiankakesa/kitnix/internal/query"
 )
@@ -59,6 +61,7 @@ func Command() *core.Command {
 			`kx ws ws://127.0.0.1:9222/devtools/page/ID -s '{"id":1,"method":"Runtime.evaluate","params":{"expression":"document.title"}}' -u '.id == 1' --jq .result`,
 		},
 		NoPaging: true, // another page would send the messages again
+		Access:   access,
 		Run:      run,
 	}
 }
@@ -94,6 +97,24 @@ type session struct {
 	stop    string
 	err     error // for stopClosed and stopError
 	took    time.Duration
+}
+
+// access is the server, and the files of --rawfile and -o. It is nothing for a call that run
+// refuses because of its URL or headers.
+func access(in *core.Input) []gate.Access {
+	u, err := parseURL(in.Arg(0))
+	if err != nil {
+		return nil
+	}
+	req, err := request(context.Background(), u, in.Strings("header"))
+	if err != nil {
+		return nil
+	}
+	list := append(web.Access(in.Arg(0), u, req.Host), in.Access(gate.Read, false, query.Files(in.Strings("rawfile"))...)...)
+	if out := in.String("out"); out != "" {
+		list = append(list, in.Access(gate.Write, false, out)...)
+	}
+	return list
 }
 
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
@@ -151,7 +172,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	}
 
 	start := time.Now()
-	c, err := dial(session, u, in.Strings("header"), o.timeout, maxSize)
+	c, err := dial(session, in.Gate, u, in.Strings("header"), o.timeout, maxSize)
 	if err != nil {
 		return nil, err
 	}
@@ -483,7 +504,7 @@ func present(ctx context.Context, in *core.Input, o options, s *session) (*core.
 				res.Exit = max(res.Exit, core.ExitNoMatch)
 			}
 		case len(footer) > 0 || out.Capped:
-			log, err := saveLog(lines)
+			log, err := saveLog(in.Gate, lines)
 			if err != nil {
 				res.Footer = append(res.Footer, "the messages could not be saved: "+err.Error())
 				break
@@ -504,7 +525,7 @@ func present(ctx context.Context, in *core.Input, o options, s *session) (*core.
 // cannot be saved: asking again would send the messages again.
 func save(in *core.Input, res *core.Result, what string, b []byte) bool {
 	out := in.String("out")
-	if err := fsx.WriteFileAtomic(in.Path(out), b, 0o644); err != nil {
+	if err := in.Gate.WriteFile(in.Path(out), b, 0o644); err != nil {
 		e := core.PathErr(out, err)
 		res.Footer = append(res.Footer, "not saved: "+e.Msg)
 		res.Exit = max(res.Exit, e.Code)
@@ -712,7 +733,7 @@ func fit(in *core.Input, res *core.Result, head string, body []string) {
 	if first == last && cutFrom == 0 {
 		return
 	}
-	log, err := saveLog(body)
+	log, err := saveLog(in.Gate, body)
 	if err != nil {
 		res.Footer = append(res.Footer, "the rest could not be saved: "+err.Error())
 		return
@@ -752,8 +773,8 @@ func shortenJSON(in *core.Input, data map[string]any) bool {
 	return false
 }
 
-func saveLog(lines []string) (string, error) {
-	f, err := fsx.TempLog("ws")
+func saveLog(g *gate.Gate, lines []string) (string, error) {
+	f, err := g.TempLog("ws")
 	if err != nil {
 		return "", err
 	}

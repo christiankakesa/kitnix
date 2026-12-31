@@ -34,13 +34,15 @@ const (
 	Write
 	// Run is for a program that is started. What it does then, nobody holds it to.
 	Run
+	// Network is for a server that a request is sent to.
+	Network
 )
 
 // Access is one thing that a call will touch.
 type Access struct {
 	Kind  Kind
 	Given string   // as the call names it
-	Path  string   // as the command opens it
+	Path  string   // as the command opens it, or the URL that it requests
 	Tree  bool     // if it is a folder, all that is in it, too
 	Args  []string // what a program is given
 
@@ -53,6 +55,8 @@ type Access struct {
 	//
 	// For a program it is what is started, by its own name, since many go by that: only the
 	// folder is without links, and the program can be one. It is empty if the PATH has none.
+	//
+	// For a server it is the URL, with a password if the call has one in it.
 	Target string
 	Inside bool // in the working folder of the call, and that is certain; links are followed
 
@@ -100,6 +104,11 @@ func Hold(ctx context.Context, dir string, list []Access) *Gate {
 	for _, a := range list {
 		if ctx.Err() != nil {
 			return &Gate{}
+		}
+		if a.Kind == Network { // no name is looked up before the host is asked
+			a.Target = a.Path
+			g.allowed, g.infos = append(g.allowed, a), append(g.infos, nil)
+			continue
 		}
 		if a.Kind == Run {
 			var err error

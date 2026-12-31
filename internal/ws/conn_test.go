@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // The example of RFC 6455, section 1.3.
@@ -130,7 +132,7 @@ func TestRefusedLeavesNothing(t *testing.T) {
 		return strings.Count(string(b[:runtime.Stack(b, true)]), "net/http.(*persistConn)")
 	}
 	for range 20 {
-		if _, err := dial(context.Background(), u, nil, time.Second, 1000); err == nil {
+		if _, err := dial(context.Background(), gate.Free(false), u, nil, time.Second, 1000); err == nil {
 			t.Fatal("a 404 is taken for a WebSocket")
 		}
 	}

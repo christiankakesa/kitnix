@@ -189,14 +189,17 @@ func RunGolden(t *testing.T, reg *core.Registry, dir string, cases []Case, mask 
 				again = filepath.Join(t.TempDir(), "again")
 				clone(t, dir, again)
 			}
+			held := make(chan string, 1)
+			if again != "" { // at the same time, since some cases wait for seconds
+				go func() { held <- transcript(again, Held(t, reg, c.Args, env(again))) }()
+			}
 			want := transcript(dir, core.Exec(context.Background(), reg, c.Args, env(dir)))
+			if again != "" {
+				if got := <-held; got != want {
+					t.Errorf("held to what it declares, the output differs:\n--- free\n%s--- held\n%s", want, got)
+				}
+			}
 			Golden(t, c.Name, want)
-			if again == "" {
-				return
-			}
-			if got := transcript(again, Held(t, reg, c.Args, env(again))); got != want {
-				t.Errorf("held to what it declares, the output differs:\n--- free\n%s--- held\n%s", want, got)
-			}
 		})
 	}
 }

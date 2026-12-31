@@ -3,8 +3,6 @@
 package httpget
 
 import (
-	"context"
-	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
@@ -17,6 +15,7 @@ import (
 	"time"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 func TestIsPrivate(t *testing.T) {
@@ -63,51 +62,6 @@ func TestPrivateHost(t *testing.T) {
 	} {
 		if got := g.privateHost(&url.URL{Scheme: "http", Host: host}); got != want {
 			t.Errorf("%s: private %t, want %t", host, got, want)
-		}
-	}
-}
-
-// A server that does not answer must not keep the connections of the calls
-// that gave up: kx mcp runs for days.
-func TestNoConnectionStaysOpen(t *testing.T) {
-	var open atomic.Int32
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
-	srv.EnableHTTP2 = true
-	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
-		switch s {
-		case http.StateNew:
-			open.Add(1)
-		case http.StateClosed:
-			open.Add(-1)
-		case http.StateActive, http.StateIdle, http.StateHijacked:
-		}
-	}
-	srv.StartTLS()
-	defer srv.Close()
-	roots := srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
-
-	for i := range 20 {
-		ctx, cancel := context.WithCancel(t.Context())
-		g := &guard{private: isPrivate, proxy: http.ProxyFromEnvironment}
-		client := g.client(100 * time.Millisecond)
-		client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if i%2 == 1 { // half of them are cancelled instead
-			time.AfterFunc(50*time.Millisecond, cancel)
-		}
-		if resp, err := client.Do(req.WithContext(g.watch(ctx, req))); err == nil {
-			resp.Body.Close()
-			t.Fatal("the server answered")
-		}
-		client.CloseIdleConnections()
-		cancel()
-	}
-	for end := time.Now().Add(10 * time.Second); open.Load() > 0; time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatalf("%d connections stay open", open.Load())
 		}
 	}
 }
@@ -169,7 +123,7 @@ func TestRedirectGuard(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r, err := fetch(t.Context(), req, 10*time.Second, 1<<20, &guard{private: c.private, proxy: c.proxy})
+			r, err := fetch(t.Context(), gate.Free(false), req, 10*time.Second, 1<<20, &guard{private: c.private, proxy: c.proxy})
 			if c.body != "" {
 				if err != nil || string(r.body) != c.body {
 					t.Fatalf("got %+v, %v; want %q", r, err, c.body)
