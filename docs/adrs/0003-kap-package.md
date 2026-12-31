@@ -236,6 +236,8 @@ It is a permission check, not a sandbox. The documentation will say so first.
   of its own for a command line ([os/exec](https://pkg.go.dev/os/exec#Command)). The check sees the
   arguments as they are given.
 - **A hard link** to a file outside looks like any file inside.
+- **A file system can show each process something else**, as one made with FUSE can. The check knows
+  this of `/proc` and `/dev/fd` only.
 - **Host names are not resolved.** The check sees `example.com`, not the address behind it. The
   rule of `kx http` stays: a public server cannot redirect to a private address.
 - **The parser of `symbols` reads variables of the host's process.** One of them,
@@ -253,7 +255,8 @@ the host. Proxies then need `httpproxy` from `golang.org/x/net`, which is a depe
 - No similar names from a folder that the check did not see.
 - What the environment decides follows `Options.Env`.
 - A script can see another path as `$0` than the one given: that of its real folder. The name at the
-  end stays, except behind a link through `/proc`.
+  end stays, except behind a link through `/proc`. On Windows, a program that is started in a linked
+  folder sees the real one.
 - A call that the host refuses has an error of its own.
 
 ### Scripts later

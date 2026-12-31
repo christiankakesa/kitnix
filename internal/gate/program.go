@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/christiankakesa/kitnix/internal/fsx"
 )
@@ -30,6 +32,10 @@ func FindProgram(dir, name string) (string, error) {
 	}
 	path := inFolder(cmp.Or(dir, "."), name)
 	found, err := exec.LookPath(path)
+	var no *exec.Error
+	if runtime.GOOS == "windows" && errors.As(err, &no) {
+		no.Name = filepath.Clean(no.Name) // as Start says it
+	}
 	if err != nil {
 		return path, err
 	}
@@ -54,7 +60,7 @@ func inFolder(dir, name string) string {
 			return name
 		}
 		return abs
-	case os.IsPathSeparator(name[0]): // \name on Windows
+	case os.IsPathSeparator(name[0]) && len(name) > 1: // \name on Windows; os/exec takes \ for the folder
 		return filepath.VolumeName(dir) + name
 	}
 	return join(dir, name)
@@ -92,14 +98,17 @@ func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*
 			return nil, refused("chdir", dir)
 		}
 	}
+	if nowhere == nil { // what is not there now can be there for the new process
+		_, nowhere = os.Stat(file)
+	}
 	var uncertain error // the system may find something there, but nobody was told what
 	switch {
-	case nowhere != nil:
-		uncertain = &fs.PathError{Op: "fork/exec", Path: name, Err: nowhere}
-	case at == "":
+	case missing != nil && (at == "" || runtime.GOOS == "windows"):
 		uncertain = missing
+	case nowhere != nil:
+		uncertain = &fs.PathError{Op: "fork/exec", Path: name, Err: reason(nowhere)}
 	case astray != nil:
-		uncertain = &fs.PathError{Op: "chdir", Path: dir, Err: astray}
+		uncertain = &fs.PathError{Op: "chdir", Path: dir, Err: reason(astray)}
 	}
 	cmd.Err = cmp.Or(cmd.Err, uncertain) // Start returns it, as for a program that is not there
 	cmd.Env = cmd.Environ()              // with PWD, from the folder as it was given
@@ -110,7 +119,7 @@ func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*
 		}
 		return cmd, nil
 	}
-	if found, err := exec.LookPath(at); err == nil && found != at { // Start does that, too
+	if found, err := exec.LookPath(at); cmd.Err == nil && err == nil && found != at { // Start does that, too
 		cmd.Err = &fs.PathError{Op: "fork/exec", Path: name, Err: errors.New("the system starts " + filepath.Base(found))}
 	}
 	if ext := filepath.Ext(at); strings.EqualFold(ext, ".bat") || strings.EqualFold(ext, ".cmd") {
@@ -121,15 +130,24 @@ func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*
 
 // says reports whether name, in the folder in, says the same as at. Both are targets. With
 // .. in it, a name can go through a link and back. And without ./ before it, the interpreter
-// of a script can take it for an option, an address or a variable.
+// of a script can take a name for an option, a list of them, an address or a variable, by
+// its first sign or by one in it.
 func says(in, name, at string) bool {
 	if filepath.IsAbs(name) || isBare(name) || slices.Contains(strings.Split(name, "/"), "..") {
 		return false
 	}
-	if !strings.HasPrefix(name, "./") && (strings.HasPrefix(name, "-") || strings.HasPrefix(name, "+") || strings.ContainsAny(name, ":=")) {
-		return false
+	first, _ := utf8.DecodeRuneInString(name)
+	plain := (unicode.IsLetter(first) || unicode.IsDigit(first) || first == '_' || first == '.') && !strings.ContainsAny(name, ":=")
+	return (plain || strings.HasPrefix(name, "./")) && filepath.Join(in, name) == at
+}
+
+// reason is an error without the path that it is about.
+func reason(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
 	}
-	return filepath.Join(in, name) == at
+	return err
 }
 
 // program is Access.Target for what FindProgram returned, and the file behind it. The
@@ -143,10 +161,6 @@ func program(path string) (at, file string, err error) {
 		err = errors.New("can be another file for each process")
 	}
 	if err != nil {
-		var pe *fs.PathError
-		if errors.As(err, &pe) {
-			err = pe.Err
-		}
 		return file, file, err
 	}
 	dir, base := fsx.Split(asRead(path))

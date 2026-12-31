@@ -225,10 +225,10 @@ func TestCommandInAFolderTooFar(t *testing.T) {
 	root := place(t)
 	ws := filepath.Join(root, "ws")
 	tool(t, ws, "tool")
-	if err := errors.Join(os.Mkdir(filepath.Join(ws, "a"), 0o755), os.Symlink(strings.Repeat("a/../", 800)+".", filepath.Join(ws, "far"))); err != nil {
+	if err := errors.Join(os.Mkdir(filepath.Join(ws, "a"), 0o755), os.Symlink(strings.Repeat("a/../", 190)+".", filepath.Join(ws, "far"))); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(ws, "far", "far", "far", "to-out")
+	dir := filepath.Join(ws, strings.Repeat("far/", 11), "to-out")
 	path := filepath.Join(ws, "tool")
 	g := gate.Hold(t.Context(), ws, []gate.Access{{Kind: gate.Run, Path: path}, {Kind: gate.Read, Path: dir}})
 	cmd, err := g.Command(t.Context(), dir, path)
@@ -253,7 +253,7 @@ func TestCommandPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Base(path)
-	odd := []string{"-c", "+x", "a=b", "https:"}
+	odd := []string{"-c", "+x", "@list", "a=b", "https:"}
 	for _, dir := range odd {
 		if runtime.GOOS != "windows" || dir != "https:" {
 			tool(t, filepath.Join(ws, dir), "tool")
@@ -262,7 +262,7 @@ func TestCommandPath(t *testing.T) {
 	for name, asGiven := range map[string]bool{
 		"sub/" + file: true, "./sub//./" + file: true, "./-c/" + file: true, "./https://" + file: true,
 		"to-sub/" + file: false, "to-sub/../sub/" + file: false, "sub/../sub/" + file: false,
-		"-c/" + file: false, "+x/" + file: false, "a=b/" + file: false, "https://" + file: false,
+		"-c/" + file: false, "+x/" + file: false, "@list/" + file: false, "a=b/" + file: false, "https://" + file: false,
 	} {
 		if runtime.GOOS == "windows" && strings.Contains(name, ":") {
 			continue // no name for a folder there
@@ -327,6 +327,31 @@ func TestProgramOfAProcess(t *testing.T) {
 	}
 	cmd, err := g.Command(t.Context(), ws, name)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := cmd.Output(); err == nil {
+		t.Errorf("it started: %s", out)
+	}
+}
+
+// A program that was not there at the last look is not started if it comes just after that.
+func TestCommandComesTooLate(t *testing.T) {
+	root := place(t)
+	ws := filepath.Join(root, "ws")
+	path, err := gate.FindProgram(ws, filepath.FromSlash("./"+tool(t, ws, "tool")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	away := path + ".away"
+	if err := os.Rename(path, away); err != nil {
+		t.Fatal(err)
+	}
+	g := gate.Hold(t.Context(), ws, []gate.Access{{Kind: gate.Run, Path: path}})
+	cmd, err := g.Command(t.Context(), ws, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(away, path); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := cmd.Output(); err == nil {

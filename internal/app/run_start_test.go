@@ -46,12 +46,14 @@ func toolPlace(t *testing.T) (root, ext string) {
 	}
 	for link, to := range map[string]string{
 		"to-ws": "ws", "ws/to-out": "../out", "ws/to-deep": "../out/deep", "ws/near" + ext: "sub/tool" + ext, "ws/away" + ext: "../out/tool" + ext,
-		"ws/other-name" + ext: "sub/name" + ext, "ws/far": strings.Repeat("a/../", 800) + ".",
+		"ws/other-name" + ext: "sub/name" + ext, "ws/far": strings.Repeat("a/../", 190) + ".",
 		"ws/magic" + ext: "/proc/self/cwd/tool" + ext, "ws/hop" + ext: "magic" + ext, "ws/hop-hop" + ext: "hop" + ext, "ws/thread" + ext: "/proc/thread-self/cwd/tool" + ext,
 		"ws/by-fd" + ext: "/dev/fd/../cwd/tool" + ext, "ws/climb" + ext: strings.Repeat("../", 40) + "proc/self/cwd/tool" + ext,
 	} {
-		if err := os.Symlink(filepath.FromSlash(to), filepath.Join(root, link)); err != nil {
+		if err := os.Symlink(filepath.FromSlash(to), filepath.Join(root, link)); err != nil && runtime.GOOS == "windows" {
 			t.Skip("no symbolic links here:", err)
+		} else if err != nil {
+			t.Fatal(err)
 		}
 	}
 	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} { // where the logs go
@@ -86,7 +88,7 @@ func TestRunStartsWhatItSaid(t *testing.T) {
 		{"run_up_from_a_link", unix, "", []string{"to-deep/../tool"}, "out/tool", "out/tool", core.ExitOK},
 		{"run_up_from_cwd_that_is_a_link", unix, "", []string{"--cwd", "to-deep", "--", "../../ws/near"}, "ws/near", "ws/sub/tool", core.ExitOK},
 		{"run_long_way", unix, "", []string{"far/to-out/tool"}, "out/tool", "out/tool", core.ExitOK},
-		{"run_too_long_a_way", unix, "", []string{"far/far/far/to-out/tool"}, "", "", core.ExitPrecondition},
+		{"run_too_long_a_way", unix, "", []string{strings.Repeat("far/", 11) + "to-out/tool"}, "", "", core.ExitPrecondition},
 		{"run_too_long_a_name", unix, "", []string{long + "to-deep/../tool"}, "", "", core.ExitNotFound},
 		{"run_folder_of_the_process", linux, "", []string{"--cwd", "../out", "--", "/proc/self/cwd/tool"}, "ws/tool", "ws/tool", core.ExitOK},
 		{"run_folder_of_the_thread", linux, "", []string{"--cwd", "../out", "--", "/proc/thread-self/cwd/tool"}, "ws/tool", "ws/tool", core.ExitOK},
@@ -140,21 +142,28 @@ func TestRunStartsWhatItSaid(t *testing.T) {
 // is itself reached by a link.
 func TestRunHeldAsFree(t *testing.T) {
 	yes := func(context.Context, *gate.Gate) error { return nil }
-	for _, args := range [][]string{
+	calls := [][]string{
 		{"--", "[go,test]"}, {"--cwd", "sub", "--", "[go,test]"}, {"--cwd", "nosuch", "--", "[go,test]"}, {"--cwd", "../out", "--", "[go,test]"},
 		{"--", "../out/tool x"}, {"--", "../out/nosuch x"}, {"--", "../out/nosuch"}, {"--", "../out"}, {"--", "./sub"}, {"--", "nosuch/../tool"},
 		{"--", "./other-name"}, {"--", "sub/name"}, {"--", "./sub//./name"}, {"--cwd", "sub", "--", "./name"},
-		{"--", "./tool/"}, {"--", "./tool/."}, {"--", "sub/tool"}, {"--", "to-out/tool"}, {"--", "far/tool"},
+		{"--", "sub/tool"}, {"--", "to-out/tool"}, {"--", "far/tool"},
 		{"--cwd", "su", "--", "./tool"}, {"--cwd", "tool", "--", "./tool"}, {"--cwd", "", "--", "./tool"}, {"--cwd", "to-out", "--", "deep/tool"},
 		{"--save", "", "--", "./tool"}, {"--save", "sub", "--", "./tool"}, {"--save", "x/y.log", "--", "nosuchprog"},
-		{"--shell", "--", "echo hello"}, {"--shell", "--", "nosuchprog"}, {"--shell", "--cwd", "to-out", "--", "pwd"}, {"--shell", "--", "echo $PWD"},
-	} {
+		{"--shell", "--", "echo hello"}, {"--shell", "--", "nosuchprog"}, {"--shell", "--", "echo $PWD"},
+	}
+	if runtime.GOOS != "windows" { // where the first two have other errors, and a program sees its real folder
+		calls = append(calls, []string{"--", "./tool/"}, []string{"--", "./tool/."}, []string{"--shell", "--cwd", "to-out", "--", "pwd"})
+	}
+	for _, args := range calls {
 		root, _ := toolPlace(t)
 		var got [2]core.Outcome
 		for i, env := range []core.Env{{}, {Check: yes}} {
 			env.Dir = filepath.Join(root, "to-ws")
 			got[i] = core.Exec(t.Context(), app.Registry(), append([]string{"run"}, args...), env)
 			got[i].Stdout = testutil.Mask(got[i].Stdout, `in [0-9.]+m?s`, "in 0ms")
+		}
+		if runtime.GOOS == "windows" && strings.Contains(got[0].Stdout, "is not recognized as an internal or external command") {
+			continue // kx itself cannot start a batch file by a name with a slash
 		}
 		if got[0] != got[1] {
 			t.Errorf("run %q: exit %d\n%s%s--- with a check: exit %d\n%s%s", args, got[0].Code, got[0].Stdout, got[0].Stderr, got[1].Code, got[1].Stdout, got[1].Stderr)
