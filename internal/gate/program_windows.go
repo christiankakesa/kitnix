@@ -14,10 +14,11 @@ import (
 // program only; processes it started may keep running.
 func setProcessGroup(*exec.Cmd) {}
 
-// setBatchLine has cmd run the batch file at path. Windows starts cmd for it, which takes the
-// file from the command line and not from cmd.Path. In quotes, no sign in the path has a
-// meaning but %, for which %cd:~,% stands: a variable that is always there, cut to nothing.
-// The outer quotes are removed by cmd. The arguments are what they are without this.
+// setBatchLine has cmd run the batch file at path, which can be relative to cmd.Dir. Windows
+// starts cmd for it, which takes the file from the command line and not from cmd.Path. In
+// quotes, no sign in the path has a meaning but %, for which %cd:~,% stands: a variable that
+// is always there, cut to nothing. The outer quotes are removed by cmd. The arguments are
+// what they are without this.
 func setBatchLine(cmd *exec.Cmd, path string) {
 	line := `""` + strings.ReplaceAll(path, "%", "%%cd:~,%") + `"`
 	for _, a := range cmd.Args[1:] {

@@ -81,6 +81,11 @@ func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*
 	setProcessGroup(cmd)
 	cmd.Cancel = func() error { return killTree(cmd) }
 	if g.free {
+		if runtime.GOOS == "windows" && misread(name) {
+			if file, err := FindProgram(dir, name); err == nil && isBatch(file) {
+				setBatchLine(cmd, name)
+			}
+		}
 		return cmd, nil
 	}
 	path, missing := FindProgram(dir, name)
@@ -122,10 +127,25 @@ func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*
 	if found, err := exec.LookPath(at); cmd.Err == nil && err == nil && found != at { // Start does that, too
 		cmd.Err = &fs.PathError{Op: "fork/exec", Path: name, Err: errors.New("the system starts " + filepath.Base(found))}
 	}
-	if ext := filepath.Ext(at); strings.EqualFold(ext, ".bat") || strings.EqualFold(ext, ".cmd") {
+	if isBatch(at) {
 		setBatchLine(cmd, at)
 	}
 	return cmd, nil
+}
+
+// misread reports whether cmd can take the name of a batch file for something else, as Go
+// gives it: with quotes only if there is a space in it, which do not count if an argument has
+// some, too. For cmd an option begins at a /, but not in a path from the root, and a variable
+// is between two %.
+func misread(name string) bool {
+	relative := name != "" && filepath.VolumeName(name) == "" && !os.IsPathSeparator(name[0])
+	return strings.ContainsAny(name, " \t&^(),;=") || strings.Count(name, "%") > 1 || relative && strings.Contains(name, "/")
+}
+
+// isBatch reports whether Windows has cmd run the file.
+func isBatch(file string) bool {
+	ext := filepath.Ext(file)
+	return strings.EqualFold(ext, ".bat") || strings.EqualFold(ext, ".cmd")
 }
 
 // says reports whether name, in the folder in, says the same as at. Both are targets. With
