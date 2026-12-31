@@ -55,6 +55,9 @@ func TestCheckSeesAndRefuses(t *testing.T) {
 		{"search_up", []string{"search", "one", ".."}, "", []string{"r ./"}},
 		{"tree_the_folder", []string{"tree"}, "", []string{"r ws/"}},
 		{"tree_several", []string{"tree", "sub", ""}, "", []string{"r ws/sub/", "r ws/"}},
+		{"symbols_the_folder", []string{"symbols"}, "", []string{"r ws/"}},
+		{"symbols_several", []string{"symbols", "sub", "a.txt", ""}, "", []string{"r ws/sub/", "r ws/a.txt", "r ws/"}},
+		{"symbols_up", []string{"symbols", "../out.txt", "-k", "function"}, "", []string{"r out.txt"}},
 		{"diff_files", []string{"diff", "a.txt", "sub/b.txt"}, "", []string{"r ws/a.txt", "r ws/sub/b.txt"}},
 		{"diff_stdin", []string{"diff", "-", "a.txt"}, "one", []string{"r ws/a.txt"}},
 		{"diff_folders", []string{"diff", "sub", ".."}, "", []string{"r ws/sub/", "r ./"}},
@@ -147,6 +150,8 @@ func TestCheckHoldsTheCall(t *testing.T) {
 			[]string{"out/secre.txt"}, core.ExitNotFound, "no such file", "secret", nil},
 		{"tree_names_nothing_outside", func(string) []string { return []string{"tree", "../out/inne"} },
 			[]string{"out/inne"}, core.ExitNotFound, "no such file", "inner", nil},
+		{"symbols_names_nothing_outside", func(string) []string { return []string{"symbols", "../out/secre.txt"} },
+			[]string{"out/secre.txt"}, core.ExitNotFound, "no such file", "secret", nil},
 		{"edit_names_nothing_outside", func(string) []string { return []string{"edit", "../out/secre.txt", "--old", "a", "--new", "b"} },
 			[]string{"out/secre.txt"}, core.ExitNotFound, "no such file", "secret", nil},
 	} {
@@ -198,7 +203,7 @@ func TestPathOfAnyLength(t *testing.T) {
 	}
 	for _, p := range []string{strings.Repeat("n/", 1e6) + "x", strings.Repeat("n/", 1e6) + "../../x", dir + strings.Repeat("/.", 1e6) + "/a.txt"} {
 		for _, args := range [][]string{
-			{"read", p}, {"search", "text", p}, {"tree", p}, {"diff", p, "a.txt"}, {"edit", p, "--old", "text", "--new", "x"},
+			{"read", p}, {"search", "text", p}, {"tree", p}, {"symbols", p}, {"diff", p, "a.txt"}, {"edit", p, "--old", "text", "--new", "x"},
 			{"edit", p, "--create", "--new", "x"}, {"edit", "--edits", "@@@ create " + p + "/new\nx"}, {"edit", "a.txt", "--old-file", p, "--new", "x"},
 		} {
 			var codes [2]int

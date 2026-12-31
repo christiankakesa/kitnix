@@ -1,7 +1,7 @@
 # ADR 0003: the commands as a Go package
 
 - **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 and 1, and step 2 for
-  `read`, `search`, `tree`, `edit` and `diff`. The maintainer's answers are in
+  `read`, `search`, `tree`, `edit`, `diff` and `symbols`. The maintainer's answers are in
   [Questions answered](#questions-answered).
 - **In short:** `github.com/christiankakesa/kitnix/kap` lets another Go program call the
   commands in its own process. It is a thin layer over `internal/`, and the host is asked
@@ -228,6 +228,9 @@ It is a permission check, not a sandbox. The documentation will say so first.
 - **A hard link** to a file outside looks like any file inside.
 - **Host names are not resolved.** The check sees `example.com`, not the address behind it. The
   rule of `kx http` stays: a public server cannot redirect to a private address.
+- **The parser of `symbols` reads variables of the host's process.** One of them,
+  `GOTREESITTER_GRAMMARGEN_BLOB_DIR`, names a folder whose grammars it opens past the gate
+  *(measured)*. No call can set it.
 
 ### The environment
 

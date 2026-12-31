@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -27,6 +26,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Command returns the `kx symbols` command.
@@ -43,6 +43,7 @@ func Command() *core.Command {
 			{Name: "no-ignore", Kind: core.Bool, Usage: "do not read .gitignore/.ignore (directories)"},
 		},
 		Examples: []string{"kx symbols main.go", "kx symbols internal -k function -k method --name '^Run'"},
+		Access:   func(in *core.Input) []gate.Access { return in.Access(gate.Read, true, given(in)...) },
 		Run:      run,
 	}
 }
@@ -132,14 +133,14 @@ var hiddenByDefault = map[string]bool{"constant": true, "variable": true}
 // MaxFileSize: larger source files are skipped (generated code, bundles).
 const MaxFileSize = 4 << 20
 
-// Extract returns the outline of one file.
-func Extract(ctx context.Context, osPath, display string) (*File, error) {
+// Extract returns the outline of one file, which it opens with g.
+func Extract(ctx context.Context, g *gate.Gate, osPath, display string) (*File, error) {
 	ext, ok := byExt[strings.ToLower(filepath.Ext(osPath))]
 	if !ok {
 		return nil, core.Errf(core.ExitUsage, "supported: "+strings.Join(Supported(), " "),
 			"%s: no symbol support for this file type", display)
 	}
-	st, err := os.Stat(osPath)
+	st, err := g.Stat(osPath)
 	if err != nil {
 		return nil, core.PathErr(display, err)
 	}
@@ -147,7 +148,7 @@ func Extract(ctx context.Context, osPath, display string) (*File, error) {
 		return nil, core.Errf(core.ExitLimit, "kx search is better suited to very large files",
 			"%s is %s; kx symbols reads files up to %s", display, fsx.HumanSize(st.Size()), fsx.HumanSize(MaxFileSize))
 	}
-	src, err := fsx.ReadFile(osPath, MaxFileSize)
+	src, err := g.ReadFile(osPath, MaxFileSize)
 	if err != nil {
 		return nil, core.PathErr(display, err)
 	}
@@ -212,14 +213,14 @@ type job struct {
 }
 
 // extractAll parses files in parallel and returns them in input order.
-func extractAll(ctx context.Context, jobs []job) []job {
+func extractAll(ctx context.Context, g *gate.Gate, jobs []job) []job {
 	next := make(chan int)
 	var wg sync.WaitGroup
 	for range min(runtime.GOMAXPROCS(0), max(len(jobs), 1)) {
 		wg.Go(func() {
 			for i := range next {
 				if err := core.Guard("kx symbols", func() {
-					jobs[i].file, jobs[i].err = Extract(ctx, jobs[i].osPath, jobs[i].display)
+					jobs[i].file, jobs[i].err = Extract(ctx, g, jobs[i].osPath, jobs[i].display)
 				}); err != nil {
 					jobs[i].file, jobs[i].err = nil, err
 				}
@@ -239,11 +240,16 @@ feed:
 	return jobs
 }
 
-func run(ctx context.Context, in *core.Input) (*core.Result, error) {
-	paths := in.Args
-	if len(paths) == 0 {
-		paths = []string{"."}
+// given are the files and folders that the call names.
+func given(in *core.Input) []string {
+	if len(in.Args) == 0 {
+		return []string{"."}
 	}
+	return in.Args
+}
+
+func run(ctx context.Context, in *core.Input) (*core.Result, error) {
+	paths := given(in)
 	filter, err := newFilter(in)
 	if err != nil {
 		return nil, err
@@ -256,7 +262,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	others := 0 // files found by walking, in no supported language
 	for _, p := range paths {
 		osPath := in.Path(p)
-		st, err := os.Stat(osPath)
+		st, err := in.Gate.Stat(osPath)
 		if err != nil {
 			err = core.PathErr(p, err)
 			firstErr = cmp.Or(firstErr, err)
@@ -270,7 +276,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		opt := fsx.WalkOptions{Hidden: in.Bool("hidden"), NoIgnore: in.Bool("no-ignore"), OnUnreadable: func(rel string, err error) {
 			problems = append(problems, core.AsError(core.PathErr(fsx.Display(p, rel), err)).Msg)
 		}}
-		err = fsx.Walk(ctx, osPath, opt, func(e fsx.Entry) error {
+		err = in.Gate.Walk(ctx, osPath, opt, func(e fsx.Entry) error {
 			if e.Dir {
 				return nil
 			}
@@ -296,7 +302,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		walked = true
 	}
 	var files []*File
-	for _, r := range extractAll(ctx, jobs) {
+	for _, r := range extractAll(ctx, in.Gate, jobs) {
 		if r.err != nil {
 			if r.explicit {
 				firstErr = cmp.Or(firstErr, r.err)
