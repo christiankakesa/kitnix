@@ -4,6 +4,7 @@ package fsx
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -44,7 +45,7 @@ func (l *LinksOut) LeadOut(e Entry, display string) bool {
 		return false
 	}
 	l.start()
-	target, err := realPath(e.Path)
+	target, err := RealPath(e.Path)
 	if err == nil {
 		if there, err := os.Stat(target); err != nil || !os.SameFile(st, there) {
 			target = "" // the path of another file, as with links in /proc
@@ -61,6 +62,16 @@ func (l *LinksOut) LeadOut(e Entry, display string) bool {
 	return true
 }
 
+// ToNoFile reports whether e is a link to a folder or to nothing: there is no file to
+// open, wherever it leads.
+func (l *LinksOut) ToNoFile(e Entry) bool {
+	if e.D.Type()&fs.ModeSymlink == 0 {
+		return false
+	}
+	st, err := os.Stat(e.Path)
+	return errors.Is(err, fs.ErrNotExist) || err == nil && st.IsDir()
+}
+
 // start reads what is needed to judge links: most folders have none.
 func (l *LinksOut) start() {
 	if l.inside != nil {
@@ -72,7 +83,7 @@ func (l *LinksOut) start() {
 			l.named = append(l.named, st)
 		}
 	}
-	if dir, err := realPath(l.dir); err == nil {
+	if dir, err := RealPath(l.dir); err == nil {
 		l.dir = dir
 	}
 }
@@ -130,10 +141,10 @@ func (l *LinksOut) show(target string) string {
 	return filepath.ToSlash(target)
 }
 
-// realPath is path from the root of the file system, without links. A relative
+// RealPath is path from the root of the file system, without links. A relative
 // path is resolved before it is joined to the working folder: that one can be
 // given as a link, and then a .. does not go up from its text.
-func realPath(path string) (string, error) {
+func RealPath(path string) (string, error) {
 	real, err := filepath.EvalSymlinks(cmp.Or(path, "."))
 	if err != nil {
 		return "", err

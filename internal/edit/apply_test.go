@@ -12,12 +12,12 @@ import (
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/core"
-	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
-// three returns a folder with the files a, b and c, and the targets of a patch
-// that changes all three and creates d/new.
-func three(t *testing.T) (string, []*target) {
+// three returns a folder with the files a, b and c, the targets of a patch that
+// changes all three and creates d/new, and a gate that lets through no more.
+func three(t *testing.T) (string, *gate.Gate, []*target) {
 	t.Helper()
 	dir := t.TempDir()
 	text := "@@@ create d/new\nx\n"
@@ -31,11 +31,18 @@ func three(t *testing.T) (string, []*target) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts, err := check(&core.Input{Dir: dir}, sections)
+	in := &core.Input{Dir: dir}
+	in.Gate = gate.Hold(t.Context(), dir, in.Access(gate.Write, false, "a", "b", "c", "d/new"))
+	in.Gate.Seen = func(k gate.Kind, target string, ok bool) {
+		if !ok {
+			t.Errorf("the gate refused %s (%d)", target, k)
+		}
+	}
+	ts, err := check(in, sections)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return dir, ts
+	return dir, in.Gate, ts
 }
 
 // state lists the files as "a=old b=new …", temporary files and folders included.
@@ -61,8 +68,8 @@ func state(t *testing.T, dir string) string {
 }
 
 func TestCommit(t *testing.T) {
-	dir, ts := three(t)
-	if err := commit(ts); err != nil {
+	dir, g, ts := three(t)
+	if err := commit(g, ts); err != nil {
 		t.Fatal(err)
 	}
 	if got := state(t, dir); got != "a=new b=new c=new d/ new=x" {
@@ -74,15 +81,15 @@ func TestCommit(t *testing.T) {
 }
 
 func TestCommitSwapFails(t *testing.T) {
-	dir, ts := three(t)
-	defer func() { rename = fsx.Rename }()
-	rename = func(from, to string) error {
+	dir, g, ts := three(t)
+	defer func() { rename = (*gate.Gate).Rename }()
+	rename = func(g *gate.Gate, from, to string) error {
 		if filepath.Base(to) == "c" {
 			return errors.New("locked")
 		}
-		return fsx.Rename(from, to)
+		return g.Rename(from, to)
 	}
-	err := commit(ts)
+	err := commit(g, ts)
 	if err == nil || !strings.Contains(err.Error(), "no file was changed") {
 		t.Errorf("error: %v", err)
 	}
@@ -92,17 +99,17 @@ func TestCommitSwapFails(t *testing.T) {
 }
 
 func TestCommitRestoreFails(t *testing.T) {
-	dir, ts := three(t)
-	defer func() { rename = fsx.Rename }()
+	dir, g, ts := three(t)
+	defer func() { rename = (*gate.Gate).Rename }()
 	failing := false
-	rename = func(from, to string) error {
+	rename = func(g *gate.Gate, from, to string) error {
 		failing = failing || filepath.Base(to) == "c"
 		if failing && filepath.Base(to) != "b" {
 			return errors.New("locked")
 		}
-		return fsx.Rename(from, to)
+		return g.Rename(from, to)
 	}
-	e := core.AsError(commit(ts))
+	e := core.AsError(commit(g, ts))
 	if e.Code != core.ExitFailed || !strings.Contains(e.Msg, "cannot restore:\n  a: has the new text (locked)") || strings.Contains(e.Msg, "  b:") {
 		t.Errorf("exit %d: %s", e.Code, e.Msg)
 	}
@@ -112,11 +119,11 @@ func TestCommitRestoreFails(t *testing.T) {
 }
 
 func TestCommitFileChangedMeanwhile(t *testing.T) {
-	dir, ts := three(t)
+	dir, g, ts := three(t)
 	if err := os.WriteFile(filepath.Join(dir, "b"), []byte("other\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	e := core.AsError(commit(ts))
+	e := core.AsError(commit(g, ts))
 	if e.Code != core.ExitPrecondition || !strings.Contains(e.Msg, "b was changed by another program meanwhile; no file was changed") {
 		t.Errorf("exit %d: %s", e.Code, e.Msg)
 	}
@@ -127,18 +134,18 @@ func TestCommitFileChangedMeanwhile(t *testing.T) {
 
 // A change by another program after the swap is not thrown away.
 func TestCommitRestoreKeepsOthersChanges(t *testing.T) {
-	dir, ts := three(t)
-	defer func() { rename = fsx.Rename }()
-	rename = func(from, to string) error {
+	dir, g, ts := three(t)
+	defer func() { rename = (*gate.Gate).Rename }()
+	rename = func(g *gate.Gate, from, to string) error {
 		if filepath.Base(to) == "c" {
 			if err := os.WriteFile(filepath.Join(dir, "a"), []byte("other\n"), 0o644); err != nil {
 				t.Error(err)
 			}
 			return errors.New("locked")
 		}
-		return fsx.Rename(from, to)
+		return g.Rename(from, to)
 	}
-	if e := core.AsError(commit(ts)); e.Code != core.ExitFailed || !strings.Contains(e.Msg, "  a: has the new text, and changes") {
+	if e := core.AsError(commit(g, ts)); e.Code != core.ExitFailed || !strings.Contains(e.Msg, "  a: has the new text, and changes") {
 		t.Errorf("exit %d: %s", e.Code, e.Msg)
 	}
 	if got := state(t, dir); got != "a=other b=old c=old" {
@@ -148,14 +155,14 @@ func TestCommitRestoreKeepsOthersChanges(t *testing.T) {
 
 // A file that appears after the check is never overwritten.
 func TestCommitCreateTaken(t *testing.T) {
-	dir, ts := three(t)
+	dir, g, ts := three(t)
 	if err := os.MkdirAll(filepath.Join(dir, "d"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "d", "new"), []byte("mine\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if e := core.AsError(commit(ts)); e.Code != core.ExitPrecondition || !strings.Contains(e.Msg, "already exists; no file was changed") {
+	if e := core.AsError(commit(g, ts)); e.Code != core.ExitPrecondition || !strings.Contains(e.Msg, "already exists; no file was changed") {
 		t.Errorf("exit %d: %s", e.Code, e.Msg)
 	}
 	if got := state(t, dir); got != "a=old b=old c=old d/ new=mine" {

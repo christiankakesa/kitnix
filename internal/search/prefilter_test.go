@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // The whole-file prefilter only saves time: with and without it, the same
@@ -27,9 +29,12 @@ func TestPrefilterChangesNothing(t *testing.T) {
 		if err := os.WriteFile(p, []byte(b.String()), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		o := Options{Pattern: regexp.MustCompile(patterns[i%len(patterns)]), MaxPerFile: 100}
+		o := Options{Pattern: regexp.MustCompile(patterns[i%len(patterns)]), MaxPerFile: 100, Gate: gate.Free(false)}
 		with := scanFile(job{osPath: p}, o, prefilter(o.Pattern))
 		without := scanFile(job{osPath: p}, o, nil)
+		if without.err != nil {
+			t.Fatal(without.err)
+		}
 		if !reflect.DeepEqual(with, without) {
 			t.Fatalf("round %d: %s on %q: %+v with the prefilter, %+v without", i, o.Pattern, b.String(), with.file, without.file)
 		}

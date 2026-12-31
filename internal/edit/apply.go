@@ -3,7 +3,6 @@
 package edit
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // target is one file that a patch changes or creates.
@@ -59,12 +59,12 @@ func runPatch(ctx context.Context, in *core.Input, raw string) (*core.Result, er
 	}
 	for _, t := range targets {
 		if t.changed() && !t.create {
-			t.notes = fileNotes(t.name, t.path)
+			t.notes = fileNotes(in.Gate, t.name, t.path)
 		}
 	}
 	dry := in.Bool("dry-run")
 	if !dry {
-		if err := commit(targets); err != nil {
+		if err := commit(in.Gate, targets); err != nil {
 			return nil, err
 		}
 	}
@@ -132,28 +132,41 @@ func check(in *core.Input, sections []section) ([]*target, error) {
 		"%d of %d edits failed, nothing was written (lines are those of the edits)\n%s", n, parts, strings.Join(failed, "\n"))
 }
 
+// osPath is the path that the file of a section is opened with. That of a new file
+// is cleaned, as it is compared with the others.
+func (s section) osPath(in *core.Input) string {
+	p := in.Path(s.path)
+	if !s.create {
+		return p
+	}
+	if plain, err := fsx.PlainPath(p); err == nil {
+		return plain
+	}
+	return filepath.Clean(p)
+}
+
 // open reads the file of a section, or returns its target when an earlier
 // section already has the file.
 func open(in *core.Input, s section, seen []*target) (*target, error) {
-	p := in.Path(s.path)
+	p := s.osPath(in)
 	if s.create {
 		exists := core.Errf(core.ExitPrecondition, "choose another name, or change the file with @@@ file", "%s already exists", s.path)
-		if _, err := os.Lstat(p); err == nil {
+		if _, err := in.Gate.Lstat(p); err == nil {
 			return nil, exists
 		}
 		for _, t := range seen {
-			if t.create && t.path == filepath.Clean(p) {
+			if t.create && t.path == p {
 				return nil, core.Errf(core.ExitPrecondition, "put its whole text under one @@@ create", "%s is created twice", s.path)
 			}
 		}
-		return &target{name: s.path, path: filepath.Clean(p), create: true, after: s.text}, nil
+		return &target{name: s.path, path: p, create: true, after: s.text}, nil
 	}
 	// Write through symlinks, as fsx.WriteFileAtomic does.
-	real, err := filepath.EvalSymlinks(p)
+	real, err := in.Gate.EvalSymlinks(p)
 	if err != nil {
 		return nil, core.PathErr(s.path, err)
 	}
-	info, err := os.Stat(real)
+	info, err := in.Gate.Stat(real)
 	if err != nil {
 		return nil, core.PathErr(s.path, err)
 	}
@@ -164,7 +177,7 @@ func open(in *core.Input, s section, seen []*target) (*target, error) {
 			return t, nil
 		}
 	}
-	data, err := fsx.ReadFile(real, maxFile)
+	data, err := in.Gate.ReadFile(real, maxFile)
 	if err != nil {
 		return nil, core.PathErr(s.path, err)
 	}
@@ -175,28 +188,28 @@ func open(in *core.Input, s section, seen []*target) (*target, error) {
 }
 
 // rename is replaced by tests.
-var rename = fsx.Rename
+var rename = (*gate.Gate).Rename
 
 // commit writes all targets or none. Everything that usually fails (a full
 // disk, a read-only folder) fails while the new contents are staged next to
 // the files. If a swap fails after that, the files already swapped are
 // restored.
-func commit(targets []*target) error {
+func commit(g *gate.Gate, targets []*target) error {
 	var dirs []string // made for new files, outermost first
 	var done []*target
 	undo := func(name string, cause error) error {
 		var broken []string
 		for i := len(done) - 1; i >= 0; i-- {
-			if err := restore(done[i]); err != nil {
+			if err := restore(g, done[i]); err != nil {
 				broken = append(broken, fmt.Sprintf("  %s: %v", done[i].name, err))
 			}
 		}
 		for _, t := range targets {
 			if t.tmp != "" {
-				_ = fsx.Remove(t.tmp)
+				_ = g.Remove(t.tmp)
 			}
 		}
-		fsx.RemoveFolders(dirs)
+		g.RemoveFolders(dirs)
 		if len(broken) > 0 {
 			return core.Errf(core.ExitFailed, "look at these files; all the others are as they were",
 				"cannot write %s (%v), and cannot restore:\n%s", name, cause, strings.Join(broken, "\n"))
@@ -214,7 +227,7 @@ func commit(targets []*target) error {
 			continue
 		}
 		if t.create {
-			made, err := fsx.MakeFolders(filepath.Dir(t.path))
+			made, err := g.MakeFolders(filepath.Dir(t.path))
 			dirs = append(dirs, made...)
 			if err != nil {
 				return undo(t.name, err)
@@ -224,13 +237,13 @@ func commit(targets []*target) error {
 		if !t.create {
 			perm = t.info.Mode().Perm()
 		}
-		tmp, err := fsx.Stage(t.path, []byte(t.after), perm)
+		tmp, err := g.Stage(t.path, []byte(t.after), perm)
 		if err != nil {
 			return undo(t.name, err)
 		}
 		t.tmp = tmp
 		if !t.create {
-			if err := os.Chmod(tmp, perm); err != nil {
+			if err := g.Chmod(tmp, perm); err != nil {
 				return undo(t.name, err)
 			}
 		}
@@ -239,11 +252,11 @@ func commit(targets []*target) error {
 		if t.create {
 			continue
 		}
-		now, err := os.ReadFile(t.path)
+		same, err := has(g, t.path, t.before)
 		if err != nil {
 			return undo(t.name, err)
 		}
-		if !bytes.Equal(now, t.before) {
+		if !same {
 			return undo(t.name, changedMeanwhile(t.name, "all the edits"))
 		}
 	}
@@ -251,7 +264,7 @@ func commit(targets []*target) error {
 		if !t.changed() {
 			continue
 		}
-		if err := swap(t); err != nil {
+		if err := swap(g, t); err != nil {
 			return undo(t.name, err)
 		}
 		t.tmp = ""
@@ -263,54 +276,54 @@ func commit(targets []*target) error {
 // swap puts the staged content in place. A new file never replaces one that
 // appeared meanwhile: a link fails if the name is taken. Where the file system
 // has no links, an empty file takes the name first.
-func swap(t *target) error {
+func swap(g *gate.Gate, t *target) error {
 	if !t.create {
-		return rename(t.tmp, t.path)
+		return rename(g, t.tmp, t.path)
 	}
 	taken := core.Errf(core.ExitPrecondition, "choose another name, or change the file with @@@ file", "%s already exists", t.name)
-	err := os.Link(t.tmp, t.path)
+	err := g.Link(t.tmp, t.path)
 	if err == nil {
-		_ = fsx.Remove(t.tmp)
+		_ = g.Remove(t.tmp)
 		return nil
 	}
 	if errors.Is(err, fs.ErrExist) {
 		return taken
 	}
-	f, err := os.OpenFile(t.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := g.Create(t.path)
 	if errors.Is(err, fs.ErrExist) {
 		return taken
 	}
 	if err != nil {
 		return err
 	}
-	if err = errors.Join(f.Close(), rename(t.tmp, t.path)); err != nil {
-		_ = fsx.Remove(t.path)
+	if err = errors.Join(f.Close(), rename(g, t.tmp, t.path)); err != nil {
+		_ = g.Remove(t.path)
 	}
 	return err
 }
 
 // restore undoes swap, unless another program wrote to the file since.
-func restore(t *target) error {
-	now, err := os.ReadFile(t.path)
+func restore(g *gate.Gate, t *target) error {
+	same, err := has(g, t.path, []byte(t.after))
 	if err != nil {
 		return err
 	}
-	if string(now) != t.after {
+	if !same {
 		return errors.New("has the new text, and changes by another program")
 	}
 	if t.create {
-		if err := fsx.Remove(t.path); err != nil {
+		if err := g.Remove(t.path); err != nil {
 			return fmt.Errorf("is created (%w)", err)
 		}
 		return nil
 	}
-	tmp, err := fsx.Stage(t.path, t.before, t.info.Mode().Perm())
+	tmp, err := g.Stage(t.path, t.before, t.info.Mode().Perm())
 	if err == nil {
-		if err = os.Chmod(tmp, t.info.Mode().Perm()); err == nil {
-			err = rename(tmp, t.path)
+		if err = g.Chmod(tmp, t.info.Mode().Perm()); err == nil {
+			err = rename(g, tmp, t.path)
 		}
 		if err != nil {
-			_ = fsx.Remove(tmp)
+			_ = g.Remove(tmp)
 		}
 	}
 	if err != nil {

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/christiankakesa/kitnix/internal/core"
-	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // heading is a Markdown heading and the last line of its section: the one
@@ -151,11 +150,11 @@ func section(in *core.Input) (*core.Result, error) {
 	case in.IsSet("lines") || in.Offset > 0:
 		return nil, core.UsageErr("use one of them", "--section already picks the lines; it does not go with --lines or --offset")
 	}
-	// Read reports a missing, binary or directory path as usual.
-	if _, err := Read(in.Path(name), name, Range{Start: 1, End: 1}, 1); err != nil {
+	// readFile reports a missing, binary or directory path as usual.
+	if _, err := readFile(in, name, Range{Start: 1, End: 1}, 1, nil); err != nil {
 		return nil, err
 	}
-	f, err := fsx.Open(in.Path(name))
+	f, err := in.Gate.Open(in.Path(name))
 	if err != nil {
 		return nil, core.PathErr(name, err)
 	}

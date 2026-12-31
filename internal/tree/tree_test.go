@@ -221,6 +221,30 @@ func TestLinkedFolder(t *testing.T) {
 	}
 }
 
+// link/.. is the folder that holds the target of the link, not the one that holds
+// the link: files with the same names there are others.
+func TestFolderUpFromALink(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"ws/same.txt", "other/same.txt", "other/sub/x.md"} {
+		p := filepath.Join(dir, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(dir, "ws", "link")
+	if err := os.Symlink(filepath.Join("..", "other", "sub"), link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	up := link + string(filepath.Separator) + ".."
+	o := testutil.Exec(t, app.Registry(), dir, "tree", "-g", "*.txt", "ws", up)
+	if !strings.HasPrefix(o.Stdout, "2 files") {
+		t.Errorf("exit %d, want both files:\n%s%s", o.Code, o.Stdout, o.Stderr)
+	}
+}
+
 // The default --max-entries keeps a tree short: no hint leads past it.
 func TestDefaultMaxEntriesEnds(t *testing.T) {
 	dir := t.TempDir()

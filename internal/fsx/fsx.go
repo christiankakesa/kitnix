@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -78,9 +79,84 @@ func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
 	return err
 }
 
+// Split is a path as its folder and its last part, which is empty for a root and for
+// ".". The folder is not cleaned, as by filepath.Dir: that of link/../a is link/.., the
+// folder that holds the target of the link, and not the one that holds the link.
+func Split(path string) (dir, base string) {
+	if path == "." {
+		return path, ""
+	}
+	first := len(filepath.VolumeName(path)) + 1
+	trim := func(p string) string {
+		for len(p) > first && os.IsPathSeparator(p[len(p)-1]) {
+			p = p[:len(p)-1]
+		}
+		return p
+	}
+	dir, base = filepath.Split(trim(path))
+	if dir == "" && base != "" {
+		dir = "."
+	}
+	return trim(dir), base
+}
+
+// MkdirAll is os.MkdirAll, but where a does not exist, a/.. is no folder either:
+// os.MkdirAll makes a on the way.
+func MkdirAll(dir string, perm fs.FileMode) error {
+	dir, err := PlainPath(dir)
+	if err != nil {
+		return err
+	}
+	return os.MkdirAll(dir, perm)
+}
+
+// TooLong is the error of the system for a path that it does not take: more than 4095
+// bytes on Linux, 1023 on macOS, and 32767 characters on Windows. To look at such a path
+// part by part could take minutes, and to make its folders would stop half way.
+func TooLong(path string) error {
+	limit := 4095
+	switch runtime.GOOS {
+	case "darwin":
+		limit = 1023
+	case "windows":
+		limit = 3 * 32767
+	}
+	if len(path) > limit {
+		return syscall.ENAMETOOLONG
+	}
+	return nil
+}
+
+// PlainPath is a path that stays right when it is cleaned, as PlainRoot for a folder,
+// but of something that need not exist. It is an error to go up from what does not.
+func PlainPath(path string) (string, error) {
+	if err := TooLong(path); err != nil {
+		return "", err
+	}
+	clean := filepath.Clean(path)
+	if runtime.GOOS == "windows" || ups(filepath.ToSlash(clean)) == ups(filepath.ToSlash(path)) {
+		return clean, nil
+	}
+	parts := strings.SplitAfter(path, "/")
+	rest := len(parts) // what comes after the last .. can be cleaned
+	for strings.TrimSuffix(parts[rest-1], "/") != ".." {
+		rest--
+	}
+	up := strings.Join(parts[:rest], "")
+	st, err := os.Stat(up)
+	if err != nil {
+		return "", err
+	}
+	real, err := PlainRoot(up, st)
+	return filepath.Join(real, strings.Join(parts[rest:], "")), err
+}
+
 // MakeFolders is os.MkdirAll that returns the folders it made, outermost
 // first, for RemoveFolders. It returns them with an error, too.
 func MakeFolders(dir string) (made []string, err error) {
+	if err := TooLong(dir); err != nil {
+		return nil, err
+	}
 	var missing []string
 	for d := dir; ; d = filepath.Dir(d) {
 		if _, err := os.Stat(d); err == nil || !errors.Is(err, fs.ErrNotExist) || d == filepath.Dir(d) {

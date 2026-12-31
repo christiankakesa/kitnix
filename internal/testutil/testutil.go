@@ -79,10 +79,11 @@ func Copy(t testing.TB, name string) string {
 	return dst
 }
 
-// Exec runs a kx command line in dir, as the CLI would.
+// Exec runs a kx command line in dir, as the CLI would, but holds it to what it
+// declares.
 func Exec(t testing.TB, reg *core.Registry, dir string, args ...string) core.Outcome {
 	t.Helper()
-	return core.Exec(context.Background(), reg, args, core.Env{Dir: dir, Mode: core.ModeCLI, Stdin: strings.NewReader("")})
+	return Held(t, reg, args, core.Env{Dir: dir, Mode: core.ModeCLI, Stdin: strings.NewReader("")})
 }
 
 // Transcript formats an outcome for a golden file: the command, stdout,
@@ -140,19 +141,62 @@ type Case struct {
 	Stdin string // fed to the command
 }
 
+// clone copies a folder, with the times of the files.
+func clone(t testing.TB, from, to string) {
+	t.Helper()
+	if err := os.CopyFS(to, os.DirFS(from)); err != nil {
+		t.Fatal(err)
+	}
+	err := filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		st, err := d.Info()
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(from, p)
+		if err != nil {
+			return err
+		}
+		return os.Chtimes(filepath.Join(to, rel), st.ModTime(), st.ModTime())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // RunGolden runs each case in dir and compares its transcript with a golden file.
-// mask, if non-nil, normalises volatile output first.
+// mask, if non-nil, normalises volatile output first. A command that declares what
+// it touches runs once more, in a copy of dir and held to that, with the same result.
 func RunGolden(t *testing.T, reg *core.Registry, dir string, cases []Case, mask func(string) string) {
 	t.Helper()
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
-			o := core.Exec(context.Background(), reg, c.Args, core.Env{Dir: dir, Mode: core.ModeCLI, Stdin: strings.NewReader(c.Stdin)})
-			out := Transcript(c.Args, o)
-			out = strings.ReplaceAll(out, dir, "$SAMPLE")
-			if mask != nil {
-				out = mask(out)
+			env := func(dir string) core.Env {
+				return core.Env{Dir: dir, Mode: core.ModeCLI, Stdin: strings.NewReader(c.Stdin)}
 			}
-			Golden(t, c.Name, out)
+			transcript := func(dir string, o core.Outcome) string {
+				out := strings.ReplaceAll(Transcript(c.Args, o), dir, "$SAMPLE")
+				if mask != nil {
+					out = mask(out)
+				}
+				return out
+			}
+			again := ""
+			cmd := reg.Get(c.Args[0])
+			if cmd != nil && cmd.Access != nil {
+				again = filepath.Join(t.TempDir(), "again")
+				clone(t, dir, again)
+			}
+			want := transcript(dir, core.Exec(context.Background(), reg, c.Args, env(dir)))
+			Golden(t, c.Name, want)
+			if again == "" {
+				return
+			}
+			if got := transcript(again, Held(t, reg, c.Args, env(again))); got != want {
+				t.Errorf("held to what it declares, the output differs:\n--- free\n%s--- held\n%s", want, got)
+			}
 		})
 	}
 }

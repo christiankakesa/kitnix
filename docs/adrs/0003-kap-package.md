@@ -1,7 +1,8 @@
 # ADR 0003: the commands as a Go package
 
-- **Status:** accepted, 2026-12-30. Built so far: [step](#steps) 0. The maintainer's answers
-  are in [Questions answered](#questions-answered).
+- **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 and 1, and step 2 for
+  `read`, `search`, `tree`, `edit` and `diff`. The maintainer's answers are in
+  [Questions answered](#questions-answered).
 - **In short:** `github.com/christiankakesa/kitnix/kap` lets another Go program call the
   commands in its own process. It is a thin layer over `internal/`, and the host is asked
   before a command touches anything. `kx` stays as it is, but for two fixes: links that lead
@@ -175,9 +176,12 @@ type Access struct {
 - **An error refuses the call.** The model sees its text, with exit code 4, and does not learn
   whether the file exists.
 - **`Inside` is worked out by kap**, so that no host compares strings: links, `..` and file
-  systems that ignore case are easy to get wrong.
+  systems that ignore case are easy to get wrong. It is only said when it is certain: a path that
+  leads nowhere, or that the system does not let us follow, is not `Inside`. The same goes for one
+  that takes more than 4,096 looks at files: links with long texts could keep the check busy for long.
 - **A file that does not exist yet** has the real path of the nearest folder that does, and the rest
-  of the name as given.
+  of the name as given. A link to nothing has the place where it leads: it can come alive during a call.
+- **What was checked is what is opened**: a call that is held opens the real path, not the one given.
 - **A host must refuse a `Kind` it does not know.** Later versions may add some.
 
 Two things work together. [Question 1](#questions-answered) has the reasons.
@@ -209,7 +213,7 @@ once for each link.
 | The log of a long `run` or `ws`, outside `Dir`; the oldest are deleted | Not declared: it is kap's own file. Reading it back is declared, and is `Inside` |
 | A folder for whisper.cpp, and on Windows the locks of `edit`, both in the temporary folder | Not declared: kap's own files, and nothing of them is shown |
 | Temporary files beside a file that is written, and folders missing on the way to it | Part of the declared write |
-| `.gitignore` and `.git/info/exclude` above the folder | Not declared: they decide which names are shown, and nothing of them is |
+| `.gitignore` and `.git/info/exclude` above the folder, and ignore files that are links | Not declared: they decide which names are shown, and nothing of them is |
 | Names like the missing one ("did you mean") | Only from a folder that is `Inside` or was allowed as a tree |
 | ffmpeg and whisper.cpp | `Run`, with the path that was found |
 
@@ -334,6 +338,9 @@ Effort as in the [roadmap](../roadmap.md): S is one small pull request, M a few,
 
 Step 2 is one pull request for each aspect, not one for all. The hints of [question 4](#questions-answered)
 follow after step 3, as a change of their own.
+
+*Measured* for the first of them, on 12,000 files: `search` and `tree` of `kx` are not slower. A
+`search` that is held to its declaration takes about 3% longer than one that is not.
 
 **Stop and think again** if step 2 makes `search` or `tree` on a large project more than 5% slower,
 or if a command needs an access that it cannot name before it runs, other than those above.

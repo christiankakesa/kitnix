@@ -32,11 +32,19 @@ input and render the result, so all three print the same text.
 Layout: `cmd/kx` (entry point), `internal/core` (command contract, parsing,
 rendering, exit codes), `internal/{cli,mcpserver,script}` (the three modes),
 `internal/tooldesc` (the commands as tools for a model),
-`internal/<command>` (one package per command), `internal/{fsx,gitignore,exttool}`
+`internal/<command>` (one package per command), `internal/gate` (the way of a
+command to the files), `internal/{fsx,gitignore,exttool}`
 (shared helpers), `testdata/` (test trees and fixtures; `testdata/libwebp`
 is generated), `ci/` (the development image, CI script and Go tools:
 notices, release archives, WebP fixtures, a file server for the installer
 tests), `install.sh` and `install.ps1`, `bench/`.
+
+A command says what a call will touch (`Command.Access`) and opens files only
+with `Input.Gate`, never with `os` or `fsx`. In kx the gate lets everything
+through. Another program that calls the commands can ask its user first, and the
+gate then holds the call to what was allowed ([ADR 0003](adrs/0003-kap-package.md)).
+The tests run every command both ways and fail if it touches more than it says, or
+less. So far this is so for `read`, `search`, `tree`, `edit` and `diff`.
 
 ## Test
 

@@ -10,16 +10,16 @@ import (
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // The bound of what a script gets whole counts the lines taken, not the file.
 func TestReadFileRoom(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "a.txt")
-	if err := os.WriteFile(p, []byte(strings.Repeat("0123456789\n", 100)), 0o644); err != nil {
+	in := &core.Input{Dir: t.TempDir(), Gate: gate.Free(false)}
+	if err := os.WriteFile(filepath.Join(in.Dir, "a.txt"), []byte(strings.Repeat("0123456789\n", 100)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	long := filepath.Join(t.TempDir(), "long.txt")
-	if err := os.WriteFile(long, []byte(strings.Repeat(strings.Repeat("x", 100)+"\n", 3)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(in.Dir, "long.txt"), []byte(strings.Repeat(strings.Repeat("x", 100)+"\n", 3)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// A line that takes the place of another in the last lines is whole, or an
@@ -27,7 +27,7 @@ func TestReadFileRoom(t *testing.T) {
 	for room := 90; room < 260; room++ {
 		for last := 1; last <= 2; last++ {
 			left := room
-			f, err := readFile(long, "long.txt", Range{Start: 1, Last: last}, 1<<30, &left)
+			f, err := readFile(in, "long.txt", Range{Start: 1, Last: last}, 1<<30, &left)
 			if fits := room >= last*(100+16); fits != (err == nil) {
 				t.Errorf("room %d, last %d: error %v", room, last, err)
 			}
@@ -52,7 +52,7 @@ func TestReadFileRoom(t *testing.T) {
 		{"the last lines", Range{Start: 1, Last: 10}, 11 * line, 10},
 	} {
 		room := c.room
-		f, err := readFile(p, "a.txt", c.rng, 1<<30, &room)
+		f, err := readFile(in, "a.txt", c.rng, 1<<30, &room)
 		var e *core.Error
 		switch {
 		case c.want < 0 && (!errors.As(err, &e) || e.Code != core.ExitLimit):

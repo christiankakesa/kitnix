@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // The limit of the walk is for all folders together, and a folder that was not
@@ -53,7 +54,7 @@ func TestWalkLimit(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				in.Dir = dir
+				in.Dir, in.Gate = dir, gate.Free(false)
 				res, err := list(in, tt.limit)
 				if err != nil {
 					t.Fatal(err)
