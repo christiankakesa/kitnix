@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -96,7 +97,7 @@ func Probe(ctx context.Context, g *gate.Gate, path, display string) (*Info, erro
 	if err != nil {
 		var ke *core.Error
 		if errors.As(err, &ke) && ke.Code == core.ExitFailed {
-			why := strings.TrimPrefix(ke.Msg, "ffprobe failed: ")
+			why := strings.TrimPrefix(ke.Msg, filepath.Base(ffprobe)+" failed: ")
 			why = strings.TrimPrefix(why, fileArg(path)+": ") // the path is already in the message
 			return nil, core.Errf(core.ExitPrecondition, "", "%s: not a media file ffprobe can read (%s)", display, why)
 		}

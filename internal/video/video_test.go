@@ -656,7 +656,7 @@ func TestToolThatDoesNotStart(t *testing.T) {
 	}
 	t.Setenv("KX_FFPROBE", filepath.Join(dir, name))
 	o := testutil.Exec(t, app.Registry(), dir, "video", "info", "a.mp4")
-	if o.Code == 0 || !strings.Contains(o.Stderr, filepath.Join(dir, name)) { // the reason names it
+	if o.Code == 0 || strings.Contains(o.Stderr, "failed: ") || !strings.Contains(o.Stderr, filepath.Join(filepath.Base(dir), name)) { // the reason names it
 		t.Errorf("exit %d, %q", o.Code, o.Stderr)
 	}
 }
