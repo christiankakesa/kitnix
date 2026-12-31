@@ -123,7 +123,7 @@ func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*
 		cmd.Err = &fs.PathError{Op: "fork/exec", Path: name, Err: errors.New("the system starts " + filepath.Base(found))}
 	}
 	if ext := filepath.Ext(at); strings.EqualFold(ext, ".bat") || strings.EqualFold(ext, ".cmd") {
-		cmd.Args[0] = at // Windows has cmd run it, which takes the file from the command line
+		setBatchLine(cmd, at)
 	}
 	return cmd, nil
 }

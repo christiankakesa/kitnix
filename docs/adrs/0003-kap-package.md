@@ -232,9 +232,11 @@ It is a permission check, not a sandbox. The documentation will say so first.
   This is also true of ffmpeg.
 - **It is not proof against a program that runs at the same time** and replaces a file or a folder
   between the check and the opening or the start.
-- **On Windows, a batch file can take an argument for more than that.** `cmd` runs it, and has rules
-  of its own for a command line ([os/exec](https://pkg.go.dev/os/exec#Command)). The check sees the
-  arguments as they are given.
+- **On Windows, an argument of a batch file can start another program.** `cmd` runs the file, and
+  has rules of its own for a command line ([os/exec](https://pkg.go.dev/os/exec#Command)): after
+  `tool.bat "x&ver"` it runs `ver`, too *(measured)*. The check sees the arguments as they are given. A
+  host that allows a `.bat` or `.cmd` file has to look at them, or refuse those with `&`, `|`, `<`,
+  `>`, `^`, `%` or `"`. The path of the file has no such effect.
 - **A hard link** to a file outside looks like any file inside.
 - **A file system can show each process something else**, as one made with FUSE can. The check knows
   this of `/proc` and `/dev/fd` only.

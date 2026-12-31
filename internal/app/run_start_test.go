@@ -171,6 +171,48 @@ func TestRunHeldAsFree(t *testing.T) {
 	}
 }
 
+// A folder can have signs in its name that mean something to a shell. On Windows one takes
+// part in the start of each batch file. The program that was told is started all the same,
+// with the arguments that it gets from kx.
+func TestRunInAFolderWithSigns(t *testing.T) {
+	file, text := "tool", "#!/bin/sh\necho \"started $*\"\n"
+	if runtime.GOOS == "windows" {
+		file, text = "tool.bat", "@echo started %*\r\n"
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{"plain", "my dir", "a&echo other&b", "a b&echo other", "50%OS%", "%cd%", "(x)", "a^b", "a,b;c=d", "it's"} {
+		t.Run(folder, func(t *testing.T) {
+			dir := filepath.Join(root, folder)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{nil, {"a", "b c"}, {`say "hi"`, ""}, {"%OS%", "100%"}, {"a^b", "x & y"}} {
+				var got [2]core.Outcome
+				var told gate.Access
+				check := func(_ context.Context, g *gate.Gate) error { told = g.Accesses()[0]; return nil }
+				call := append([]string{"run", "--", filepath.FromSlash("./tool")}, args...)
+				for i, env := range []core.Env{{}, {Check: check}} {
+					env.Dir = dir
+					got[i] = core.Exec(t.Context(), app.Registry(), call, env)
+					got[i].Stdout = testutil.Mask(got[i].Stdout, `in [0-9.]+m?s`, "in 0ms")
+				}
+				if want := filepath.Join(dir, file); told.Target != want {
+					t.Errorf("%q: told %s, want %s", args, told.Target, want)
+				}
+				if got[0] != got[1] || !strings.Contains(got[1].Stdout, "started") {
+					t.Errorf("%q: exit %d\n%s%s--- with a check: exit %d\n%s%s", args, got[0].Code, got[0].Stdout, got[0].Stderr, got[1].Code, got[1].Stdout, got[1].Stderr)
+				}
+			}
+		})
+	}
+}
+
 // Whoever is asked can cut or hide what it is shown, for its log. The program still gets
 // what the call said.
 func TestCheckCannotChangeTheArguments(t *testing.T) {

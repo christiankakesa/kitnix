@@ -15,6 +15,9 @@ func setProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
+// setBatchLine is for Windows: no other system has batch files.
+func setBatchLine(*exec.Cmd, string) {}
+
 func killTree(cmd *exec.Cmd) error {
 	if cmd.Process == nil {
 		return nil
