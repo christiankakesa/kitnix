@@ -12,7 +12,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // Segment is one piece of a transcript.
@@ -162,6 +162,9 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 		return nil, err
 	}
 	bin, err := exttool.Find(exttool.Whisper)
+	if errors.Is(err, exttool.ErrBatch) {
+		return nil, core.Errf(core.ExitToolMissing, exttool.Next(exttool.Whisper, err), "%v", err)
+	}
 	if err != nil {
 		return nil, core.Errf(core.ExitToolMissing, exttool.Whisper.Install, "whisper.cpp (whisper-cli) not found")
 	}
@@ -170,7 +173,8 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 		return nil, core.Errf(core.ExitInternal, "", "%v", err)
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	wavPath := filepath.Join(tmp, "in.wav")
+	folder := fsx.Whole(tmp) + string(filepath.Separator) // whisper starts in another one
+	wavPath := folder + "in.wav"
 	f, err := os.Create(wavPath)
 	if err != nil {
 		return nil, core.Errf(core.ExitInternal, "", "%v", err)
@@ -192,8 +196,8 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 	if lang == "" {
 		lang = "auto"
 	}
-	outBase := filepath.Join(tmp, "out")
-	args := []string{"-m", model, "-f", wavPath, "-l", lang, "-oj", "-of", outBase, "-np",
+	outBase := folder + "out"
+	args := []string{"-m", fsx.Whole(model), "-f", wavPath, "-l", lang, "-oj", "-of", outBase, "-np",
 		"-t", strconv.Itoa(max(1, min(runtime.NumCPU(), 8)))}
 	tctx := ctx
 	if d := in.Duration("timeout"); d > 0 {
@@ -202,7 +206,7 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 		defer cancel()
 	}
 	start := time.Now()
-	cmd := exec.CommandContext(tctx, bin, args...)
+	cmd := exttool.Command(tctx, exttool.Whisper, bin, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	cmd.Stdout = io.Discard

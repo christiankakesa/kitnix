@@ -78,6 +78,10 @@ Both are optional, and `kx doctor` shows them. Everything else works without the
 | ffmpeg, ffprobe | `kx video`, and `kx audio` on M4A, WMA and video files | your package manager, or `kx doctor --install ffmpeg` ([details](commands/run.md#doctor)) |
 | whisper.cpp and a model | `kx audio transcribe` | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) |
 
+On Windows, each of them has to be the program itself, an `.exe`, and not a batch file that starts it.
+Each one starts in its own folder, and not in yours. This matters if you have put a script of your own in
+its place.
+
 ## Update
 
 Run the same command again, or `brew upgrade kx`, or `scoop update kx`. A

@@ -12,8 +12,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -390,6 +388,9 @@ func openMP3(f *os.File, size int64) (*Source, error) {
 // and channel count.
 func openFFmpeg(ctx context.Context, path, display, why string) (*Source, error) {
 	ff, err := exttool.Find(exttool.FFmpeg)
+	if errors.Is(err, exttool.ErrBatch) {
+		return nil, core.Errf(core.ExitToolMissing, exttool.Next(exttool.FFmpeg, err), "%v", err)
+	}
 	if err != nil {
 		return nil, core.Errf(core.ExitToolMissing, "convert it to WAV, FLAC or MP3 first, or install ffmpeg: kx doctor --install ffmpeg",
 			"%s: not WAV, MP3, FLAC, Ogg Vorbis or Opus, and ffmpeg (needed for other formats) is not installed", display)
@@ -408,7 +409,7 @@ func openFFmpeg(ctx context.Context, path, display, why string) (*Source, error)
 	if a == nil || a.SampleRate <= 0 || a.Channels <= 0 {
 		return nil, core.Errf(core.ExitPrecondition, "", "%s has no audio stream", display)
 	}
-	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", "file:"+mustAbs(path),
+	cmd := exttool.Command(ctx, exttool.FFmpeg, ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", "file:"+fsx.Whole(path),
 		"-map", "0:a:0", "-f", "f32le", "-c:a", "pcm_f32le", "pipe:1")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -506,13 +507,6 @@ func lastLine(s string) string {
 		s = s[i+1:]
 	}
 	return core.ClipLine(s, 300)
-}
-
-func mustAbs(p string) string {
-	if a, err := filepath.Abs(p); err == nil {
-		return a
-	}
-	return p
 }
 
 // mp3Start is the offset of the first frame header: after an ID3v2 tag

@@ -37,6 +37,50 @@ func RepoRoot() string {
 	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
 }
 
+// SelfAs makes path, with .exe, a copy of the program that runs this test, and returns its path. Only so does
+// a test on Windows get a program that is no batch file. What it does is up to TestMain, which goes
+// by Name.
+func SelfAs(t testing.TB, path string) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".exe", b, 0o755); err != nil { //nolint:gosec // it has to be started
+		t.Fatal(err)
+	}
+	return path + ".exe"
+}
+
+// AtHome puts a script in the place of a tool, by the variable that names the tool. The script starts the
+// real one, but only if it runs in its own folder.
+func AtHome(t testing.TB, variable, tool string) {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\n[ \"$(pwd -P)\" = '" + dir + "' ] || { echo \"started in $(pwd -P)\" >&2; exit 1; }\nexec '" + tool + "' \"$@\"\n"
+	path := filepath.Join(dir, filepath.Base(tool))
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil { //nolint:gosec // it has to be started
+		t.Fatal(err)
+	}
+	t.Setenv(variable, path)
+}
+
+// Name is the name that this program runs under, without .exe and what Windows leaves out after it: a copy
+// that does not know its name would run the tests again.
+func Name() string {
+	return strings.TrimSuffix(strings.TrimRight(strings.ToLower(filepath.Base(os.Args[0])), ". "), ".exe")
+}
+
 // Sample copies testdata/sample into a fresh temporary directory and returns
 // its path. "gitignore" is renamed to ".gitignore" (a real one would hide
 // sample files from git), and an empty directory "emptydir" is added.

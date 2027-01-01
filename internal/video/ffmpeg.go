@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // findTool returns a tool's path, or exit 5 with how to get it.
@@ -30,25 +30,19 @@ func findTool(t exttool.Tool) (string, error) {
 		return "", core.Errf(core.ExitToolMissing, "kx doctor --install ffmpeg (a pinned build of ffmpeg and ffprobe into ~/.kx/bin), or your package manager",
 			"%s not found; kx video needs it", t.Name)
 	}
-	return "", core.Errf(core.ExitToolMissing, "fix "+t.Env+" or unset it", "%v", err)
+	return "", core.Errf(core.ExitToolMissing, exttool.Next(t, err), "%v", err)
 }
 
 // fileArg turns a path into an input or output argument ffmpeg reads as a
 // plain file: the file: protocol stops a name starting with '-' or
 // containing ':' from being taken as an option or a protocol. ffmpeg does not
 // expand '%' patterns for single-file inputs and outputs written this way.
-func fileArg(p string) string {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		abs = p
-	}
-	return "file:" + abs
-}
+func fileArg(p string) string { return "file:" + fsx.Whole(p) }
 
 // inputArgs are the arguments for an input file. ffmpeg takes a%d.png for the
 // name of a numbered series, unless it is told not to.
 func inputArgs(p string) []string {
-	if strings.Contains(filepath.Base(p), "%") {
+	if strings.Contains(fsx.Whole(p), "%") {
 		switch strings.ToLower(filepath.Ext(p)) {
 		case ".png", ".jpg", ".jpeg", ".jpe", ".webp", ".bmp", ".tif", ".tiff", ".ppm", ".pgm", ".pbm", ".pnm", ".pam", ".pfm",
 			".tga", ".dpx", ".exr", ".hdr", ".jp2", ".j2k", ".j2c", ".jls", ".ljpg", ".jxl", ".qoi", ".pcx", ".sgi", ".ras", ".sun", ".xbm", ".xpm", ".xwd", ".dds":
@@ -58,7 +52,7 @@ func inputArgs(p string) []string {
 	return []string{"-i", fileArg(p)}
 }
 
-// runTool runs a tool with a timeout. Failures carry the tool's own message.
+// runTool runs ffmpeg or ffprobe with a timeout. Failures carry the tool's own message.
 func runTool(ctx context.Context, path string, timeout time.Duration, args ...string) ([]byte, error) {
 	if timeout > 0 {
 		var cancel context.CancelFunc
@@ -66,7 +60,7 @@ func runTool(ctx context.Context, path string, timeout time.Duration, args ...st
 		defer cancel()
 	}
 	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, path, args...)
+	cmd := exttool.Command(ctx, exttool.FFmpeg, path, args...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind
 	err := cmd.Run()

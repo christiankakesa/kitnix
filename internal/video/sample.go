@@ -12,7 +12,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -268,7 +267,7 @@ func runSample(ctx context.Context, ffmpeg, path string, regions []region, from,
 		defer cancel()
 	}
 	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, ffmpeg, args...)
+	cmd := exttool.Command(ctx, exttool.FFmpeg, ffmpeg, args...)
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

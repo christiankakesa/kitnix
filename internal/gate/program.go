@@ -82,7 +82,7 @@ func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*
 	cmd.Cancel = func() error { return killTree(cmd) }
 	if g.free {
 		if runtime.GOOS == "windows" && misread(name) {
-			if file, err := FindProgram(dir, name); err == nil && isBatch(file) {
+			if file, err := FindProgram(dir, name); err == nil && IsBatch(file) {
 				setBatchLine(cmd, name)
 			}
 		}
@@ -127,7 +127,7 @@ func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*
 	if found, err := exec.LookPath(at); cmd.Err == nil && err == nil && found != at { // Start does that, too
 		cmd.Err = &fs.PathError{Op: "fork/exec", Path: name, Err: errors.New("the system starts " + filepath.Base(found))}
 	}
-	if isBatch(at) {
+	if IsBatch(at) {
 		setBatchLine(cmd, at)
 	}
 	return cmd, nil
@@ -142,10 +142,11 @@ func misread(name string) bool {
 	return strings.ContainsAny(name, " \t&^(),;=") || strings.Count(name, "%") > 1 || relative && strings.Contains(name, "/")
 }
 
-// isBatch reports whether Windows has cmd run the file.
-func isBatch(file string) bool {
-	ext := filepath.Ext(file)
-	return strings.EqualFold(ext, ".bat") || strings.EqualFold(ext, ".cmd")
+// IsBatch reports whether Windows has cmd run the file. That takes an argument for a part of a command
+// line, and not always for one argument. Elsewhere there are none.
+func IsBatch(file string) bool {
+	ext := filepath.Ext(strings.TrimRight(file, ". ")) // Windows leaves these out
+	return runtime.GOOS == "windows" && (strings.EqualFold(ext, ".bat") || strings.EqualFold(ext, ".cmd"))
 }
 
 // says reports whether name, in the folder in, says the same as at. Both are targets. With
