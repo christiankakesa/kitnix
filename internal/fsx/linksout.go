@@ -37,6 +37,16 @@ func NewLinksOut(dir string, opened []string) *LinksOut {
 // folder, which nobody follows, and for one that cannot be opened: what reads it
 // says why.
 func (l *LinksOut) LeadOut(e Entry, display string) bool {
+	if !likeALink(e) {
+		return false
+	}
+	if to, yes := toOther(e.Path); yes {
+		if to != "" {
+			display += " -> " + filepath.ToSlash(to)
+		}
+		l.Found = append(l.Found, display)
+		return true
+	}
 	if e.D.Type()&fs.ModeSymlink == 0 {
 		return false
 	}
@@ -65,12 +75,21 @@ func (l *LinksOut) LeadOut(e Entry, display string) bool {
 // ToNoFile reports whether e is a link to a folder or to nothing: there is no file to
 // open, wherever it leads.
 func (l *LinksOut) ToNoFile(e Entry) bool {
+	if !likeALink(e) {
+		return false
+	}
+	if _, yes := toOther(e.Path); yes {
+		return false // that is not known
+	}
 	if e.D.Type()&fs.ModeSymlink == 0 {
 		return false
 	}
 	st, err := os.Stat(e.Path)
 	return errors.Is(err, fs.ErrNotExist) || err == nil && st.IsDir()
 }
+
+// likeALink reports whether e can lead somewhere: as a link, or as a junction of Windows.
+func likeALink(e Entry) bool { return e.D.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 }
 
 // start reads what is needed to judge links: most folders have none.
 func (l *LinksOut) start() {

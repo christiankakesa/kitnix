@@ -112,14 +112,14 @@ func (g *Gate) command(ctx context.Context, dir, name string, args []string, too
 		return cmd, nil
 	}
 	path, missing := FindProgram(dir, name)
-	at, file, nowhere := program(path)
+	at, file, nowhere := g.volumes.program(path)
 	ok := slices.ContainsFunc(g.allowed, func(a Access) bool {
 		return a.Kind == Run && a.Target == at && a.file == file && a.Tool == tool && (tool || slices.Equal(a.Args, args))
 	})
 	if g.see(Run, at, ok); !ok {
 		return nil, refused("start", name)
 	}
-	in, astray := target(cmp.Or(dir, "."))
+	in, astray := g.volumes.target(cmp.Or(dir, "."))
 	if dir != g.given || in != g.dir { // else it is where every call starts its programs
 		if ok := g.lets(Read, in, false); !ok {
 			g.see(Read, in, false)
@@ -196,11 +196,11 @@ func reason(err error) error {
 
 // program is Access.Target for what FindProgram returned, and the file behind it. The
 // target is that file, too, if a link on the way can lead the new process to something else.
-func program(path string) (at, file string, err error) {
+func (v volumes) program(path string) (at, file string, err error) {
 	if path == "" {
 		return "", "", nil
 	}
-	file, own, err := resolve(path, true)
+	file, own, err := v.resolve(path, true)
 	if err == nil && ofProcessFile(file) {
 		err = errors.New("can be another file for each process")
 	}
@@ -211,7 +211,7 @@ func program(path string) (at, file string, err error) {
 	if own || base == "" || base == ".." || asFolder(path) {
 		return file, file, nil
 	}
-	folder, err := target(dir)
+	folder, err := v.target(dir)
 	if err != nil {
 		return file, file, err
 	}

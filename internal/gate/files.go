@@ -43,6 +43,15 @@ func (g *Gate) Stat(path string) (fs.FileInfo, error) {
 	return st, g.missing(err)
 }
 
+// StatFound is Stat for a path that nobody has named. It does not follow a link to another
+// computer: if the gate is held, nobody has agreed to that, and Stat refuses it.
+func (g *Gate) StatFound(path string) (fs.FileInfo, error) {
+	if g != nil && g.free && fsx.LeadsAway(path) {
+		return nil, &fs.PathError{Op: "stat", Path: path, Err: fsx.ErrOtherComputer}
+	}
+	return g.Stat(path)
+}
+
 // Lstat is os.Lstat.
 func (g *Gate) Lstat(path string) (fs.FileInfo, error) {
 	at, err := g.mayLook("lstat", path)

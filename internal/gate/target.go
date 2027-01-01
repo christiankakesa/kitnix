@@ -19,16 +19,24 @@ import (
 // maxLinks is how many links are followed for one path, as on Linux.
 const maxLinks = 40
 
+// volumes are the folders of other computers that can be looked at. nil is for all.
+type volumes []string
+
+func (v volumes) have(volume string) bool {
+	return v == nil || !fsx.OtherComputer(volume) || slices.ContainsFunc(v, func(a string) bool { return fsx.SameVolume(a, volume) })
+}
+
 // target is Access.Target for a path. The error is for one that leads nowhere, also
-// when the file is made: up from what is no folder, or round in a circle.
-func target(path string) (string, error) {
-	at, _, err := resolve(path, true)
+// when the file is made: up from what is no folder, or round in a circle. Or it is
+// fsx.ErrOtherComputer, and nothing has been asked of that one.
+func (v volumes) target(path string) (string, error) {
+	at, _, err := v.resolve(path, true)
 	return at, err
 }
 
 // resolve is target, where nothing says whether a link to nothing is followed or stays
 // as it is. own is walk.own.
-func resolve(path string, nothing bool) (at string, own bool, err error) {
+func (v volumes) resolve(path string, nothing bool) (at string, own bool, err error) {
 	if err := fsx.TooLong(path); err != nil {
 		at, _ = filepath.Abs(path) //nolint:errcheck // then it is empty, and holds nothing
 		return at, false, err
@@ -36,7 +44,7 @@ func resolve(path string, nothing bool) (at string, own bool, err error) {
 	var w walk
 	for range 3 { // another program can be replacing the file
 		var certain bool
-		if w, certain = follow(path, nothing); certain {
+		if w, certain = v.follow(path, nothing); certain {
 			return w.at, w.own, w.err
 		}
 	}
@@ -47,28 +55,17 @@ func resolve(path string, nothing bool) (at string, own bool, err error) {
 // one count of links: a folder from someone else can have links made to take forever.
 // Then it compares with what the system finds, and is certain only if that is the same.
 // The walk it returns has the whole target in at.
-func follow(path string, nothing bool) (w walk, certain bool) {
-	w.nothing = nothing
+func (v volumes) follow(path string, nothing bool) (w walk, certain bool) {
+	w.nothing, w.volumes = nothing, v
 	if w.enter(asRead(path)); w.at == "" {
 		return w, true
 	}
-	for len(w.parts) > 0 {
-		if w.steps >= fsx.MaxSteps {
-			w.fail(fsx.ErrTooFar)
-			break
-		}
-		last := len(w.parts) - 1
-		part := w.parts[last]
-		w.parts = w.parts[:last]
-		switch part {
-		case ".":
-		case "..":
-			w.up()
-		default:
-			w.down(part)
-		}
+	w.run()
+	if errors.Is(w.err, fsx.ErrOtherComputer) {
+		return w, true
 	}
-	if runtime.GOOS == "windows" { // it has short names, and names in another case
+	if runtime.GOOS == "windows" && w.links <= maxLinks { // it has short names, and names in another case
+		w.at = fsx.WithoutJunctions(w.at)
 		if real, err := fsx.RealPath(w.at); err == nil {
 			w.at = real
 		}
@@ -86,9 +83,6 @@ func follow(path string, nothing bool) (w walk, certain bool) {
 	case err != nil: // such as a.txt/, or too many links
 		w.fail(err)
 		return w, !errors.Is(err, fs.ErrNotExist)
-	case w.links > maxLinks:
-		w.fail(errors.New("goes through too many links"))
-		return w, true
 	}
 	found, err := os.Stat(w.at)
 	return w, err == nil && os.SameFile(st, found)
@@ -96,12 +90,14 @@ func follow(path string, nothing bool) (w walk, certain bool) {
 
 // walk is a path that is being resolved.
 type walk struct {
+	volumes volumes
 	nothing bool
 	parts   []string // still to go, the next one last
-	links   int      // followed
+	links   int      // followed, with junctions
+	linked  bool     // not only junctions
 	own     bool     // one of them can lead another process to something else
 	steps   int      // taken
-	at      string   // where it is: exists, and has no links
+	at      string   // where it is: exists, and has no links, but for junctions while it runs
 	missing []string // the parts after that, which do not exist
 	why     error    // of the first of them
 	err     error    // the first reason why the path leads nowhere
@@ -119,6 +115,12 @@ func (w *walk) fail(err error) { // or nil
 
 // enter puts a path, or the text of a link, before what is still to go.
 func (w *walk) enter(path string) {
+	if !w.volumes.have(filepath.VolumeName(path)) { // told as it is, with what is still to go
+		slices.Reverse(w.parts)
+		w.at, w.parts = filepath.Join(append([]string{path}, w.parts...)...), nil
+		w.err = fsx.ErrOtherComputer
+		return
+	}
 	switch volume := filepath.VolumeName(path); {
 	case filepath.IsAbs(path):
 		root := min(len(volume)+1, len(path)) // a volume can be all there is: \\.\NUL
@@ -137,7 +139,31 @@ func (w *walk) enter(path string) {
 	w.parts = append(w.parts, parts...)
 }
 
+// run goes through what is still to go.
+func (w *walk) run() {
+	for len(w.parts) > 0 {
+		if w.steps >= fsx.MaxSteps {
+			w.fail(fsx.ErrTooFar)
+			break
+		}
+		last := len(w.parts) - 1
+		part := w.parts[last]
+		w.parts = w.parts[:last]
+		switch part {
+		case ".":
+		case "..":
+			w.up()
+		default:
+			w.down(part)
+		}
+	}
+}
+
 func (w *walk) up() {
+	if runtime.GOOS == "windows" { // only from the folder of a link, and by the text
+		w.at = filepath.Dir(w.at)
+		return
+	}
 	if n := len(w.missing); n > 0 {
 		w.fail(w.why)
 		w.missing = w.missing[:n-1]
@@ -161,6 +187,10 @@ func (w *walk) down(part string) {
 		w.missing = append(w.missing, part)
 		return
 	}
+	if fsx.OddName(part) {
+		w.stop(w.at, fsx.ErrOddName, part)
+		return
+	}
 	w.steps++
 	next := join(w.at, part)
 	st, err := os.Lstat(next)
@@ -175,15 +205,18 @@ func (w *walk) down(part string) {
 		w.at = next
 		return
 	}
-	to, err := os.Readlink(next)
+	to, err := fsx.Readlink(next)
 	w.own = w.own || ofProcess(next, to)
 	if err != nil || to == "" { // macOS has links without a text, which lead nowhere
-		w.fail(cmp.Or[error](err, syscall.ENOENT))
-		w.at = next
+		w.stop(next, cmp.Or[error](err, syscall.ENOENT))
 		return
 	}
 	if !w.nothing {
-		if _, err := os.Stat(next); err != nil {
+		_, err := w.volumes.target(next) // without a look at another computer, however many links lead there
+		if !unknown(err) {
+			_, err = os.Stat(next)
+		}
+		if err != nil && !errors.Is(err, fsx.ErrOtherComputer) {
 			w.missing, w.why = []string{part}, err
 			return
 		}
@@ -192,11 +225,52 @@ func (w *walk) down(part string) {
 		w.at = next // what it leads to need not have a name, and the text can be of another file
 		return
 	}
-	if w.links++; w.links > maxLinks {
-		w.at, w.parts = next, nil
+	if w.links++; w.links > maxLinks { // nobody looks further: it can lead to another computer
+		w.stop(next, syscall.ELOOP)
 		return
 	}
+	if st.Mode()&fs.ModeSymlink == 0 && runtime.GOOS == "windows" {
+		w.junction(next, to)
+		return
+	}
+	w.linked = true
 	w.enter(to)
+}
+
+// stop ends the way at a place, since nobody can or may look further. What was still to go is only
+// told, after the names in rest.
+func (w *walk) stop(at string, err error, rest ...string) {
+	w.fail(err)
+	slices.Reverse(w.parts)
+	w.at, w.missing, w.parts = at, slices.Concat(rest, w.parts), nil
+}
+
+// junction goes through one. The path then goes on from where the junction is, and not from where
+// it leads, if there is no link on the way: see resolver in fsx.
+func (w *walk) junction(next, to string) {
+	if fsx.OtherComputer(filepath.VolumeName(next)) { // that one goes through it, with its own names
+		w.stop(next, errors.New("goes through a junction on another computer"))
+		return
+	}
+	in := walk{volumes: w.volumes, nothing: w.nothing, links: w.links, steps: w.steps}
+	in.enter(to)
+	in.run()
+	w.links, w.steps = in.links, in.steps
+	switch {
+	case in.err != nil:
+		if w.stop(in.at, in.err, in.missing...); errors.Is(in.err, fsx.ErrOtherComputer) {
+			w.at, w.missing, w.err = filepath.Join(append([]string{w.at}, w.missing...)...), nil, in.err
+		}
+	case in.linked || len(in.missing) > 0:
+		w.at, w.linked, w.missing, w.why = in.at, true, in.missing, in.why
+	default:
+		w.at = next
+	}
+}
+
+// unknown reports whether the error of target says that it has not seen where a path ends.
+func unknown(err error) bool {
+	return errors.Is(err, fsx.ErrOtherComputer) || errors.Is(err, fsx.ErrTooFar) || errors.Is(err, syscall.ELOOP)
 }
 
 // ofProcess reports whether a link can lead each process to something else: those in /proc

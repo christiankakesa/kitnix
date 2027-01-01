@@ -59,7 +59,7 @@ type Options struct {
 	// Dir is the folder of the calls: relative paths start there. It is required, and has to
 	// exist. New looks once where it leads, so later changes of the working folder of the
 	// process, or of a link in Dir, do not matter. If a link takes the place of the folder itself,
-	// or of one above it, all calls are refused.
+	// or of one above it, or if nobody can look at it any more, all calls are refused.
 	Dir string
 
 	// Check is asked once for each call, before it touches anything. An error refuses the

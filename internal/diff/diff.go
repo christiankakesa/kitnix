@@ -98,7 +98,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		}
 		next := "compare two files or two folders"
 		if inside := fsx.Display(dir, filepath.Base(file)); file != "-" {
-			if st, err := in.Gate.Stat(in.Path(inside)); err == nil && !st.IsDir() {
+			if st, err := in.Gate.StatFound(in.Path(inside)); err == nil && !st.IsDir() {
 				next = "kx diff " + arg(file) + " " + arg(inside)
 			}
 		}

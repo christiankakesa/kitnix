@@ -78,8 +78,7 @@ func (w *pairWalker) dir(ctx context.Context, rel string, sides [2]pairSide) err
 		if s := &sides[i]; s.here && !w.opt.NoIgnore {
 			base := strings.TrimSuffix(w.prefix[i]+rel, "/")
 			dir := filepath.Join(w.roots[i], filepath.FromSlash(rel))
-			ps := gitignore.ParseFile(filepath.Join(dir, ".gitignore"), base)
-			s.m = s.m.With(append(ps, gitignore.ParseFile(filepath.Join(dir, ".ignore"), base)...))
+			s.m = s.m.With(append(ignoreFile(base, dir, ".gitignore"), ignoreFile(base, dir, ".ignore")...))
 		}
 	}
 	for at := [2]int{}; ; {

@@ -212,6 +212,16 @@ type Access struct {
 - **A held call goes to other pages of the server it named**, as redirects within a site do, and from
   `http` to `https` on the same name, with the usual ports. Until step 4 any other redirect is
   refused, with exit code 4 and the address, so that the model can name it in a call of its own.
+- **On Windows, a path on another computer is told as it is given**, such as `\\server\share\a.txt`. To
+  look at it, Windows logs in to the server with the name and a hash of the password of the user, so
+  kap does this only when the host has agreed. If the path then leads somewhere else, it is not opened.
+  A link to another computer that is only found is left out, and not looked up. A junction or a mounted
+  disk in a folder on another computer is refused: it leads to a place that only that one knows.
+- **Links lead where the system says.** Windows takes `..` out of the text of a link before it looks at
+  anything. And a link that is found behind a junction starts from there, not from where the junction
+  leads. A test compares both with Windows, in random folders full of links. By a link to `a.`, Windows
+  opens the file with this name, but a program that asks for it gets `a`. So nobody can look at where
+  such a link leads: kap refuses it if it is named, and leaves it out if it is found.
 - **A host must refuse a `Kind` it does not know.** Later versions may add some.
 - **ffmpeg, ffprobe and whisper.cpp are told without arguments** (`Tool`). kap writes those from what
   is in the file, which nothing opens before the host has agreed. It gives them only files that were
@@ -346,7 +356,10 @@ func With(e Engine) kap.Aspect
 - **A new public contract**, see [question 7](#questions-answered).
 - **Importing `kap/media` registers image formats** with Go's `image` package, as the import of
   any decoder does. `image.Decode` of the host then knows them, too.
-- **`kx` changes on Windows:** a timeout of `run` also ends what the program started.
+- **`kx` changes on Windows:** a timeout of `run` also ends what the program started. And a link in a
+  folder to another computer is left out without a look at that computer, also when it is an ignore
+  file. `edit`, and others that write by a link with `..` in its text, now change the file that Windows
+  opens, and not another one. `diff` of two folders compares junctions by where they lead, as links.
 - **`kx` no longer follows links out of a folder.** A project that keeps shared files behind links
   has to name them.
 

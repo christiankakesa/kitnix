@@ -30,7 +30,10 @@ const (
 type Access struct {
 	Kind Kind
 	// Target is the absolute path without links: what is opened. For what does not exist
-	// yet it is the nearest folder that does, and the rest as given.
+	// yet it is the nearest folder that does, and the rest as given. On Windows, a path on
+	// another computer, such as \\server\share\a.txt, is told as it is given, since Windows
+	// logs in to the server to look at it. This is done when Check has returned. If the path
+	// then leads somewhere else, it is not opened.
 	Target string
 	// Given is the same as the call has it, for example ../notes.txt.
 	Given string
