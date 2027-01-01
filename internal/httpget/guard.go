@@ -141,10 +141,13 @@ func (g *guard) redirect(req *http.Request, via []*http.Request) error {
 	if g.public && proxied && g.privateHost(req.URL) {
 		return &privateError{addr: req.URL.Hostname()}
 	}
-	// net/http names the page that it comes from, with the whole query. This is not for another server.
 	// Names in other letters count as others: strings.EqualFold takes two Greek ones for the same.
-	if via[0].Header.Get("Referer") == "" && req.URL.Host != via[len(via)-1].URL.Host {
-		req.Header.Del("Referer")
+	if req.URL.Host != via[len(via)-1].URL.Host {
+		req.Host = "" // net/http keeps the header Host if the address has no scheme, as //example.com
+		// It also names the page that it comes from, with the whole query. This is not for another server.
+		if via[0].Header.Get("Referer") == "" {
+			req.Header.Del("Referer")
+		}
 	}
 	g.last = req
 	return nil

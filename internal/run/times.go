@@ -4,6 +4,7 @@ package run
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -25,23 +26,35 @@ type Series struct {
 	MaxMS     float64        `json:"max_ms"`
 	Durations []float64      `json:"durations_ms"` // in run order
 	ShownRun  int            `json:"shown_run"`
-	Shown     *Outcome       `json:"shown"` // the first failed run, else the last
+	Shown     *Outcome       `json:"shown"`             // the first failed run, else the last
+	Stopped   string         `json:"stopped,omitempty"` // why the run after these was not done, if the series ended there
 }
 
 // repeat runs the program times times, one after the other, and reports how
-// long it took. The first timeout ends the series.
+// long it took. The first timeout ends the series, and so do the end of the call and a program
+// that does not start any more: the runs that were done are reported all the same.
 func repeat(ctx context.Context, in *core.Input, o Options, okCode func(int) bool, times int) (*core.Result, error) {
 	s := Series{Exits: map[string]int{}}
 	var took []time.Duration
 	var codes []int // in the order seen
 	failed := false
+	var stop *core.Error // what ended the series in the run that is not counted
 	for s.Runs < times && !s.TimedOut {
-		if err := ctx.Err(); err != nil {
-			return nil, core.Errf(core.ExitTimeout, "", "stopped after %d of %d runs: %v", s.Runs, times, err)
-		}
 		out, err := Run(ctx, o)
+		if over := ctx.Err(); over != nil && (err != nil || out.killed && !out.TimedOut) {
+			// This run was ended with the call, and says nothing about the program. One that ended by
+			// itself counts, also if the call was over while its output was awaited.
+			if err == nil && out.Log != "" {
+				_ = o.Gate.Remove(out.Log)
+			}
+			err = callOver(over)
+		}
 		if err != nil {
-			return nil, err
+			if s.Runs == 0 {
+				return nil, err
+			}
+			stop = core.AsError(err)
+			break
 		}
 		s.Runs++
 		s.TimedOut = out.TimedOut
@@ -87,6 +100,17 @@ func repeat(ctx context.Context, in *core.Input, o Options, okCode func(int) boo
 	if s.TimedOut {
 		head += fmt.Sprintf("; stopped at the timeout of run %d of %d", s.Runs, times)
 	}
+	if stop != nil {
+		s.Stopped, s.TimedOut = stop.Msg, stop.Code == core.ExitTimeout
+		head += fmt.Sprintf("; stopped at run %d of %d", s.Runs+1, times)
+		res.Footer = append(res.Footer, fmt.Sprintf("run %d: %s", s.Runs+1, stop.Msg))
+		if stop.Next != "" {
+			res.Footer = append(res.Footer, "next: "+stop.Next)
+		}
+		if res.Exit == core.ExitOK {
+			res.Exit = stop.Code
+		}
+	}
 	label := fmt.Sprintf("run %d", s.ShownRun)
 	if failed {
 		label = fmt.Sprintf("first failure, run %d", s.ShownRun)
@@ -94,8 +118,16 @@ func repeat(ctx context.Context, in *core.Input, o Options, okCode func(int) boo
 	res.Lines[0] = label + ": " + res.Lines[0]
 	res.Lines = append([]string{head}, res.Lines...)
 	res.Data = s
-	res.Truncated = res.Truncated || s.TimedOut // it need not be the run that is shown
+	res.Truncated = res.Truncated || s.TimedOut || stop != nil // it need not be the run that is shown
 	return res, nil
+}
+
+// callOver says why the call has ended.
+func callOver(why error) *core.Error {
+	if errors.Is(why, context.DeadlineExceeded) {
+		return core.Errf(core.ExitTimeout, "", "the time for this call was over")
+	}
+	return core.Errf(core.ExitFailed, "", "stopped before the end")
 }
 
 func plural(runs int) string {
