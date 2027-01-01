@@ -80,31 +80,40 @@ func TestImports(t *testing.T) {
 		"kap/files":   "github.com/bmatcuk/doublestar/v4",
 		"kap/symbols": "github.com/bmatcuk/doublestar/v4 github.com/odvcencio/gotreesitter",
 	} {
-		var got []string
-		for _, d := range deps(t, pkg) {
-			name := d.ImportPath
-			if name == module+"internal/app" || name == module+"internal/mcpserver" || name == module+"internal/script" {
-				t.Errorf("%s needs %s", pkg, name)
+		for _, system := range systems {
+			want := want
+			if system == "windows" { // job objects, for the programs that are started
+				want += " golang.org/x/sys"
 			}
-			if d.Module != "" && !strings.HasPrefix(name, module) {
-				got = append(got, d.Module)
+			var got []string
+			for _, d := range deps(t, system, pkg) {
+				name := d.ImportPath
+				if name == module+"internal/app" || name == module+"internal/mcpserver" || name == module+"internal/script" {
+					t.Errorf("%s needs %s", pkg, name)
+				}
+				if d.Module != "" && !strings.HasPrefix(name, module) {
+					got = append(got, d.Module)
+				}
 			}
-		}
-		slices.Sort(got)
-		if s := strings.Join(slices.Compact(got), " "); s != want {
-			t.Errorf("%s needs %s, want %s", pkg, s, want)
+			slices.Sort(got)
+			if s := strings.Join(slices.Compact(got), " "); s != want {
+				t.Errorf("%s needs %s on %s, want %s", pkg, s, system, want)
+			}
 		}
 	}
 }
 
+// systems are those that the releases of kx are for.
+var systems = []string{"linux", "darwin", "windows"}
+
 type dep struct{ ImportPath, Module, Dir string }
 
-// deps lists the packages that pkg needs, without those of Go.
-func deps(t *testing.T, pkg string) (list []dep) {
+// deps lists the packages that pkg needs on a system, without those of Go.
+func deps(t *testing.T, system, pkg string) (list []dep) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "go", "list", "-deps",
 		"-f", `{{if not .Standard}}{{.ImportPath}}|{{with .Module}}{{.Path}}{{end}}|{{.Dir}}{{end}}`, "./"+pkg)
-	cmd.Dir = testutil.RepoRoot()
+	cmd.Dir, cmd.Env = testutil.RepoRoot(), append(os.Environ(), "GOOS="+system, "CGO_ENABLED=0")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -131,6 +140,8 @@ var ofTheProcess = map[string][]string{
 	"runtime/debug": strings.Fields("SetGCPercent SetMemoryLimit SetMaxStack SetMaxThreads SetPanicOnFault SetTraceback SetCrashOutput"),
 	"syscall":       strings.Fields("Setenv Unsetenv Clearenv Chdir Exit Umask Setrlimit Setpriority"),
 	"net/http":      strings.Fields("DefaultClient DefaultTransport DefaultServeMux Handle HandleFunc"),
+	"golang.org/x/sys/windows": strings.Fields(`Setenv Unsetenv Clearenv Chdir Exit ExitProcess SetCurrentDirectory SetEnvironmentVariable SetStdHandle
+		SetConsoleCtrlHandler SetErrorMode SetPriorityClass`),
 }
 
 // No tool names one of these, and neither does a library. What the calls do is in
@@ -138,8 +149,13 @@ var ofTheProcess = map[string][]string{
 func TestNothingChangesTheProcess(t *testing.T) {
 	t.Parallel()
 	seen := 0
+	dirs := map[string]bool{}
 	for _, pkg := range []string{"kap/files", "kap/symbols"} {
-		for _, d := range deps(t, pkg) {
+		for _, d := range append(deps(t, "linux", pkg), deps(t, "windows", pkg)...) {
+			if d.Module == "golang.org/x/sys" || dirs[d.Dir] { // it is a list of what Windows has
+				continue
+			}
+			dirs[d.Dir] = true
 			names, err := filepath.Glob(filepath.Join(d.Dir, "*.go"))
 			if err != nil {
 				t.Fatal(err)

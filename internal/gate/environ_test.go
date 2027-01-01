@@ -208,9 +208,9 @@ func TestCommandInAnEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := hold(e, "both")
-	for how, start := range map[string]func() (*exec.Cmd, error){
-		"Command": func() (*exec.Cmd, error) { return g.Command(t.Context(), ws, "both") },
-		"Tool":    func() (*exec.Cmd, error) { return g.Tool(t.Context(), path) },
+	for how, start := range map[string]func() (*gate.Cmd, error){
+		"Command": func() (*gate.Cmd, error) { return g.Command(t.Context(), ws, "both") },
+		"Tool":    func() (*gate.Cmd, error) { return g.Tool(t.Context(), path) },
 	} {
 		cmd, err := start()
 		if err != nil {

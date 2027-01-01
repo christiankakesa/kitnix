@@ -275,7 +275,7 @@ func runSample(ctx context.Context, may *gate.Gate, ffmpeg string, input []strin
 	if err != nil {
 		return nil, core.PathErr(filepath.Base(ffmpeg), err)
 	}
-	exttool.InOwnFolder(may.Environ(), exttool.FFmpeg, cmd)
+	exttool.InOwnFolder(may.Environ(), exttool.FFmpeg, cmd.Cmd)
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

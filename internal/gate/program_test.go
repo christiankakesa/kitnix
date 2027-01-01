@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -116,7 +115,7 @@ func TestTool(t *testing.T) {
 	}
 	own := gate.Hold(ctx, ws, []gate.Access{{Kind: gate.Run, Given: "tool", Path: path, Tool: true}})
 	plain := gate.Hold(ctx, ws, []gate.Access{{Kind: gate.Run, Given: "tool", Path: path, Args: []string{"a"}}})
-	start := func(cmd *exec.Cmd, err error) error {
+	start := func(cmd *gate.Cmd, err error) error {
 		if err != nil {
 			return err
 		}

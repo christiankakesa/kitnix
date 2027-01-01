@@ -11,16 +11,17 @@ import (
 	"time"
 )
 
-// setProcessGroup puts the program in its own process group so that killTree
-// ends everything it started, too.
-func setProcessGroup(cmd *exec.Cmd) {
+// tree is a program with what it starts: a process group.
+type tree struct{}
+
+func newTree(cmd *exec.Cmd) *tree {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	return new(tree)
 }
 
-// setBatchLine is for Windows: no other system has batch files.
-func setBatchLine(*exec.Cmd, string) {}
+func (*tree) start(cmd *exec.Cmd) error { return cmd.Start() }
 
-func killTree(cmd *exec.Cmd) error {
+func (*tree) kill(cmd *exec.Cmd) error {
 	if cmd.Process == nil {
 		return nil
 	}
@@ -41,3 +42,8 @@ func killTree(cmd *exec.Cmd) error {
 	}
 	return nil
 }
+
+func (*tree) close() {}
+
+// setBatchLine is for Windows: no other system has batch files.
+func setBatchLine(*exec.Cmd, string) {}

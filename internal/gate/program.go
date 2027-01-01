@@ -44,12 +44,13 @@ func inFolder(dir, name string) string {
 }
 
 // Command is exec.CommandContext for a program that is started in dir. When ctx ends, so
-// does what the program has started; on Windows only the program itself does.
+// does what the program has started, except for what has left its process group on purpose, as with
+// setsid: see tree.
 //
 // A gate that holds looks everything up again, since a person can take long to answer. What
 // it starts is the target, in the target of dir. The new process follows what is left to
 // follow, and must get to the file that was checked. PWD is still the folder as given.
-func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*exec.Cmd, error) {
+func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*Cmd, error) {
 	return g.command(ctx, dir, name, args, false)
 }
 
@@ -57,7 +58,7 @@ func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*
 // exttool found. The arguments are not compared, since they are kx's own and depend on what
 // is in the files: see Access.Tool. Every file among them must come from PathFor, Output or
 // TempFolder.
-func (g *Gate) Tool(ctx context.Context, path string, args ...string) (*exec.Cmd, error) {
+func (g *Gate) Tool(ctx context.Context, path string, args ...string) (*Cmd, error) {
 	dir := ""
 	if g != nil && !g.free {
 		dir = g.given
@@ -70,20 +71,22 @@ func (g *Gate) Tool(ctx context.Context, path string, args ...string) (*exec.Cmd
 	return g.command(ctx, dir, path, args, true)
 }
 
-func (g *Gate) command(ctx context.Context, dir, name string, args []string, tool bool) (*exec.Cmd, error) {
+func (g *Gate) command(ctx context.Context, dir, name string, args []string, tool bool) (*Cmd, error) {
 	if g == nil {
 		return nil, refused("start", name)
 	}
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := &Cmd{Cmd: exec.CommandContext(ctx, name, args...)}
 	cmd.Dir = dir
-	if !g.free || !tool { // a tool of kx itself ends with kx, also when someone kills the whole group
-		setProcessGroup(cmd)
-		cmd.Cancel = func() error { return killTree(cmd) }
+	// A tool of kx itself ends with kx, also when someone kills the whole group. Then only the
+	// tool ends with ctx, and not what it has started, if it is a script.
+	if !g.free || !tool {
+		cmd.tree = newTree(cmd.Cmd)
+		cmd.Cancel = func() error { return cmd.tree.kill(cmd.Cmd) }
 	}
 	if g.free {
 		if runtime.GOOS == "windows" && misread(name) {
 			if file, err := g.environ.FindProgram(dir, name); err == nil && IsBatch(file) {
-				setBatchLine(cmd, name)
+				setBatchLine(cmd.Cmd, name)
 			}
 		}
 		return cmd, nil
@@ -131,7 +134,7 @@ func (g *Gate) command(ctx context.Context, dir, name string, args []string, too
 		cmd.Err = &fs.PathError{Op: "fork/exec", Path: name, Err: errors.New("the system starts " + filepath.Base(found))}
 	}
 	if IsBatch(at) {
-		setBatchLine(cmd, at)
+		setBatchLine(cmd.Cmd, at)
 	}
 	return cmd, nil
 }
