@@ -90,6 +90,11 @@ func TestEnvironOfTheProcess(t *testing.T) {
 	if none.Home() != "" || none.Get("HOME") != "" || none.TempDir() != process.TempDir() {
 		t.Errorf("an empty one has the home %q and the temporary folder %q", none.Home(), none.TempDir())
 	}
+	t.Setenv("TMPDIR", "t")
+	t.Setenv("TMP", "t")
+	if dir := none.TempDir(); !filepath.IsAbs(dir) {
+		t.Errorf("the temporary folder is %q, from the working folder of the process", dir)
+	}
 }
 
 // LookPath finds in a PATH what os/exec finds, and fails with the same error.
@@ -200,7 +205,7 @@ func TestCommandInAnEnvironment(t *testing.T) {
 	hold := func(e gate.Environ, name string) *gate.Gate {
 		path, _ := e.FindProgram(ws, name) //nolint:errcheck // one is missing
 		list := []gate.Access{{Kind: gate.Run, Given: name, Path: path}, {Kind: gate.Run, Given: name, Path: path, Tool: true}}
-		return gate.Hold(t.Context(), ws, list).With(e)
+		return gate.Settings{Environ: e}.Hold(t.Context(), ws, list)
 	}
 
 	path, err := e.FindProgram("", "both")
@@ -249,7 +254,7 @@ func TestCommandInAnEnvironment(t *testing.T) {
 	if path, err = (gate.Environ{}).FindProgram(ws, filepath.Join(mine, "both")); err != nil {
 		t.Fatal(err)
 	}
-	g = gate.Hold(t.Context(), ws, []gate.Access{{Kind: gate.Run, Path: path}}).With(gate.Environ{})
+	g = gate.Settings{Environ: gate.Environ{}}.Hold(t.Context(), ws, []gate.Access{{Kind: gate.Run, Path: path}})
 	if cmd, err = g.Command(t.Context(), ws, filepath.Join(mine, "both")); err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +274,7 @@ func TestPWDInAnEnvironment(t *testing.T) {
 		t.Skip(err)
 	}
 	e := gate.Environ{"PWD=wrong", "A=1"}
-	cmd, err := gate.Hold(t.Context(), ws, []gate.Access{{Kind: gate.Run, Path: path}}).With(e).Command(t.Context(), ws, path)
+	cmd, err := gate.Settings{Environ: e}.Hold(t.Context(), ws, []gate.Access{{Kind: gate.Run, Path: path}}).Command(t.Context(), ws, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +289,7 @@ func TestPWDInAnEnvironment(t *testing.T) {
 // The files of kx itself go to the temporary folder of the environment.
 func TestTempFolderOfAnEnvironment(t *testing.T) {
 	temp := t.TempDir()
-	g := gate.Hold(t.Context(), t.TempDir(), nil).With(gate.Environ{"TMPDIR=" + temp, "TMP=" + temp})
+	g := gate.Settings{Environ: gate.Environ{"TMPDIR=" + temp, "TMP=" + temp}}.Hold(t.Context(), t.TempDir(), nil)
 	folder, remove, err := g.TempFolder("kx-test-")
 	if err != nil {
 		t.Fatal(err)

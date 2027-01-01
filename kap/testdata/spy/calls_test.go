@@ -14,11 +14,14 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/diff"
+	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/search"
 	"github.com/christiankakesa/kitnix/internal/symbols"
 	"github.com/christiankakesa/kitnix/internal/tree"
 	"github.com/christiankakesa/kitnix/kap"
 	"github.com/christiankakesa/kitnix/kap/files"
+	"github.com/christiankakesa/kitnix/kap/run"
 	kapsymbols "github.com/christiankakesa/kitnix/kap/symbols"
 	"github.com/christiankakesa/kitnix/kap/testdata/spy"
 )
@@ -65,7 +68,7 @@ func repo(t *testing.T, links map[string]string) (root, ws string) {
 
 func box(t *testing.T, ws string, check func(context.Context, kap.Call) error) *kap.Box {
 	t.Helper()
-	b, err := kap.New(kap.Options{Dir: ws, Check: check}, files.All(), kapsymbols.All())
+	b, err := kap.New(kap.Options{Dir: ws, Check: check, Env: []string{"PATH=" + filepath.Join(ws, "path")}}, files.All(), kapsymbols.All(), run.All())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,6 +137,8 @@ func TestNamed(t *testing.T) {
 			{"read", `{"file": "P"}`}, {"search", `{"pattern": "TODO", "path": "P"}`}, {"tree", `{"path": "P"}`}, {"symbols", `{"path": "P"}`},
 			{"diff", `{"a": "a.go", "b": "P"}`}, {"edit", `{"file": "P", "old": "TODO", "new": "x"}`}, {"edit", `{"file": "P", "create": true, "new": "x"}`},
 			{"edit", `{"file": "a.go", "old": "TODO", "new_file": "P"}`}, {"edit", `{"edits": "@@@ create P\nx\n"}`}, {"edit", `{"edits": "@@@ create P/../q\nx\n"}`},
+			{"run", `{"cmd": ["P"]}`}, {"run", `{"cmd": ["./P", "x"]}`}, {"run", `{"cmd": ["P x"]}`}, {"run", `{"cmd": ["./a.go"], "cwd": "P"}`},
+			{"run", `{"cmd": ["tool"], "cwd": "P"}`}, {"run", `{"cmd": ["a.go"], "save": "P"}`}, {"run", `{"cmd": "P", "shell": true}`},
 		} {
 			_, ws := repo(t, tt.links)
 			spy.Asked()
@@ -160,6 +165,116 @@ func TestNamed(t *testing.T) {
 		spy.Asked()
 		if b.Do(t.Context(), "read", []byte(`{"file": "`+path+`"}`)); len(spy.Asked()) == 0 {
 			t.Errorf("%s: it was agreed, and nobody has looked", path)
+		}
+	}
+}
+
+// A program is looked for with each extension of Windows, and in each folder of the PATH. A
+// link that leads to another computer ends the search. Nobody looks there, also not when the host has
+// agreed, and it is not started.
+func TestPrograms(t *testing.T) {
+	for name, tt := range map[string]struct {
+		cmd   string
+		links map[string]string
+		told  string // the target, with SERVER in it
+	}{
+		"path":                      {server + "/tool", nil, "SERVER/tool"},
+		"path with an extension":    {server + "/tool.exe", nil, "SERVER/tool.exe"},
+		"link":                      {"./tool.exe", map[string]string{"ws/tool.exe": "SERVER/x.exe"}, "SERVER/x.exe"},
+		"link without an extension": {"./tool", map[string]string{"ws/tool.exe": "SERVER/x.exe"}, "SERVER/x.exe"},
+		"the last extension":        {"./tool", map[string]string{"ws/tool.cmd": "SERVER/x.cmd"}, "SERVER/x.cmd"},
+		"in the path":               {"tool", map[string]string{"ws/path/tool.exe": "SERVER/x.exe"}, "SERVER/x.exe"},
+		"the path itself":           {"tool", map[string]string{"ws/path": "SERVER/bin"}, "SERVER/bin/tool.com"},
+		"behind a junction":         {"./junction/tool", map[string]string{"ws/junction": "WS/../other/d", "other/d/tool.bat": "SERVER/x.bat"}, "SERVER/x.bat"},
+		"more links than we follow": {"./tool", merged(chain(45), map[string]string{"ws/tool.exe": "c45"}), ""},
+		"several words":             {server + "/tool x", nil, "SERVER/tool x"},
+	} {
+		_, ws := repo(t, tt.links)
+		spy.Asked()
+		told := "nobody was asked"
+		res := box(t, ws, func(_ context.Context, c kap.Call) error {
+			told = c.Access[0].Target
+			if c.Access[0].Inside {
+				t.Errorf("%s: it is told as inside", name)
+			}
+			return nil
+		}).Do(t.Context(), "run", []byte(`{"cmd": ["`+tt.cmd+`", "x"]}`))
+		if asked := spy.Asked(); len(asked) > 0 || res.Exit != 3 || tt.told != "" && !strings.Contains(res.Text, "is on another computer") {
+			t.Errorf("%s: exit %d, %d looks, such as %.90q\n%s", name, res.Exit, len(asked), asked[:min(1, len(asked))], res.Text)
+		}
+		if want := strings.ReplaceAll(tt.told, "SERVER", server); want != "" && told != want {
+			t.Errorf("%s: told %q, want %q", name, told, want)
+		}
+	}
+}
+
+// Also if the host agrees to a file or a folder on another computer, no program there is started.
+func TestProgramBesideAFile(t *testing.T) {
+	for _, name := range []string{"bin/tool.exe", "bin/a.txt"} {
+		p := filepath.Join(server, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, nil, 0o755)); err != nil { //nolint:gosec // as a program
+			t.Fatal(err)
+		}
+	}
+	for name, args := range map[string]string{
+		"cwd":                       `"cmd": ["SERVER/bin/tool.exe"], "cwd": "SERVER/bin"`,
+		"cwd, without an extension": `"cmd": ["SERVER/bin/tool"], "cwd": "SERVER/bin"`,
+		"in cwd":                    `"cmd": ["./tool.exe"], "cwd": "SERVER/bin"`,
+		"in cwd, by a link":         `"cmd": ["./tool"], "cwd": "far"`,
+		"by a link":                 `"cmd": ["./tool.exe"], "cwd": ".", "save": "SERVER/bin/log.txt"`,
+		"save":                      `"cmd": ["SERVER/bin/tool.exe"], "save": "SERVER/bin/log.txt"`,
+		"save, by a link":           `"cmd": ["./far/tool.exe"], "save": "far/log.txt"`,
+	} {
+		_, ws := repo(t, map[string]string{"ws/far": "SERVER/bin", "ws/tool.exe": "SERVER/bin/tool.exe"})
+		res := box(t, ws, func(context.Context, kap.Call) error { return nil }).Do(t.Context(), "run", []byte("{"+strings.ReplaceAll(args, "SERVER", server)+"}"))
+		if res.Exit != 3 || !strings.Contains(res.Text, "is on another computer") {
+			t.Errorf("%s: exit %d, %s", name, res.Exit, res.Text)
+		}
+	}
+}
+
+// The gate does not need a command that stops by itself: os/exec looks for a program, too.
+func TestGateForPrograms(t *testing.T) {
+	_, ws := repo(t, map[string]string{"ws/tool.exe": "SERVER/x.exe"})
+	for _, name := range []string{server + "/tool.exe", "./tool", "./tool.exe"} {
+		g := gate.Settings{Environ: gate.Environ{}}.Hold(t.Context(), ws, []gate.Access{{Kind: gate.Run, Given: name, Dir: ws}})
+		g.Agreed()
+		spy.Asked()
+		if cmd, err := g.Command(t.Context(), ws, name); cmd != nil || !errors.Is(err, fsx.ErrOtherComputer) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if asked := spy.Asked(); len(asked) > 0 {
+			t.Errorf("%s: %d looks, such as %s", name, len(asked), asked[0])
+		}
+	}
+}
+
+// The host itself has put the folder of another computer in the PATH.
+func TestPathOnAServer(t *testing.T) {
+	_, ws := repo(t, nil)
+	for _, name := range []string{server + "/bin/tool.exe", server + "2/a.go"} {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o755), os.WriteFile(name, nil, 0o755)); err != nil { //nolint:gosec // as a program
+			t.Fatal(err)
+		}
+	}
+	told := ""
+	b, err := kap.New(kap.Options{Dir: ws, Env: []string{"PATH=" + server + "/bin"}, Check: func(_ context.Context, c kap.Call) error {
+		told = c.Access[0].Target
+		return errors.New("no")
+	}}, run.All(), files.All())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Do(t.Context(), "run", []byte(`{"cmd": ["tool"]}`)); told != server+"/bin/tool.exe" {
+		t.Errorf("told %q", told)
+	}
+	spy.Asked()
+	for _, call := range [][2]string{{"read", `{"file": "` + server + `2/a.go"}`}, {"run", `{"cmd": ["` + server + `2/tool.exe"]}`}} {
+		if b.Do(t.Context(), call[0], []byte(call[1])); !strings.HasPrefix(told, server+"2/") {
+			t.Errorf("%s: told %q", call, told)
+		}
+		if asked := spy.Asked(); len(asked) > 0 {
+			t.Errorf("%s is on another one: %q", call, asked)
 		}
 	}
 }

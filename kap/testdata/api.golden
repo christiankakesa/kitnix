@@ -2,12 +2,15 @@ package kap
 
 func DataAs[T any](ctx context.Context, b *Box, name string, args []byte) (T, error)
 
+func DefaultEnv() []string
+
 type Access struct {
 	Kind   Kind
 	Target string
 	Given  string
 	Tree   bool
 	Inside bool
+	Args   []string
 }
 
 type Aspect struct {
@@ -50,6 +53,7 @@ type Kind string
 const (
 	Read  Kind = "read"
 	Write Kind = "write"
+	Run   Kind = "run"
 )
 
 type Next struct {
@@ -58,9 +62,11 @@ type Next struct {
 }
 
 type Options struct {
-	Dir   string
-	Check func(ctx context.Context, c Call) error
-	Limit int
+	Dir    string
+	Check  func(ctx context.Context, c Call) error
+	Limit  int
+	Env    []string
+	LogDir string
 }
 
 type Result struct {
@@ -80,6 +86,10 @@ type Tool struct {
 }
 
 package kap/files
+
+func All() kap.Aspect
+
+package kap/run
 
 func All() kap.Aspect
 

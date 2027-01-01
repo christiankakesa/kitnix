@@ -9,6 +9,7 @@ package spy
 import (
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -163,6 +164,16 @@ func Stat(p string) (fs.FileInfo, error) {
 		return nil, err
 	}
 	return os.Stat(at)
+}
+
+// LookPath is for exec.LookPath, which looks at a path, or in the PATH of the process.
+func LookPath(name string) (string, error) {
+	if strings.Contains(name, "/") {
+		if _, err := where("LookPath", name, true); err != nil {
+			return "", err
+		}
+	}
+	return exec.LookPath(name)
 }
 
 func Readlink(p string) (string, error) {

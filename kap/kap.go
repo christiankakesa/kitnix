@@ -24,6 +24,33 @@
 //     nothing of them is shown.
 //   - If a file is missing, the answer can have the names of others in its folder that are like
 //     it: if the folder is in Options.Dir, or was allowed with all that is in it.
+//   - If a program "a b" is allowed and missing, the answer can show that there is a program a.
+//
+// A program that the tool run starts can do all that the user can. The Check sees its file, its
+// arguments and, if it does not start in Options.Dir, the folder that it starts in, which is an
+// access to read. It sees no more:
+//
+//   - go test ./... is what it sees, and not what the tests open. With "shell" in the call, the
+//     program is a shell, and the last of its arguments is the script.
+//   - Many programs start others: env, find, git and go do so if their arguments say it. To allow
+//     one of these by its name is to allow any program.
+//   - With "times" in the call, the program is started up to 1,000 times, one after the other. The
+//     Check is asked once.
+//   - Options.Env is what a program is given, and not all that it can find out, as it runs as the same
+//     user. On Linux it can read the environment that the host was started with, and on Windows the
+//     one that it has now. A key that no program may see must not be there, nor in a file that the
+//     user can read.
+//   - When ctx or the time limit ends the call, the program ends with what it has started, but for what
+//     has left its group on purpose, as with setsid. When the program ends by itself, what it has
+//     left running goes on.
+//   - A program in Options.Dir is Inside. It can have been written by the call before, or by the
+//     model that asks.
+//   - On Windows, cmd runs batch files, and takes their arguments for a part of a command line: after
+//     tool.bat "x&ver" it runs ver, too. A host that allows a .bat or .cmd file has to refuse
+//     arguments with any of & | < > ^ % and quotes.
+//   - On Windows, a program on another computer, such as \\server\share\tool.exe, is never started, as
+//     Windows would log in there to look for it. But a folder on another computer can be in the
+//     PATH, and Options.Dir can be there.
 //
 // # The program that imports kap
 //
@@ -74,11 +101,28 @@ type Options struct {
 	// Limit is how many lines or items a call shows that does not say it itself.
 	// 0 is for 200, as in kx. Text has no more than about 32 KiB, whatever the limit is.
 	Limit int
+
+	// Env is the environment of the calls, in the form of os.Environ: what programs get, and
+	// where kap looks for them, in PATH, and for the temporary folder. nil is for DefaultEnv(), and
+	// an empty list that is not nil has nothing in it. Programs see all of it, and can show it to the
+	// model; what they can find out besides is in the documentation of the package. A path in it has to
+	// be absolute, or kap does not take it: also each one in PATH. The change of a variable in the
+	// process after New has no effect.
+	Env []string
+
+	// LogDir is the folder for the whole output of a program, if that is more than the model
+	// sees. A later call of the same Box can read it: that file is Inside. Logs of more than a week
+	// are removed when another one is made. The folder has to exist. If LogDir is empty, they are in
+	// a folder kx-runs, among the temporary files of Env, or of the process if Env names no folder for
+	// them. The model sees the path. On Windows, a log in a folder on another computer is not Inside,
+	// unless Dir is there, too.
+	LogDir string
 }
 
 // Box is a set of tools with its settings. All its methods can be called at the same time.
 type Box struct {
 	dir      string
+	settings gate.Settings
 	check    func(context.Context, Call) error
 	limit    int
 	tools    []Tool
@@ -100,13 +144,26 @@ func New(o Options, aspects ...Aspect) (*Box, error) {
 		b.limit = core.DefaultLimit
 	}
 	var err error
-	if b.dir, err = gate.Folder(o.Dir); err != nil {
-		return nil, fmt.Errorf("kap: Options.Dir: %w", err)
+	if b.dir, err = folder("Dir", o.Dir); err != nil {
+		return nil, err
 	}
-	if st, err := os.Stat(b.dir); err != nil {
-		return nil, fmt.Errorf("kap: Options.Dir: %w", err)
-	} else if !st.IsDir() {
-		return nil, fmt.Errorf("kap: Options.Dir: %s is not a folder", b.dir)
+	if o.Env == nil {
+		o.Env = DefaultEnv()
+	}
+	for i, kv := range o.Env {
+		if strings.Contains(kv, "\x00") { // no program would start, and the value can be a secret
+			return nil, fmt.Errorf("kap: Options.Env: number %d has a zero byte in it", i)
+		}
+		if !strings.Contains(kv, "=") { // on Windows, no program would start
+			return nil, fmt.Errorf("kap: Options.Env: number %d has no =", i)
+		}
+	}
+	b.settings.Environ = append(gate.Environ{}, o.Env...) // not nil, which is the environment of the process
+	b.settings.Logs = new(gate.Logs)
+	if o.LogDir != "" {
+		if b.settings.Logs.Dir, err = folder("LogDir", o.LogDir); err != nil {
+			return nil, err
+		}
 	}
 	for _, a := range aspects {
 		for _, c := range a.commands {
@@ -124,6 +181,20 @@ func New(o Options, aspects ...Aspect) (*Box, error) {
 		return nil, errors.New("kap: no tools: New needs an aspect, such as files.All()")
 	}
 	return b, nil
+}
+
+// folder is where the folder of an option is, without links.
+func folder(option, dir string) (string, error) {
+	at, err := gate.Folder(dir)
+	if err != nil {
+		return "", fmt.Errorf("kap: Options.%s: %w", option, err)
+	}
+	if st, err := os.Stat(at); err != nil {
+		return "", fmt.Errorf("kap: Options.%s: %w", option, err)
+	} else if !st.IsDir() {
+		return "", fmt.Errorf("kap: Options.%s: %s is not a folder", option, at)
+	}
+	return at, nil
 }
 
 // Result is what a call gives a model.
@@ -151,7 +222,8 @@ type Next struct {
 // Do calls a tool for a model. args is a JSON object, or empty. There is no error beside
 // the Result: what went wrong is in Text, for the model to see. If ctx ends, the call stops
 // what it started and returns; the encoding of a large image, for example, comes to its end first.
-// A ctx that is nil never ends.
+// What a program leaves running when it ends by itself stays. Text says so if that still holds the
+// output of the program. A ctx that is nil never ends.
 func (b *Box) Do(ctx context.Context, name string, args []byte) Result {
 	o, _ := b.run(ctx, name, args, false)
 	r := Result{Text: o.Stdout + o.Stderr, Exit: o.Code, Cut: o.Cut}
@@ -179,7 +251,8 @@ func (e *Error) Unwrap() error { return e.err }
 // the data is not complete, and data can come with it. That nothing was found is no error.
 //
 // Some tools leave things out all the same, and the data says it: tree has a depth and a number
-// of entries for each folder, and search leaves out files that are too large. Paths of a call for
+// of entries for each folder, search leaves out files that are too large, and run has the start and
+// the end of the output, with the name of a file that has all of it. Paths of a call for
 // search or symbols that are missing or cannot be read are in the data, too, under skipped: there
 // is no error as long as one of the others can be read.
 func (b *Box) Data(ctx context.Context, name string, args []byte) ([]byte, error) {
@@ -241,7 +314,7 @@ func (b *Box) run(ctx context.Context, name string, args []byte, whole bool) (o 
 		}
 		return core.Outcome{Stderr: core.RenderError(false, err), Code: err.Code}, nil
 	}
-	o = core.RunJSON(ctx, c, args, b.limit, core.Env{Dir: b.dir, Mode: core.ModeMCP, Whole: whole,
+	o = core.RunJSON(ctx, c, args, b.limit, core.Env{Dir: b.dir, Mode: core.ModeMCP, Whole: whole, Settings: b.settings,
 		Check: func(ctx context.Context, g *gate.Gate) error {
 			cause = b.ask(ctx, name, args, g)
 			return cause

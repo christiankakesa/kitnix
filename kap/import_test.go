@@ -24,6 +24,10 @@ import (
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/testutil"
+	"github.com/christiankakesa/kitnix/kap"
+	"github.com/christiankakesa/kitnix/kap/files"
+	"github.com/christiankakesa/kitnix/kap/run"
+	"github.com/christiankakesa/kitnix/kap/symbols"
 )
 
 const module = "github.com/christiankakesa/kitnix/"
@@ -57,7 +61,9 @@ func TestHost(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	out, err := exec.CommandContext(t.Context(), program, ws).CombinedOutput()
+	cmd := exec.CommandContext(t.Context(), program, ws)
+	cmd.Env = append(os.Environ(), "HOST_KEY=hidden")
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -79,6 +85,7 @@ func TestImports(t *testing.T) {
 		"kap":         "github.com/bmatcuk/doublestar/v4",
 		"kap/files":   "github.com/bmatcuk/doublestar/v4",
 		"kap/symbols": "github.com/bmatcuk/doublestar/v4 github.com/odvcencio/gotreesitter",
+		"kap/run":     "github.com/bmatcuk/doublestar/v4",
 	} {
 		for _, system := range systems {
 			want := want
@@ -150,7 +157,7 @@ func TestNothingChangesTheProcess(t *testing.T) {
 	t.Parallel()
 	seen := 0
 	dirs := map[string]bool{}
-	for _, pkg := range []string{"kap/files", "kap/symbols"} {
+	for _, pkg := range []string{"kap/files", "kap/symbols", "kap/run"} {
 		for _, d := range append(deps(t, "linux", pkg), deps(t, "windows", pkg)...) {
 			if d.Module == "golang.org/x/sys" || dirs[d.Dir] { // it is a list of what Windows has
 				continue
@@ -202,7 +209,10 @@ func TestNothingChangesTheProcess(t *testing.T) {
 // A call of each tool leaves the logger, the folder and the environment as they are.
 func TestLeavesTheHostAlone(t *testing.T) {
 	_, ws := workspace(t)
-	b := box(t, ws, all)
+	b, err := kap.New(kap.Options{Dir: ws, Check: all}, files.All(), symbols.All(), run.All())
+	if err != nil {
+		t.Fatal(err)
+	}
 	var logged bytes.Buffer
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
@@ -212,7 +222,8 @@ func TestLeavesTheHostAlone(t *testing.T) {
 	}
 	env, flags := os.Environ(), log.Flags()
 	calls := map[string]string{"read": `{"file": "a.go"}`, "search": `{"pattern": "TODO"}`, "tree": "", "symbols": "",
-		"edit": `{"file": "a.go", "old": "TODO", "new": "DONE"}`, "diff": `{"a": "a.go", "b": "sub/b.txt"}`}
+		"edit": `{"file": "a.go", "old": "TODO", "new": "DONE"}`, "diff": `{"a": "a.go", "b": "sub/b.txt"}`,
+		"run": `{"cmd": "echo a", "shell": true, "cwd": "sub"}`}
 	for _, tool := range b.Tools() {
 		args, ok := calls[tool.Name]
 		if res := b.Do(t.Context(), tool.Name, []byte(args)); !ok || res.Exit > 1 {
@@ -230,7 +241,7 @@ func TestLeavesTheHostAlone(t *testing.T) {
 func TestAPI(t *testing.T) {
 	t.Parallel()
 	var api strings.Builder
-	for _, pkg := range []string{"kap", "kap/files", "kap/symbols"} {
+	for _, pkg := range []string{"kap", "kap/files", "kap/run", "kap/symbols"} {
 		names, err := filepath.Glob(filepath.Join(testutil.RepoRoot(), filepath.FromSlash(pkg), "*.go"))
 		if err != nil {
 			t.Fatal(err)

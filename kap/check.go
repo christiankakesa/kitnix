@@ -24,6 +24,10 @@ const (
 	// Write is for a file that is made, changed or replaced. It can be read, too. The
 	// folders missing on the way to it, and temporary files beside it, belong to it.
 	Write Kind = "write"
+	// Run is for a program that is started. What it does then is not among the accesses: see
+	// the documentation of the package. If the call names a folder to start it in, that is one more
+	// Access, to Read. Else it starts in Options.Dir.
+	Run Kind = "run"
 )
 
 // Access is one thing that a call will touch.
@@ -34,6 +38,10 @@ type Access struct {
 	// another computer, such as \\server\share\a.txt, is told as it is given, since Windows
 	// logs in to the server to look at it. This is done when Check has returned. If the path
 	// then leads somewhere else, it is not opened.
+	//
+	// For Run it is the program by its own name, in its folder without links: many programs go
+	// by their name, so the file itself can be a link. It is empty if the PATH has no such
+	// program, and nothing is started then.
 	Target string
 	// Given is the same as the call has it, for example ../notes.txt.
 	Given string
@@ -42,7 +50,12 @@ type Access struct {
 	Tree bool
 	// Inside says that Target is in Options.Dir, and that this is certain. Do not compare
 	// the paths instead: links, .. and file systems that ignore case are easy to get wrong.
+	// The log of a program that this Box has started is Inside, too, to be read.
+	// For Run it is about the file of the program, where its links lead, and not about what the
+	// program does.
 	Inside bool
+	// Args are what the program gets, for Run.
+	Args []string
 }
 
 // Call is a call that has not touched anything yet.
@@ -60,6 +73,8 @@ type Call struct {
 func inside(_ context.Context, c Call) error {
 	for _, a := range c.Access {
 		switch {
+		case a.Kind == Run:
+			return fmt.Errorf("this program does not allow %s to start programs: %s", c.Name, a.Given)
 		case a.Kind != Read:
 			return fmt.Errorf("this program does not allow %s to change files: %s", c.Name, a.Given)
 		case !a.Inside:
@@ -83,7 +98,7 @@ func (b *Box) ask(ctx context.Context, name string, args []byte, g *gate.Gate) e
 		if !ok {
 			return fmt.Errorf("%s touches something that kap has no name for: %s", name, a.Given)
 		}
-		c.Access = append(c.Access, Access{Kind: kind, Target: a.Target, Given: a.Given, Tree: a.Tree, Inside: a.Inside})
+		c.Access = append(c.Access, Access{Kind: kind, Target: a.Target, Given: a.Given, Tree: a.Tree, Inside: a.Inside, Args: a.Args})
 	}
 	return b.answer(ctx, c)
 }
@@ -102,4 +117,4 @@ func (b *Box) answer(ctx context.Context, c Call) (err error) {
 	return err
 }
 
-var kinds = map[gate.Kind]Kind{gate.Read: Read, gate.Write: Write}
+var kinds = map[gate.Kind]Kind{gate.Read: Read, gate.Write: Write, gate.Run: Run}

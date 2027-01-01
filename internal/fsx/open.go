@@ -41,6 +41,15 @@ func Open(path string, pipes bool) (*os.File, error) {
 	return os.Open(path)
 }
 
+// NoPipe returns ErrSpecial for a named pipe, and nil for all else, also if it is not there.
+func NoPipe(path string) error {
+	st, err := os.Stat(path)
+	if IsPipeName(path) || err == nil && st.Mode()&fs.ModeNamedPipe != 0 {
+		return &fs.PathError{Op: "open", Path: path, Err: ErrSpecial}
+	}
+	return nil
+}
+
 func isNull(path string, st fs.FileInfo) bool {
 	if path == os.DevNull || runtime.GOOS == "windows" { // where SameFile takes all devices for one
 		return path == os.DevNull || strings.EqualFold(path, `\\.\NUL`) // its whole name

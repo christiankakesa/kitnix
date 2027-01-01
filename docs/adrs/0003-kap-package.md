@@ -1,7 +1,7 @@
 # ADR 0003: the commands as a Go package
 
-- **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 to 2, and `kap` with `kap/files` and
-  `kap/symbols` of step 3. The maintainer's answers are in [Questions answered](#questions-answered).
+- **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 to 3, and `kap/run` of step 4.
+  The maintainer's answers are in [Questions answered](#questions-answered).
 - **In short:** `github.com/christiankakesa/kitnix/kap` lets another Go program call the
   commands in its own process. It is a thin layer over `internal/`, and the host is asked
   before a command touches anything. `kx` stays as it is, but for two fixes: links that lead
@@ -62,8 +62,8 @@ Looking for these, we found six more:
 
 ### The API
 
-This is the shape at the end of step 4. What has no use yet is not there: `Env`, `LogDir`, `MaxMemory`,
-`Call.Later`, `Access.Args`, `Access.Tool` and the kinds `Run` and `Network` come with the packages that need them. The
+This is the shape at the end of step 4. What has no use yet is not there: `MaxMemory`, `Call.Later`,
+`Access.Tool` and the kind `Network` come with the packages that need them. The
 public names of today are in [a golden file](https://github.com/christiankakesa/kitnix/blob/main/kap/testdata/api.golden).
 
 ```go
@@ -217,6 +217,9 @@ type Access struct {
   kap does this only when the host has agreed. If the path then leads somewhere else, it is not opened.
   A link to another computer that is only found is left out, and not looked up. A junction or a mounted
   disk in a folder on another computer is refused: it leads to a place that only that one knows.
+- **A program on another computer is not started**, also when the host agrees: to find out which file it
+  is, with which extension, somebody has to look there first. Two are no others: that of `Dir`, and
+  those with a folder in the `PATH` of `Env`, which the host has chosen.
 - **Links lead where the system says.** Windows takes `..` out of the text of a link before it looks at
   anything. And a link that is found behind a junction starts from there, not from where the junction
   leads. A test compares both with Windows, in random folders full of links. By a link to `a.`, Windows
@@ -295,6 +298,17 @@ It is a permission check, not a sandbox. The documentation will say so first.
 `Env` is for the programs that `run`, `video` and `audio` start, and for kap itself: `PATH` to
 find them, `KX_FFMPEG`, the proxies, the home folder. Only `DefaultEnv()` reads the environment of
 the host. Proxies then need `httpproxy` from `golang.org/x/net`, which is a dependency already.
+
+- **A relative path in it does not count**, also in `PATH`: it would start from the working folder of the
+  host, which a call has nothing to do with.
+- **If it names no temporary folder**, that of the process is used. On some systems it is the user's own.
+- **An empty list is not nil.** A host that gives one gets programs without any variable, and not
+  those of the process. On Windows, Go adds `SYSTEMROOT`.
+- **A program can find out more than it is given**, since it runs as the same user. On Linux it can read the
+  environment that the host was started with, in `/proc`, and on Windows the one that it has now, in its
+  memory *(both measured)*. What must stay secret must not be there.
+- **`LogDir` has to exist**, as `Dir` has. The logs are in it directly, and those of more than a week are
+  removed when a new one is made.
 
 ### Where Do differs from MCP
 

@@ -41,7 +41,7 @@ func repeat(ctx context.Context, in *core.Input, o Options, okCode func(int) boo
 	var stop *core.Error // what ended the series in the run that is not counted
 	for s.Runs < times && !s.TimedOut {
 		out, err := Run(ctx, o)
-		if over := ctx.Err(); over != nil && (err != nil || out.killed && !out.TimedOut) {
+		if over := ctx.Err(); over != nil && (err != nil || out.callEnded) {
 			// This run was ended with the call, and says nothing about the program. One that ended by
 			// itself counts, also if the call was over while its output was awaited.
 			if err == nil && out.Log != "" {

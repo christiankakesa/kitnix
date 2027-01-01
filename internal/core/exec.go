@@ -45,9 +45,8 @@ type Env struct {
 	// gate has the list of what the call will touch, and lets nothing else through.
 	// Without Check, which is kx itself, it lets everything through.
 	Check func(ctx context.Context, g *gate.Gate) error
-	// Environ is the environment of the call; nil is that of the process. It is for a call
-	// with a Check: kx itself has no other.
-	Environ gate.Environ
+	// Settings are for a call with a Check: kx itself has none.
+	gate.Settings
 }
 
 // Exec parses argv ([command, args...]) and runs the command.
@@ -173,7 +172,8 @@ func open(ctx context.Context, in *Input, env Env) (*gate.Gate, error) {
 	if in.Cmd.Access == nil {
 		return nil, Errf(ExitInternal, "", "kx %s does not say what it touches", in.Cmd.Name)
 	}
-	g := gate.Hold(ctx, in.Dir, in.Cmd.Access(in)).With(in.Environ)
+	env.Environ = in.Environ
+	g := env.Hold(ctx, in.Dir, in.Cmd.Access(in))
 	if err := ctx.Err(); err != nil {
 		return nil, Errf(ExitTimeout, "", "stopped before the start: %v", err)
 	}

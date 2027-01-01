@@ -84,8 +84,9 @@ type Outcome struct {
 	Background bool `json:"background,omitempty"`
 
 	cut     cutLines
-	killed  bool // by kx: at the timeout, or with the call
 	wslBash bool // the program was the bash.exe that starts WSL
+	// callEnded: it was killed since the context of the call was over, and not only the time for the program.
+	callEnded bool
 }
 
 // cutLines describes the shown lines that are too long to be shown whole.
@@ -121,9 +122,11 @@ func (o Options) program() (name string, args []string) {
 // Run runs the program and collects its combined stdout and stderr.
 func Run(ctx context.Context, o Options) (*Outcome, error) {
 	name, args := o.program()
-	environ := o.Gate.Environ()
-	found, err := environ.FindProgram(o.Dir, name)
-	if err != nil && quotedCommand(environ, o.Dir, name) {
+	found, err := o.Gate.FindProgram(o.Dir, name)
+	if errors.Is(err, fsx.ErrOtherComputer) {
+		return nil, core.Errf(core.ExitNotFound, "start one that is on this computer", "%s is on another computer, and is not started from there", name)
+	}
+	if err != nil && quotedCommand(o.Gate, o.Dir, name) {
 		return nil, core.Errf(core.ExitNotFound,
 			"do not quote the command as one word; pass each word separately, one command per call: kx run -- "+name,
 			"no program is named %q", name)
@@ -131,6 +134,7 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 		return nil, core.Errf(core.ExitNotFound, notFoundHint(runtime.GOOS, name),
 			"command not found: %s", name)
 	}
+	call := ctx
 	if o.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, o.Timeout)
@@ -147,9 +151,9 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 		e.Next = "something took its place after the check; send the call again"
 		return nil, e
 	}
-	killed, kill := false, cmd.Cancel // killed is written before Wait returns
+	killed, callEnded, kill := false, false, cmd.Cancel // the first two are written before Wait returns
 	cmd.Cancel = func() error {
-		killed = true
+		killed, callEnded = true, call.Err() != nil
 		return kill()
 	}
 
@@ -181,7 +185,13 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 		pr.Close()
 		pw.Close()
 		o.Gate.RemoveFolders(folders)
-		return nil, core.PathErr(logPath, err)
+		e := core.PathErr(logPath, err)
+		if logPath == "" { // no path of the call
+			e.Msg, e.Next = "cannot make a log for the output: "+err.Error(), ""
+		} else if errors.Is(err, fsx.ErrSpecial) {
+			e.Next = "save to a file"
+		}
+		return nil, e
 	}
 
 	start := time.Now()
@@ -193,8 +203,14 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 			_ = o.Gate.Remove(logPath)
 			o.Gate.RemoveFolders(folders)
 		}
-		if errors.Is(err, fsx.ErrTooFar) {
+		over := ctx.Err() != nil && errors.Is(err, ctx.Err()) // it was not started at all
+		switch {
+		case errors.Is(err, fsx.ErrTooFar):
 			return nil, core.PathErr(name, err)
+		case over && call.Err() != nil:
+			return nil, call.Err()
+		case over:
+			return nil, core.Errf(core.ExitTimeout, "raise --timeout", "the time was over before %s started", name)
 		}
 		var pe *fs.PathError
 		if errors.As(err, &pe) && pe.Path == cmd.Path { // which has no links if the call is held
@@ -258,8 +274,8 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 	}
 	// The deadline can pass after the program ended, while the output was
 	// awaited: only a program that was killed timed out.
-	out.killed = killed && waitErr != nil
-	out.TimedOut = out.killed && errors.Is(ctx.Err(), context.DeadlineExceeded)
+	out.TimedOut = killed && waitErr != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)
+	out.callEnded = callEnded && waitErr != nil
 	var exitErr *exec.ExitError
 	switch {
 	case waitErr == nil:
@@ -445,8 +461,7 @@ func access(in *core.Input) []gate.Access {
 		return folder // it is looked at first, and then the call ends
 	}
 	name, args := o.program()
-	path, _ := in.Environ.FindProgram(o.Dir, name) //nolint:errcheck // the path says where it would be
-	list := append([]gate.Access{{Kind: gate.Run, Given: name, Path: path, Args: args}}, folder...)
+	list := append([]gate.Access{{Kind: gate.Run, Given: name, Dir: o.Dir, Args: args}}, folder...)
 	if o.Save != "" {
 		list = append(list, in.Access(gate.Write, false, in.String("save"))...)
 	}
@@ -535,6 +550,9 @@ func show(in *core.Input, o Options, okCode func(int) bool, out *Outcome) *core.
 	res := &core.Result{Data: out, Width: o.Width, Truncated: out.Omitted > 0 || out.TimedOut}
 	status := fmt.Sprintf("exit %d in %s", out.Exit, FormatDuration(out.Duration))
 	switch {
+	case out.TimedOut && out.callEnded:
+		status = fmt.Sprintf("killed after %s: the time for this call was over", FormatDuration(out.Duration))
+		res.Exit = core.ExitTimeout
 	case out.TimedOut:
 		status = fmt.Sprintf("timeout after %s (killed)", FormatDuration(o.Timeout))
 		res.Exit = core.ExitTimeout
@@ -589,7 +607,7 @@ func show(in *core.Input, o Options, okCode func(int) bool, out *Outcome) *core.
 	if out.wslBash && !o.Shell && strings.Contains(strings.Join(o.Args[1:], " "), "$") {
 		res.Footer = append(res.Footer, "note: "+wslBashNote)
 	}
-	if out.TimedOut {
+	if out.TimedOut && !out.callEnded {
 		res.Footer = append(res.Footer, "next: raise --timeout, or run a narrower command")
 	}
 	if o.Shell && res.Exit == core.ExitFailed && runtime.GOOS == "windows" {
@@ -702,11 +720,11 @@ func isShellCommand(args []string) bool {
 
 // quotedCommand reports whether name is a whole command given as one word
 // ("go fmt"): several words, the first of which is a program that dir can start.
-func quotedCommand(e gate.Environ, dir, name string) bool {
+func quotedCommand(g *gate.Gate, dir, name string) bool {
 	words := strings.Fields(name)
 	if len(words) < 2 {
 		return false
 	}
-	_, err := e.FindProgram(dir, words[0])
+	_, err := g.FindProgram(dir, words[0])
 	return err == nil
 }

@@ -31,6 +31,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/tooldesc"
 	"github.com/christiankakesa/kitnix/kap"
 	"github.com/christiankakesa/kitnix/kap/files"
+	"github.com/christiankakesa/kitnix/kap/run"
 	"github.com/christiankakesa/kitnix/kap/symbols"
 )
 
@@ -254,6 +255,8 @@ func TestSameOutputAsCLI(t *testing.T) {
 		{"video", map[string]any{"action": "probe", "path": []any{"tone.wav"}}, []string{"video", "probe", "tone.wav"}},
 		{"svg", map[string]any{"action": "render", "path": []any{"nope.svg"}}, []string{"svg", "render", "nope.svg"}},
 		{"run", map[string]any{"cmd": []any{"kx-no-such-program"}}, []string{"run", "kx-no-such-program"}},
+		{"run", map[string]any{"cmd": []any{"go", "version"}}, []string{"run", "--", "go", "version"}},
+		{"run", map[string]any{"cmd": "echo a && exit 3", "shell": true}, []string{"run", "--shell", "--", "echo a && exit 3"}},
 		{"doctor", map[string]any{"tool": []any{"ffmpeg"}}, []string{"doctor", "ffmpeg"}},
 		{"eval", map[string]any{"code": "fmt.Println(40 + 2)"}, []string{"eval", "fmt.Println(40 + 2)"}},
 	}
@@ -286,7 +289,7 @@ func TestSameOutputAsCLI(t *testing.T) {
 	}
 	// Package kap gives the same, wherever the program that imports it is.
 	t.Chdir(t.TempDir())
-	box, err := kap.New(kap.Options{Dir: dir, Check: func(context.Context, kap.Call) error { return nil }}, files.All(), symbols.All())
+	box, err := kap.New(kap.Options{Dir: dir, Check: func(context.Context, kap.Call) error { return nil }}, files.All(), symbols.All(), run.All())
 	if err != nil {
 		t.Fatal(err)
 	}

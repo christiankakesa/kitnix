@@ -36,7 +36,7 @@ var harmless = map[string][]string{
 		ToSlash VolumeName`),
 	// NewLinksOut looks at links that Walk found, to leave them out. PlainPath looks at
 	// those on the way to a file, as the gate does for each path that is declared.
-	"github.com/christiankakesa/kitnix/internal/fsx": strings.Fields(`ContentType Display Entry ErrSpecial ErrTooFar GlobHelp HumanSize
+	"github.com/christiankakesa/kitnix/internal/fsx": strings.Fields(`ContentType Display Entry ErrOtherComputer ErrSpecial ErrTooFar GlobHelp HumanSize
 		ErrNotUndone File IsBinary IsPipeName IsSpecial LinksOut NewLinksOut Pair PairOptions ParseGlobs PlainPath ReadAll SizeError SkipDir SniffLen Split WalkOptions Whole`),
 	// No client, no transport and no proxy: package gate/web has these.
 	"net/http": strings.Fields(`DetectContentType ErrUseLastResponse Header MethodGet MethodHead NewRequestWithContext Request Response
@@ -88,8 +88,9 @@ const grammars = "github.com/odvcencio/gotreesitter"
 
 // once is what a package may do in one place.
 var once = map[string][]string{
-	"core": {"gate.Free", "gate.Hold"}, // it makes the gate
-	"kap":  {"gate.Folder", "os.Stat"}, // of the folder that the host gives it
+	"core": {"gate.Free", "gate.Settings"}, // it makes the gate
+	// The folders that the host gives it, the settings for the gates, and DefaultEnv.
+	"kap": {"gate.Folder", "os.Stat", "gate.Settings", "gate.Logs", "os.Environ"},
 }
 
 // A command opens files and connections only with the gate that it was given: another
@@ -265,6 +266,7 @@ var environment = map[string][]string{
 // start the right one. The commands themselves cannot, see harmless.
 func TestOnlyEnvironReadsTheEnvironment(t *testing.T) {
 	want := map[string][]string{
+		"env.go":              {"os.Environ"}, // kap.DefaultEnv
 		"gate/environ.go":     strings.Fields("os.LookupEnv os.UserHomeDir os.TempDir exec.LookPath"),
 		"gate/program.go":     strings.Fields("exec.CommandContext exec.LookPath os.MkdirTemp"), // in Gate.command and TempFolder
 		"gate/web/web.go":     {"http.ProxyFromEnvironment"},
@@ -272,7 +274,7 @@ func TestOnlyEnvironReadsTheEnvironment(t *testing.T) {
 		"fsx/lock_windows.go": strings.Fields("os.TempDir os.CreateTemp"), // all processes need the same folder
 		"fsx/templog.go":      {"os.CreateTemp"},                          // in the folder that it is given
 	}
-	got := map[string][]string{}
+	got, made := map[string][]string{}, []string{}
 	for _, top := range []string{"internal", "kap"} {
 		root := filepath.Join(testutil.RepoRoot(), top)
 		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -290,7 +292,9 @@ func TestOnlyEnvironReadsTheEnvironment(t *testing.T) {
 				return err
 			}
 			for _, use := range ofTheProcess(t, p) {
-				t.Errorf("%s: nil is the environment of the process", use)
+				if made = append(made, use); rel != "kap.go" || len(made) > 1 { // New makes that of the host
+					t.Errorf("%s: nil is the environment of the process", use)
+				}
 			}
 			for _, use := range selectors(t, p, environment, true) {
 				_, name, _ := strings.Cut(use, ": ")

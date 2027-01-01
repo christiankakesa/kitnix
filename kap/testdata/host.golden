@@ -4,6 +4,7 @@ tool tree
 tool edit
 tool diff
 tool symbols
+tool run
 a.go
 3: // TODO: more
 sub/b.txt
@@ -16,3 +17,5 @@ a.go go, 4 lines
 4 func A() {}
 1 symbol in 1 file
 1 left
+error: not outside of the folder
+[the key is ""]
