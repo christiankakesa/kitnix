@@ -82,6 +82,26 @@ func WriteFileAtomic(path string, data []byte, perm fs.FileMode) error {
 	return err
 }
 
+// Whole is path from the root, for a program that starts in another folder. It is not cleaned, as by
+// filepath.Abs: what .. after a link leads to is for the system to say, and the working folder can be
+// a link, too. Windows goes by the text.
+func Whole(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	if runtime.GOOS == "windows" {
+		if abs, err := filepath.Abs(path); err == nil {
+			return abs
+		}
+		return path
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return path
+	}
+	return strings.TrimSuffix(wd, "/") + "/" + path
+}
+
 // Split is a path as its folder and its last part, which is empty for a root and for
 // ".". The folder is not cleaned, as by filepath.Dir: that of link/../a is link/.., the
 // folder that holds the target of the link, and not the one that holds the link.

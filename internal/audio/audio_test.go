@@ -3,13 +3,16 @@
 package audio_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
@@ -88,11 +91,13 @@ func TestGolden(t *testing.T) {
 	}
 }
 
-// A stand-in whisper-cli: checks it gets a 16 kHz mono WAV, then writes
-// the JSON whisper-cli writes for -oj.
+// A stand-in whisper-cli: checks it starts in its own folder and gets a
+// model and a 16 kHz mono WAV, then writes the JSON whisper-cli writes for -oj.
 const fakeWhisper = `#!/bin/sh
+[ "$(pwd -P)" = "$(cd "$(dirname "$0")" && pwd -P)" ] || { echo "started in $(pwd)" >&2; exit 3; }
 while [ $# -gt 0 ]; do
   case "$1" in
+    -m) [ -f "$2" ] || { echo "no model $2" >&2; exit 3; }; shift;;
     -f) wav="$2"; shift;;
     -of) out="$2"; shift;;
     -l) lang="$2"; shift;;
@@ -119,7 +124,7 @@ func TestTranscribeFake(t *testing.T) {
 		t.Skip("uses a shell script as a fake whisper-cli")
 	}
 	dir := fixtures(t)
-	bin := filepath.Join(dir, "whisper-cli")
+	bin := filepath.Join(t.TempDir(), "whisper-cli")
 	if err := os.WriteFile(bin, []byte(fakeWhisper), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +140,25 @@ func TestTranscribeFake(t *testing.T) {
 		{Name: "transcribe_range", Args: []string{"audio", "transcribe", "tone.mp3", "--model", "model.bin", "--from", "0.5"}},
 		{Name: "transcribe_json", Args: []string{"audio", "transcribe", "tone_u8.wav", "--model", "model.bin", "--json"}},
 	}, mask)
+	// Paths from the folder of kx lead to the same files, though whisper starts in another one. The folder
+	// is a link, and what is above it is not what is above the folder itself.
+	t.Run("paths from here", func(t *testing.T) {
+		link := filepath.Join(t.TempDir(), "link")
+		if err := errors.Join(os.Mkdir(filepath.Join(dir, "sub"), 0o755), os.Mkdir(filepath.Join(dir, "tmp"), 0o755), os.Symlink(filepath.Join(dir, "sub"), link)); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(link)
+		t.Setenv("KX_WHISPER_MODEL", "../model.bin")
+		for _, tmp := range []string{"../tmp", link + "/../tmp"} {
+			t.Setenv("TMPDIR", tmp)
+			if out := testutil.Exec(t, app.Registry(), "", "audio", "transcribe", "../tone.wav"); out.Code != core.ExitOK || !strings.Contains(out.Stdout, "Hello there.") {
+				t.Errorf("with TMPDIR=%s: %+v", tmp, out)
+			}
+		}
+		if left, err := os.ReadDir(filepath.Join(dir, "tmp")); err != nil || len(left) > 0 {
+			t.Errorf("temporary files left: %v, %v", left, err)
+		}
+	})
 	// whisper is stopped at --timeout: exit 6, no temporary files left.
 	slow := filepath.Join(dir, "slow-whisper")
 	if err := os.WriteFile(slow, []byte("#!/bin/sh\nexec sleep 10\n"), 0o755); err != nil {
@@ -152,6 +176,40 @@ func TestTranscribeFake(t *testing.T) {
 	testutil.RunGolden(t, app.Registry(), dir, []testutil.Case{
 		{Name: "transcribe_no_whisper", Args: []string{"audio", "transcribe", "tone.wav", "--model", "model.bin"}},
 	}, mask)
+}
+
+// On Windows, a batch file in the place of a tool is not started, and the error says what to do.
+func TestBatchTools(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("there are batch files on Windows only")
+	}
+	dir := t.TempDir()
+	tone := "RIFF\x64\x06\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x40\x1f\x00\x00\x01\x00\x08\x00data\x40\x06\x00\x00" + strings.Repeat("\x80\x90", 800)
+	for name, text := range map[string]string{"a.mp4": "?", "m.bin": "?", "a.wav": tone} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	batch := filepath.Join(dir, "tool.cmd")
+	if err := os.WriteFile(batch, []byte("@echo x > \""+filepath.Join(dir, "ran")+"\"\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string][]string{
+		"KX_FFPROBE": {"video", "probe", "a.mp4"},
+		"KX_FFMPEG":  {"audio", "wave", "a.mp4"},
+		"KX_WHISPER": {"audio", "transcribe", "a.wav", "--model", "m.bin"},
+	} {
+		t.Setenv(name, batch)
+		if out := testutil.Exec(t, app.Registry(), dir, args...); out.Code != core.ExitToolMissing || !strings.Contains(out.Stderr, name+" to the program itself") {
+			t.Errorf("%s: %+v", name, out)
+		}
+		if out := testutil.Exec(t, app.Registry(), dir, "doctor"); !strings.Contains(out.Stdout, name+" to the program itself") {
+			t.Errorf("kx doctor with %s: %+v", name, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ran")); err == nil {
+		t.Error("it was started")
+	}
 }
 
 // Formats kx does not decode go through ffmpeg, and the output says so.
@@ -175,4 +233,17 @@ func TestFFmpegFallback(t *testing.T) {
 		// AAC adds priming samples whose trimming differs between builds.
 		return testutil.Mask(mask(s), `\d:\d\d\.\d\d\d`, "M:SS.mmm", `\d+\.\d\d s`, "N.NN s")
 	})
+	if runtime.GOOS == "windows" { // it goes by the text
+		return
+	}
+	testutil.AtHome(t, "KX_FFMPEG", ff) // it starts in its own folder, and not in that of kx
+	// In a folder that is a link, .. is above the folder itself, for ffmpeg as for kx.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := errors.Join(os.Mkdir(filepath.Join(dir, "sub"), 0o755), os.Symlink(filepath.Join(dir, "sub"), link)); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(link)
+	if out := testutil.Exec(t, app.Registry(), "", "audio", "silence", "../tone.m4a", "--min", "0.2"); out.Code != core.ExitOK {
+		t.Errorf("in a folder that is a link: %+v", out)
+	}
 }

@@ -58,6 +58,9 @@ func Check(ctx context.Context, tools []exttool.Tool) []Status {
 					if !errors.Is(err, exttool.ErrNotFound) {
 						s.Problem = err.Error()
 					}
+					if errors.Is(err, exttool.ErrBatch) {
+						s.Install = exttool.Next(t, err)
+					}
 				} else {
 					s.Found, s.Path, s.Version = true, p, exttool.Version(ctx, t, p)
 				}

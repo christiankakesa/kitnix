@@ -9,12 +9,16 @@ package exttool
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Tool describes one external program.
@@ -25,14 +29,15 @@ type Tool struct {
 	VersionArgs []string
 	UsedBy      string // what needs it, for messages
 	Install     string // how to get it
+	LogEnv      string // with this variable, it writes a log into the folder that it starts in
 }
 
 // Known tools.
 var (
 	FFmpeg = Tool{Name: "ffmpeg", Bins: []string{"ffmpeg"}, Env: "KX_FFMPEG", VersionArgs: []string{"-version"},
-		UsedBy: "video, audio formats without a Go decoder", Install: "install ffmpeg with your package manager"}
+		UsedBy: "video, audio formats without a Go decoder", Install: "install ffmpeg with your package manager", LogEnv: "FFREPORT"}
 	FFprobe = Tool{Name: "ffprobe", Bins: []string{"ffprobe"}, Env: "KX_FFPROBE", VersionArgs: []string{"-version"},
-		UsedBy: "video probe", Install: "ffprobe ships with ffmpeg"}
+		UsedBy: "video probe", Install: "ffprobe ships with ffmpeg", LogEnv: "FFREPORT"}
 	Whisper = Tool{Name: "whisper.cpp", Bins: []string{"whisper-cli", "whisper-cpp", "whisper"}, Env: "KX_WHISPER",
 		VersionArgs: []string{"--version"}, UsedBy: "audio transcribe",
 		Install: "build whisper.cpp (github.com/ggml-org/whisper.cpp) and put whisper-cli on PATH, or set KX_WHISPER"}
@@ -43,6 +48,18 @@ var All = []Tool{FFmpeg, FFprobe, Whisper}
 
 // ErrNotFound is returned by Find when the tool is not installed.
 var ErrNotFound = errors.New("not found")
+
+// ErrBatch is for a tool that is a batch file. kx gives the names of files to its tools, and cmd can take a
+// part of one for something else.
+var ErrBatch = errors.New("is a batch file, to which kx cannot give every file name")
+
+// Next says what to do about an error of Find that is not ErrNotFound.
+func Next(t Tool, err error) string {
+	if errors.Is(err, ErrBatch) {
+		return "set " + t.Env + " to the program itself, which is an .exe"
+	}
+	return "fix " + t.Env + " or unset it"
+}
 
 // BinDir is kx's private tool directory (~/.kx/bin).
 func BinDir() string {
@@ -57,6 +74,9 @@ func BinDir() string {
 func Find(t Tool) (string, error) {
 	if p := os.Getenv(t.Env); p != "" {
 		if isExec(p) {
+			if file, err := gate.FindProgram("", p); err == nil && gate.IsBatch(file) { // Windows can add .bat
+				return "", fmt.Errorf("%s=%s %w", t.Env, p, ErrBatch)
+			}
 			return p, nil
 		}
 		return "", errors.New(t.Env + "=" + p + " is not an executable file")
@@ -74,6 +94,9 @@ func Find(t Tool) (string, error) {
 	}
 	for _, b := range t.Bins {
 		if p, err := exec.LookPath(b); err == nil {
+			if gate.IsBatch(p) {
+				return "", fmt.Errorf("%s %w", p, ErrBatch)
+			}
 			return p, nil
 		}
 	}
@@ -88,12 +111,25 @@ func isExec(p string) bool {
 	return runtime.GOOS == "windows" || st.Mode()&0o111 != 0
 }
 
+// Command is exec.CommandContext for a tool that starts in its own folder, and not in the one of kx, which
+// can be that of somebody else's project: some tools look there for parts of their own. So args must
+// have whole paths. Somebody who has asked the tool for a log still gets it in the folder of kx.
+func Command(ctx context.Context, t Tool, path string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, path, args...)
+	_, logs := os.LookupEnv(t.LogEnv)
+	if whole := fsx.Whole(cmd.Path); cmd.Err == nil && !logs && filepath.IsAbs(whole) {
+		cmd.Path = whole
+		cmd.Dir, _ = fsx.Split(whole)
+	}
+	return cmd
+}
+
 // Version runs the tool's version command and extracts a short version string.
 // It returns "unknown" when the version cannot be read.
 func Version(ctx context.Context, t Tool, path string) string {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, t.VersionArgs...)
+	cmd := Command(ctx, t, path, t.VersionArgs...)
 	cmd.WaitDelay = time.Second // for a wrapper script that leaves its child behind
 	out, _ := cmd.CombinedOutput()
 	return ParseVersion(string(out))

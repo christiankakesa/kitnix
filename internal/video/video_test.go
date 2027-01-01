@@ -4,6 +4,7 @@ package video_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -450,6 +451,55 @@ func TestPercentName(t *testing.T) {
 	}
 	if o := testutil.Exec(t, app.Registry(), dir, "video", "info", "a%d.png"); !strings.Contains(o.Stdout, "0.04 s") {
 		t.Errorf("not one picture:\n%s%s", o.Stdout, o.Stderr)
+	}
+}
+
+// ffmpeg and ffprobe start in their own folder, and not in that of kx.
+func TestToolsAtHome(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell scripts")
+	}
+	ff := needFFmpeg(t)
+	probe, err := exttool.Find(exttool.FFprobe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := oneFPS(t, ff, "in.mp4")
+	testutil.AtHome(t, "KX_FFMPEG", ff)
+	testutil.AtHome(t, "KX_FFPROBE", probe)
+	for _, args := range [][]string{
+		{"info", "in.mp4"},
+		{"frames", "in.mp4", "--at", "0", "-o", "frames"},
+		{"sample", "in.mp4", "--rect", "0,0,4,4"},
+	} {
+		if o := testutil.Exec(t, app.Registry(), dir, append([]string{"video"}, args...)...); o.Code != 0 {
+			t.Errorf("%v: exit %d\n%s", args, o.Code, o.Stderr)
+		}
+	}
+}
+
+// In a folder that is a link, .. is above the folder itself, for ffmpeg as for kx.
+func TestUpFromALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows goes by the text")
+	}
+	dir := oneFPS(t, needFFmpeg(t), "in.mp4")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := errors.Join(os.Mkdir(filepath.Join(dir, "sub"), 0o755), os.Symlink(filepath.Join(dir, "sub"), link)); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	t.Chdir(link)
+	for _, args := range [][]string{
+		{"info", "../in.mp4"},
+		{"frames", "../in.mp4", "--at", "0", "-o", "../frames"},
+		{"convert", "../in.mp4", "-o", "../out.gif"},
+	} {
+		if o := testutil.Exec(t, app.Registry(), "", append([]string{"video"}, args...)...); o.Code != 0 {
+			t.Errorf("%v: exit %d\n%s", args, o.Code, o.Stderr)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "out.gif")); err != nil {
+		t.Error(err)
 	}
 }
 
