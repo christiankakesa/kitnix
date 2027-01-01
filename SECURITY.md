@@ -36,6 +36,11 @@ user or agent that starts it. It is not a sandbox:
   only with `--yes`, and checks each archive's size and SHA-256 before
   unpacking it.
 
+A Go program can import these tools ([docs/library.md](docs/library.md)). Its check then sees each file,
+program and server before a call gets to it, and can refuse. The documentation of package `kap` lists the
+exceptions. That is a check too, and not a sandbox: a program that it allows can do all that the user can. Any
+other way past that check is a vulnerability: please report it.
+
 Reports about these behaviours are welcome when kx does more than this
 list says: for example a path written outside where it was asked to, a
 download that skips its digest check, or `kx eval` reaching a package it

@@ -34,6 +34,9 @@
 //     program is a shell, and the last of its arguments is the script.
 //   - Many programs start others: env, find, git and go do so if their arguments say it. To allow
 //     one of these by its name is to allow any program.
+//   - The model chooses in which folder a program starts. If it reads settings, loads libraries or
+//     starts other programs from there, the model can have written them. On Windows, cmd looks for the
+//     commands of a batch file in that folder first.
 //   - With "times" in the call, the program is started up to 1,000 times, one after the other. The
 //     Check is asked once.
 //   - Options.Env is what a program is given, and not all that it can find out, as it runs as the same

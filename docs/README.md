@@ -12,6 +12,7 @@ in four aspects: Files, Data, Media and Run.
 | query JSON, YAML or CSV, read a PDF, or fetch a URL | [Data](commands/data.md) |
 | work with images, PSD, video, audio or SVG | [Media](commands/media.md) |
 | run programs, or a small Go script | [Run](commands/run.md) |
+| use the tools in my own Go program | [library.md](library.md) |
 | know the output rules, `--json` and the exit codes | [output.md](output.md) |
 | fix something that does not work | [troubleshooting.md](troubleshooting.md) |
 | see how fast kx is | [benchmarks.md](benchmarks.md) |
