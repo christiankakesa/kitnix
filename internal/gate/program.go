@@ -75,7 +75,15 @@ func (g *Gate) command(ctx context.Context, dir, name string, args []string, too
 	if g == nil {
 		return nil, refused("start", name)
 	}
-	cmd := &Cmd{Cmd: exec.CommandContext(ctx, name, args...)}
+	var at, in string
+	var uncertain error
+	if !g.free {
+		var err error
+		if at, in, uncertain, err = g.started(dir, name, args, tool); err != nil {
+			return nil, err
+		}
+	}
+	cmd := &Cmd{Cmd: exec.CommandContext(ctx, name, args...)} // it looks for the program itself
 	cmd.Dir = dir
 	// A tool of kx itself ends with kx, also when someone kills the whole group. Then only the
 	// tool ends with ctx, and not what it has started, if it is a script.
@@ -91,33 +99,6 @@ func (g *Gate) command(ctx context.Context, dir, name string, args []string, too
 		}
 		return cmd, nil
 	}
-	path, missing := g.environ.FindProgram(dir, name)
-	at, file, nowhere := g.volumes.program(path)
-	ok := slices.ContainsFunc(g.allowed, func(a Access) bool {
-		return a.Kind == Run && a.Target == at && a.file == file && a.Tool == tool && (tool || slices.Equal(a.Args, args))
-	})
-	if g.see(Run, at, ok); !ok {
-		return nil, refused("start", name)
-	}
-	in, astray := g.volumes.target(cmp.Or(dir, "."))
-	if dir != g.given || in != g.dir { // else it is where every call starts its programs
-		if ok := g.lets(Read, in, false); !ok {
-			g.see(Read, in, false)
-			return nil, refused("chdir", dir)
-		}
-	}
-	if nowhere == nil { // what is not there now can be there for the new process
-		_, nowhere = os.Stat(file)
-	}
-	var uncertain error // the system may find something there, but nobody was told what
-	switch {
-	case missing != nil && (at == "" || runtime.GOOS == "windows"):
-		uncertain = missing
-	case nowhere != nil:
-		uncertain = &fs.PathError{Op: "fork/exec", Path: name, Err: reason(nowhere)}
-	case astray != nil:
-		uncertain = &fs.PathError{Op: "chdir", Path: dir, Err: reason(astray)}
-	}
 	cmd.Env = cmd.Environ() // with PWD, from the folder as it was given
 	if g.environ != nil {   // what os/exec says about the program is from the PATH of the process
 		cmd.Err, cmd.Env = nil, g.environ.forProgram(dir)
@@ -130,13 +111,54 @@ func (g *Gate) command(ctx context.Context, dir, name string, args []string, too
 		}
 		return cmd, nil
 	}
-	if found, err := exec.LookPath(at); cmd.Err == nil && err == nil && found != at { // Start does that, too
-		cmd.Err = &fs.PathError{Op: "fork/exec", Path: name, Err: errors.New("the system starts " + filepath.Base(found))}
+	if cmd.Err == nil {
+		if found, err := exec.LookPath(at); err == nil && found != at { // Start does that, too
+			cmd.Err = &fs.PathError{Op: "fork/exec", Path: name, Err: errors.New("the system starts " + filepath.Base(found))}
+		}
 	}
 	if IsBatch(at) {
 		setBatchLine(cmd.Cmd, at)
 	}
 	return cmd, nil
+}
+
+// started looks for a program that a gate which holds is to start. at is its target, and in that
+// of its folder. uncertain says why it cannot be started, if the system may find something there
+// all the same that nobody was told. err is for one that was not declared, and for one on
+// another computer, where nobody looks.
+func (g *Gate) started(dir, name string, args []string, tool bool) (at, in string, uncertain, err error) {
+	path, missing := g.FindProgram(dir, name)
+	at, file, nowhere := g.volumes.program(path)
+	ok := slices.ContainsFunc(g.allowed, func(a Access) bool {
+		return a.Kind == Run && a.Target == at && a.file == file && a.Tool == tool && (tool || slices.Equal(a.Args, args))
+	})
+	if g.see(Run, at, ok); !ok {
+		return "", "", nil, refused("start", name)
+	}
+	in, astray := g.volumes.target(cmp.Or(dir, "."))
+	if dir != g.given || in != g.dir { // else it is where every call starts its programs
+		if ok := g.lets(Read, in, false); !ok {
+			g.see(Read, in, false)
+			return "", "", nil, refused("chdir", dir)
+		}
+	}
+	for _, err := range []error{missing, nowhere} {
+		if runtime.GOOS == "windows" && unknown(err) {
+			return "", "", nil, &fs.PathError{Op: "fork/exec", Path: name, Err: reason(err)}
+		}
+	}
+	if nowhere == nil { // what is not there now can be there for the new process
+		_, nowhere = os.Stat(file)
+	}
+	switch {
+	case missing != nil && (at == "" || runtime.GOOS == "windows"):
+		uncertain = missing
+	case nowhere != nil:
+		uncertain = &fs.PathError{Op: "fork/exec", Path: name, Err: reason(nowhere)}
+	case astray != nil:
+		uncertain = &fs.PathError{Op: "chdir", Path: dir, Err: reason(astray)}
+	}
+	return at, in, uncertain, nil
 }
 
 // misread reports whether cmd can take the name of a batch file for something else, as Go
@@ -226,12 +248,13 @@ func (g *Gate) TempFolder(kind string) (folder *os.Root, remove func(), err erro
 	}, nil
 }
 
-// TempLog is fsx.TempLog. The file is kx's own: the gate lets this call remove it.
+// TempLog is fsx.TempLog, or a file in Logs.Dir. It is kx's own: the gate lets this call remove
+// it, and later calls with the same Logs read it.
 func (g *Gate) TempLog(kind string) (*os.File, error) {
 	if g == nil {
 		return nil, refused("open", kind)
 	}
-	f, err := fsx.TempLog(g.environ.TempDir(), kind)
+	f, err := g.logs.create(g.environ, kind)
 	if err == nil {
 		g.staged.Store(f.Name(), true)
 	}

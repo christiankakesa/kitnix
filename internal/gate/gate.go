@@ -43,6 +43,7 @@ type Access struct {
 	Kind  Kind
 	Given string   // as the call names it
 	Path  string   // as the command opens it, or the URL that it requests
+	Dir   string   // of a program without a Path: the folder that it is started in; Hold looks for Given
 	Tree  bool     // if it is a folder, all that is in it, too
 	Args  []string // what a program is given
 	Tool  bool     // of a program that kx itself needs, such as ffmpeg: kx writes the arguments, and Args is empty
@@ -56,10 +57,12 @@ type Access struct {
 	//
 	// For a program it is what is started, by its own name, since many go by that: only the
 	// folder is without links, and the program can be one. It is empty if the PATH has none.
+	// One that is on another computer is not looked up, and never started, unless the
+	// working folder or a folder of the PATH is on that one, too.
 	//
 	// For a server it is the URL, with a password if the call has one in it.
 	Target string
-	Inside bool // in the working folder of the call, and that is certain; links are followed
+	Inside bool // in the working folder of the call, or to read one of Settings.Logs, and that is certain; links are followed
 
 	file  string // of a program: Target without any link
 	other bool   // Target is on another computer, and has not been looked up: see Agreed
@@ -84,7 +87,9 @@ type Gate struct {
 	given   string // the working folder
 	dir     string // the same, as Access.Target
 	volumes volumes
+	starts  volumes // of these, those that a program can be on: not that of a file which the call names
 	environ Environ
+	logs    *Logs
 	allowed []Access
 	infos   []fs.FileInfo // of allowed; nil for what does not exist
 
@@ -97,15 +102,17 @@ type Gate struct {
 // this process was started with can be read, such as those of kx read <(command).
 func Free(pipes bool) *Gate { return &Gate{free: true, pipes: pipes} }
 
-// Hold returns a gate that lets through what is in the list, and nothing else. dir
-// is the working folder of the call, and empty for that of the process. If ctx ends before
-// all targets are known, the gate lets nothing through.
-func Hold(ctx context.Context, dir string, list []Access) *Gate {
-	g := &Gate{given: dir, volumes: volumes{}}
+// Hold is the function of the same name, for a program with these settings.
+func (s Settings) Hold(ctx context.Context, dir string, list []Access) *Gate {
+	g := &Gate{given: dir, volumes: volumes{}, environ: s.Environ, logs: s.Logs}
 	// Nothing is inside of a folder that leads nowhere, or by a link to another computer.
 	if at, err := (volumes{filepath.VolumeName(dir)}).target(cmp.Or(dir, ".")); err == nil {
 		g.dir, g.volumes = at, volumes{filepath.VolumeName(at)}
 	}
+	if slices.ContainsFunc(list, func(a Access) bool { return a.Kind == Run }) {
+		g.volumes = append(g.volumes, s.Environ.pathVolumes()...)
+	}
+	g.starts = slices.Clone(g.volumes) // Agreed adds to the other
 	for _, a := range list {
 		if ctx.Err() != nil {
 			return &Gate{}
@@ -117,22 +124,16 @@ func Hold(ctx context.Context, dir string, list []Access) *Gate {
 		}
 		if a.Kind == Run {
 			var err error
+			if a.Path == "" {
+				a.Path, _ = g.FindProgram(a.Dir, a.Given) //nolint:errcheck // the path says where it would be
+			}
 			a.Target, a.file, err = g.volumes.program(a.Path)
-			a.Inside = err == nil && within(g.dir, a.file)
+			a.Inside = err == nil && a.file != "" && within(g.dir, a.file)
 			a.Args = slices.Clone(a.Args) // the command has them, too
 			g.allowed, g.infos = append(g.allowed, a), append(g.infos, nil)
 			continue
 		}
 		g.hold(a)
-	}
-	return g
-}
-
-// With gives the call an environment other than that of the process, and returns g. It is called
-// before the first use, and only for a gate that holds. Nobody may change e after that.
-func (g *Gate) With(e Environ) *Gate {
-	if g != nil {
-		g.environ = e
 	}
 	return g
 }
@@ -191,7 +192,7 @@ func (g *Gate) hold(a Access) {
 	if slices.ContainsFunc(g.allowed, func(b Access) bool { return b.Kind == a.Kind && b.Target == a.Target && b.Tree == a.Tree }) {
 		return
 	}
-	a.Inside = nowhere == nil && within(g.dir, a.Target)
+	a.Inside = nowhere == nil && (within(g.dir, a.Target) || a.Kind == Read && !a.Tree && g.logs.has(a.Target))
 	g.allowed, g.infos = append(g.allowed, a), append(g.infos, is)
 }
 

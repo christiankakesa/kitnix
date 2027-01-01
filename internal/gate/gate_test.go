@@ -167,7 +167,7 @@ func TestEveryMethodAsks(t *testing.T) {
 		"Chmod":       func(g *gate.Gate, p string) error { return g.Chmod(p, 0o600) },
 		"Remove":      func(g *gate.Gate, p string) error { return g.Remove(p) },
 	}
-	tested := []string{"Accesses", "Agreed", "Dir", "Links", "ReadOnly", "RemoveFolders", "Command", "Tool", "TempFolder", "TempLog", "Reach", "Held", "With", "Environ"} // below, in program_test.go, network_test.go and environ_test.go
+	tested := []string{"Accesses", "Agreed", "Dir", "Links", "ReadOnly", "RemoveFolders", "Command", "Tool", "TempFolder", "TempLog", "Reach", "Held", "FindProgram", "Environ"} // below, in program_test.go, network_test.go and environ_test.go
 	for name := range reads {
 		tested = append(tested, name)
 	}

@@ -69,6 +69,10 @@ func TestNewErrors(t *testing.T) {
 		"limit":          {kap.Options{Dir: ws, Limit: -1}, []kap.Aspect{files.All()}, "Limit is negative"},
 		"no aspect":      {kap.Options{Dir: ws}, nil, "no tools"},
 		"empty aspect":   {kap.Options{Dir: ws}, []kap.Aspect{{}}, "no tools"},
+		"zero byte":      {kap.Options{Dir: ws, Env: []string{"A=1", "B=2\x003"}}, []kap.Aspect{files.All()}, "Env: number 1 has a zero byte"},
+		"no equals sign": {kap.Options{Dir: ws, Env: []string{"A=1", "B"}}, []kap.Aspect{files.All()}, "Env: number 1 has no ="},
+		"no log folder":  {kap.Options{Dir: ws, LogDir: ws + "/nope"}, []kap.Aspect{files.All()}, "LogDir"},
+		"logs in a file": {kap.Options{Dir: ws, LogDir: ws + "/a.go"}, []kap.Aspect{files.All()}, "LogDir: " + filepath.Join(ws, "a.go") + " is not a folder"},
 		"twice":          {kap.Options{Dir: ws}, []kap.Aspect{files.All(), files.All()}, "two aspects have the tool read"},
 	} {
 		if b, err := kap.New(tt.o, tt.aspects...); err == nil || b != nil || !strings.Contains(err.Error(), tt.want) {

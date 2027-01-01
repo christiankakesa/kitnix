@@ -914,7 +914,7 @@ func TestEncodersByEnvironment(t *testing.T) {
 		}
 		out := fmt.Sprint(i, ".mp4")
 		o := core.RunJSON(t.Context(), app.Registry().Get("video"), []byte(`{"action":"convert","file":["in.mp4"],"out":"`+out+`"}`), 200,
-			core.Env{Dir: dir, Mode: core.ModeMCP, Environ: e, Check: func(context.Context, *gate.Gate) error { return nil }})
+			core.Env{Dir: dir, Mode: core.ModeMCP, Settings: gate.Settings{Environ: e}, Check: func(context.Context, *gate.Gate) error { return nil }})
 		got, err := os.ReadFile(filepath.Join(dir, out))
 		if err != nil || !strings.Contains(string(got), " "+has+" ") {
 			t.Errorf("call %d, with %s: exit %d, ffmpeg got %q, error %v\n%s", i, has, o.Code, got, err, o.Stderr)

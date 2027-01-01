@@ -3,6 +3,7 @@
 package run_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -248,6 +249,35 @@ func TestTimeoutKillsGrandchildren(t *testing.T) {
 func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// If the time is over before the program has started, nothing is wrong with the program.
+func TestTimeoutBeforeTheStart(t *testing.T) {
+	over, cancel := context.WithTimeout(t.Context(), 0)
+	defer cancel()
+	for _, tt := range []struct {
+		ctx           context.Context
+		timeout, want string
+	}{
+		{t.Context(), "1ns", "error: the time was over before go started\nnext: raise --timeout\n"},
+		{over, "1m", "error: stopped before the end: context deadline exceeded\n"},
+	} {
+		var dir string
+		var out core.Outcome
+		for range 100 { // on Windows, the clock can be so slow that the program starts all the same
+			dir = t.TempDir()
+			out = core.Exec(tt.ctx, app.Registry(), []string{"run", "-t", tt.timeout, "--save", "new/log", "--", "go", "version"}, core.Env{Dir: dir, Mode: core.ModeCLI})
+			if out.Stdout == "" {
+				break
+			}
+		}
+		if out.Code != core.ExitTimeout || out.Stderr != tt.want {
+			t.Errorf("-t %s: exit %d\n%s", tt.timeout, out.Code, out.Stderr)
+		}
+		if left, err := os.ReadDir(dir); err != nil || len(left) > 0 {
+			t.Errorf("left behind: %v, %v", left, err)
+		}
+	}
 }
 
 // A whole command quoted as one word gets a hint with the corrected command;

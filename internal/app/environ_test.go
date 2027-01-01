@@ -92,7 +92,7 @@ func TestEnvironOfACall(t *testing.T) {
 			if !json.Valid([]byte(tt.args)) {
 				t.Fatal("bad arguments")
 			}
-			o := core.RunJSON(t.Context(), app.Registry().Get(tt.command), []byte(tt.args), 200, core.Env{Dir: dir, Mode: core.ModeMCP, Environ: tt.e,
+			o := core.RunJSON(t.Context(), app.Registry().Get(tt.command), []byte(tt.args), 200, core.Env{Dir: dir, Mode: core.ModeMCP, Settings: gate.Settings{Environ: tt.e},
 				Check: func(context.Context, *gate.Gate) error {
 					for i := range tt.e { // this comes too late to change the call
 						tt.e[i] = "KX_TEST_LATE=hidden"

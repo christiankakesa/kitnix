@@ -8,7 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"syscall"
 
 	"github.com/christiankakesa/kitnix/internal/fsx"
 )
@@ -217,13 +219,21 @@ func (g *Gate) Create(path string) (*os.File, error) {
 }
 
 // Overwrite opens a file to write, and makes it if there is none. It keeps what is in it
-// until that is overwritten or cut off.
+// until that is overwritten or cut off. A gate that holds opens no named pipe: it waits for
+// somebody who reads, maybe forever, and nothing ends that.
 func (g *Gate) Overwrite(path string) (*os.File, error) {
 	at, err := g.may("open", Write, path)
+	if err == nil && !g.free {
+		err = fsx.NoPipe(at)
+	}
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(at, os.O_WRONLY|os.O_CREATE, 0o666)
+	flag := os.O_WRONLY | os.O_CREATE
+	if !g.free && runtime.GOOS != "windows" {
+		flag |= syscall.O_NONBLOCK // for a pipe that has come since then
+	}
+	f, err := os.OpenFile(at, flag, 0o666)
 	return f, g.missing(err)
 }
 

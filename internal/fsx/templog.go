@@ -28,13 +28,11 @@ func TempLog(temp, kind string) (*os.File, error) {
 	if id := os.Getuid(); id >= 0 { // -1 on Windows, where the folder is the user's own
 		names = append(names, "kx-runs-"+strconv.Itoa(id))
 	}
-	now := time.Now()
 	for _, name := range names {
 		dir := filepath.Join(temp, name)
 		_ = os.MkdirAll(dir, 0o700)
-		f, err := os.CreateTemp(dir, kind+"-"+now.Format(tempLogTime)+"-*.log")
+		f, err := LogIn(dir, kind)
 		if err == nil {
-			removeOldLogs(dir, now.Add(-TempLogAge))
 			return f, nil
 		}
 		if first == nil {
@@ -42,6 +40,17 @@ func TempLog(temp, kind string) (*os.File, error) {
 		}
 	}
 	return nil, first
+}
+
+// LogIn is TempLog for a folder that is there, and has the logs itself.
+func LogIn(dir, kind string) (*os.File, error) {
+	now := time.Now()
+	f, err := os.CreateTemp(dir, kind+"-"+now.Format(tempLogTime)+"-*.log")
+	if err != nil {
+		return nil, err
+	}
+	removeOldLogs(dir, now.Add(-TempLogAge))
+	return f, nil
 }
 
 // removeOldLogs removes the logs of TempLog in dir that were started and last

@@ -6,16 +6,22 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 
 	"github.com/christiankakesa/kitnix/kap"
 	"github.com/christiankakesa/kitnix/kap/files"
+	tool "github.com/christiankakesa/kitnix/kap/run"
 	"github.com/christiankakesa/kitnix/kap/symbols"
 )
 
 func main() {
+	if os.Args[1] == "key" { // as a program of its own tool run
+		fmt.Printf("the key is %q\n", os.Getenv("HOST_KEY"))
+		return
+	}
 	if err := run(context.Background(), os.Args[1]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -23,7 +29,11 @@ func main() {
 }
 
 func run(ctx context.Context, dir string) error {
-	box, err := kap.New(kap.Options{Dir: dir, Check: insideOnly}, files.All(), symbols.All())
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	box, err := kap.New(kap.Options{Dir: dir, Check: insideOnly}, files.All(), symbols.All(), tool.All())
 	if err != nil {
 		return err
 	}
@@ -36,6 +46,21 @@ func run(ctx context.Context, dir string) error {
 	fmt.Print(box.Do(ctx, "symbols", nil).Text)
 	left, err := kap.DataAs[struct{ Total int }](ctx, box, "search", []byte(`{"pattern": "TODO"}`))
 	fmt.Println(left.Total, "left")
+	if err != nil {
+		return err
+	}
+
+	call, err := json.Marshal(map[string]any{"cmd": []string{self, "key"}})
+	if err != nil {
+		return err
+	}
+	fmt.Print(box.Do(ctx, "run", call).Text)
+	all, err := kap.New(kap.Options{Dir: dir, Check: func(context.Context, kap.Call) error { return nil }}, tool.All())
+	if err != nil {
+		return err
+	}
+	out, err := kap.DataAs[struct{ Head []string }](ctx, all, "run", call)
+	fmt.Println(out.Head)
 	return err
 }
 
