@@ -27,6 +27,8 @@ type Info struct {
 	Bytes    int64    `json:"bytes"`
 	BitRate  int64    `json:"bit_rate,omitempty"`
 	Streams  []Stream `json:"streams"`
+
+	demuxer string // the names that ffmpeg has for the format, such as "matroska,webm"
 }
 
 // Stream is one audio, video or subtitle stream.
@@ -77,6 +79,7 @@ type probeJSON struct {
 		} `json:"disposition"`
 	} `json:"streams"`
 	Format struct {
+		FormatName string `json:"format_name"`
 		FormatLong string `json:"format_long_name"`
 		Duration   string `json:"duration"`
 		Size       string `json:"size"`
@@ -93,7 +96,7 @@ func Probe(ctx context.Context, g *gate.Gate, path, display string) (*Info, erro
 	if path, err = g.PathFor(path); err != nil {
 		return nil, core.PathErr(display, err)
 	}
-	out, err := runTool(ctx, g, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, InputArgs(path)...)...)
+	out, err := runTool(ctx, g, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, probeArgs(path)...)...)
 	if err != nil {
 		var ke *core.Error
 		if errors.As(err, &ke) && ke.Code == core.ExitFailed {
@@ -116,7 +119,7 @@ func parseProbe(out []byte, display string) (*Info, error) {
 		return nil, core.Errf(core.ExitPrecondition, "", "%s: not a media file ffprobe can read", display)
 	}
 	info := &Info{Path: display, Format: pj.Format.FormatLong, Duration: atof(pj.Format.Duration),
-		Bytes: int64(atof(pj.Format.Size)), BitRate: int64(atof(pj.Format.BitRate))}
+		Bytes: int64(atof(pj.Format.Size)), BitRate: int64(atof(pj.Format.BitRate)), demuxer: pj.Format.FormatName}
 	for _, s := range pj.Streams {
 		st := Stream{Index: s.Index, Type: s.CodecType, Codec: s.CodecName, BitRate: int64(atof(s.BitRate)),
 			Language: s.Tags.Language, Duration: atof(s.Duration)}

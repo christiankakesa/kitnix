@@ -250,17 +250,20 @@ func TestToolBehindALink(t *testing.T) {
 	if err := errors.Join(os.MkdirAll(filepath.Join(root, "out", "deep"), 0o755), os.Symlink(filepath.Join(root, "out", "deep"), filepath.Join(root, "ws", "deep"))); err != nil {
 		t.Skip("no symbolic links here:", err)
 	}
-	path := filepath.Join(root, "ws", "deep") + "/../tool"
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows takes .. away before it follows a link")
 	}
-	g := gate.Hold(t.Context(), filepath.Join(root, "ws"), []gate.Access{{Kind: gate.Run, Path: path, Tool: true}})
-	cmd, err := g.Tool(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out, err := cmd.Output(); err != nil || len(out) == 0 {
-		t.Errorf("%q, %v", out, err)
+	t.Chdir(root)
+	for _, path := range []string{filepath.Join(root, "ws", "deep") + "/../tool", "ws/deep/../tool"} {
+		g := gate.Hold(t.Context(), filepath.Join(root, "ws"), []gate.Access{{Kind: gate.Run, Path: path, Tool: true}})
+		cmd, err := g.Tool(t.Context(), path)
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+			continue
+		}
+		if out, err := cmd.Output(); err != nil || len(out) == 0 {
+			t.Errorf("%s: %q, %v", path, out, err)
+		}
 	}
 }
 

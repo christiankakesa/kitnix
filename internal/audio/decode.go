@@ -413,7 +413,7 @@ func openFFmpeg(ctx context.Context, g *gate.Gate, path, display, why string) (*
 	if path, err = g.PathFor(path); err != nil {
 		return nil, core.PathErr(display, err)
 	}
-	args := append([]string{"-hide_banner", "-loglevel", "error", "-nostdin"}, video.InputArgs(path)...)
+	args := append([]string{"-hide_banner", "-loglevel", "error", "-nostdin"}, info.InputArgs(path)...)
 	cmd, err := g.Tool(ctx, ff, append(args, "-map", "0:a:0", "-f", "f32le", "-c:a", "pcm_f32le", "pipe:1")...)
 	if err != nil {
 		return nil, core.PathErr(filepath.Base(ff), err)

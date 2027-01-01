@@ -206,7 +206,7 @@ func sample(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	if err != nil {
 		return nil, core.PathErr(src, err)
 	}
-	values, err := runSample(ctx, in.Gate, ffmpeg, path, regions, from, length, step, total, in.Duration("timeout"))
+	values, err := runSample(ctx, in.Gate, ffmpeg, info.InputArgs(path), regions, from, length, step, total, in.Duration("timeout"))
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +216,7 @@ func sample(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 // runSample streams the regions of each sample from one ffmpeg process:
 // RGB first, so odd sizes and positions are exact, then one crop per
 // region, padded to one width and stacked.
-func runSample(ctx context.Context, may *gate.Gate, ffmpeg, path string, regions []region, from, length, step float64, total int, timeout time.Duration) ([][]value, error) {
+func runSample(ctx context.Context, may *gate.Gate, ffmpeg string, input []string, regions []region, from, length, step float64, total int, timeout time.Duration) ([][]value, error) {
 	width := 0
 	for _, rg := range regions {
 		width = max(width, rg.r.Dx())
@@ -261,7 +261,7 @@ func runSample(ctx context.Context, may *gate.Gate, ffmpeg, path string, regions
 	// One second more than the window: the last sample is the first frame
 	// at or after its time, which may start after the window ends.
 	// -frames:v stops ffmpeg at the last sample.
-	args = append(append(args, "-t", secArg(length+1)), InputArgs(path)...)
+	args = append(append(args, "-t", secArg(length+1)), input...)
 	args = append(args, "-an", "-sn", "-dn",
 		"-filter_complex", g.String(), "-frames:v", strconv.Itoa(total), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
 

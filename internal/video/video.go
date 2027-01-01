@@ -258,7 +258,7 @@ func transcode(ctx context.Context, in *core.Input, action, src string) (*core.R
 	if err != nil {
 		return nil, core.PathErr(src, err)
 	}
-	args = append(args, InputArgs(path)...)
+	args = append(args, info.InputArgs(path)...)
 	var how string
 	var notes []string
 	switch action {

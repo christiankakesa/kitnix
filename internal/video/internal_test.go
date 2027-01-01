@@ -65,18 +65,44 @@ func TestFileArg(t *testing.T) {
 }
 
 // ffmpeg reads the path of a picture as a pattern, unless it is told not to. Only its picture
-// formats know that option, so files of the known others do not get it.
+// formats know that option.
 func TestInputArgs(t *testing.T) {
-	for p, pattern := range map[string]bool{
-		"a.png": false, "a%d.mp4": false, "dir%d/a.MKV": false, "100%.png": false, "a%s.png": false, "a%d": false, "a%d.d/b": false,
-		"a%d.png": true, "a%03d.JPG": true, "a%%d.png": true, "dir%d/a.png": true, "dir%5d/a.pns": true, "a%*.mpo": true, "a%d.new": true,
+	none := []string{"-pattern_type", "none"}
+	picture, film, unknown := append([]string{"-f", "image2"}, none...), []string{"-f", "mov"}, none
+	for _, tt := range []struct {
+		path                          string
+		probe, picture, film, unknown []string // before -i, by what ffprobe has found
+	}{
+		{"a.png", nil, nil, nil, nil},
+		{"100%.png", nil, nil, nil, nil},
+		{"a%s.png", nil, nil, nil, nil},
+		{"a%d.mp4", nil, picture, film, unknown},
+		{"dir%d/a.MKV", nil, picture, film, unknown},
+		{"a%d", nil, picture, film, unknown}, // no picture without an extension
+		{"a%d.d/b", nil, picture, film, unknown},
+		{"a%d.png", none, picture, film, unknown},
+		{"a%03d.JPG", none, picture, film, unknown},
+		{"a%%d.png", none, picture, film, unknown},
+		{"dir%d/a.png", none, picture, film, unknown},
+		{"dir%5d/a.pns", none, picture, film, unknown},
+		{"a%*.mpo", none, picture, film, unknown},
+		{"a%?.png", none, picture, film, unknown},
+		{"a%[.png", none, picture, film, unknown},
+		{"d%]/a.png", none, picture, film, unknown},
+		{"a%{.png", none, picture, film, unknown},
+		{"a%}.png", none, picture, film, unknown},
+		{"My%20demo.new", none, picture, film, unknown},
 	} {
-		args := InputArgs(p)
-		if n := len(args); args[n-2] != "-i" || args[n-1] != fileArg(p) {
-			t.Errorf("InputArgs(%q) = %q", p, args)
-		}
-		if got := slices.Equal(args[:len(args)-2], []string{"-pattern_type", "none"}); got != pattern || !got && len(args) != 2 {
-			t.Errorf("InputArgs(%q) = %q; want the option: %v", p, args, pattern)
+		file := []string{"-i", fileArg(tt.path)}
+		for name, c := range map[string]struct{ got, want []string }{
+			"ffprobe":           {probeArgs(tt.path), tt.probe},
+			"ffmpeg, a picture": {(&Info{demuxer: "image2"}).InputArgs(tt.path), tt.picture},
+			"ffmpeg, a film":    {(&Info{demuxer: "mov,mp4,m4a"}).InputArgs(tt.path), tt.film},
+			"ffmpeg, not known": {(&Info{}).InputArgs(tt.path), tt.unknown},
+		} {
+			if want := slices.Concat(c.want, file); !slices.Equal(c.got, want) {
+				t.Errorf("%s, %s: %q, want %q", tt.path, name, c.got, want)
+			}
 		}
 	}
 }

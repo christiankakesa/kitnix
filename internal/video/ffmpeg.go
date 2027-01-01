@@ -38,7 +38,7 @@ func findTool(t exttool.Tool) (string, error) {
 // fileArg turns a path into an input or output argument ffmpeg reads as a
 // plain file: the file: protocol stops a name starting with '-' or
 // containing ':' from being taken as an option or a protocol. It does not stop
-// the patterns of pictures: see InputArgs and oneFile.
+// the patterns of pictures: see probeArgs and oneFile.
 func fileArg(p string) string { return "file:" + fsx.Whole(p) }
 
 // oneFile are the extensions of which ffmpeg makes one file, and which it does not take for
@@ -51,22 +51,41 @@ var oneFile = strings.Fields(` a64 264 265 266 302 3g2 3gp a64 aac ac3 ac4 adts 
 	ts tta ttml tun ub ul uw vag vc1 vc2 vob voc vtt vvc w64 wav webm wma wmv wtv wv xml y4m yuv`)
 
 // aPattern finds what ffmpeg takes for a pattern in the path of a picture, in its folders,
-// too: a number, as in a%03d.png, or more than one name, as in %*.png in older versions.
-var aPattern = regexp.MustCompile(`%([0-9]*d|[*?{\[])`)
+// too: a number, as in a%03d.png, or a sign for more than one name, as in %*.png or %].png.
+// Version 6 still has the signs.
+var aPattern = regexp.MustCompile(`%([0-9]*d|[*?{}\[\]])`)
 
 func isOneFile(path string) bool {
 	return slices.Contains(oneFile, strings.ToLower(strings.TrimPrefix(filepath.Ext(path), ".")))
 }
 
-// InputArgs are the arguments of ffmpeg and ffprobe for an input file. It is that file and no
-// other: for an extension that is not known, an ffmpeg that does not take it for a picture
-// refuses the option.
-func InputArgs(p string) []string {
+// probeArgs are the arguments of ffprobe for an input file that nothing is known about. It
+// opens that file and no other: it leaves out the option if the file is no picture for it.
+// Versions that refuse it then get it only for extensions that are not known.
+func probeArgs(p string) []string {
 	arg := fileArg(p)
 	if aPattern.MatchString(arg) && filepath.Ext(p) != "" && !isOneFile(p) {
 		return []string{"-pattern_type", "none", "-i", arg}
 	}
 	return []string{"-i", arg}
+}
+
+// InputArgs are the arguments of ffmpeg for the file that Probe has read, which is at p. It
+// opens that file and no other. ffmpeg knows the option for pictures only, and refuses it
+// for the others: so it reads the file as what ffprobe has found, and does not decide itself.
+func (in *Info) InputArgs(p string) []string {
+	arg := fileArg(p)
+	if !aPattern.MatchString(arg) {
+		return []string{"-i", arg}
+	}
+	format, _, _ := strings.Cut(in.demuxer, ",") // of the names for the same one
+	switch format {
+	case "":
+		return []string{"-pattern_type", "none", "-i", arg}
+	case "image2":
+		return []string{"-f", format, "-pattern_type", "none", "-i", arg}
+	}
+	return []string{"-f", format, "-i", arg}
 }
 
 // runTool runs ffmpeg or ffprobe with a timeout. Failures carry the tool's own message.

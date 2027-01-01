@@ -112,14 +112,15 @@ func timestamps(in *core.Input, duration float64, defCount int) ([]float64, stri
 
 // grabber extracts single frames with one ffmpeg process each.
 type grabber struct {
-	gate         *gate.Gate
-	ffmpeg, path string // path is that of PathFor
-	stream       int    // the index of the video stream, the one that probe names first
-	scale        string // ffmpeg scale filter
-	timeout      time.Duration
-	last         float64 // about when the last frame starts; 0 = unknown
-	hold         bool    // after the last frame, take that one, as a player does
-	held         *held   // that frame's exact time
+	gate    *gate.Gate
+	ffmpeg  string
+	input   []string // the arguments for the file: see InputArgs
+	stream  int      // the index of the video stream, the one that probe names first
+	scale   string   // ffmpeg scale filter
+	timeout time.Duration
+	last    float64 // about when the last frame starts; 0 = unknown
+	hold    bool    // after the last frame, take that one, as a player does
+	held    *held   // that frame's exact time
 }
 
 // lastFrame is about when the last frame of the video starts, rounded down to
@@ -144,9 +145,9 @@ func (g grabber) png(ctx context.Context, t float64, whole bool) ([]byte, error)
 	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin"}
 	seek := []string{"-ss", secArg(t)}
 	if whole {
-		args = append(append(args, InputArgs(g.path)...), seek...)
+		args = append(append(args, g.input...), seek...)
 	} else {
-		args = append(append(args, seek...), InputArgs(g.path)...)
+		args = append(append(args, seek...), g.input...)
 	}
 	return runTool(ctx, g.gate, g.ffmpeg, g.timeout, append(args, "-map", "0:"+strconv.Itoa(g.stream), "-frames:v", "1",
 		"-vf", g.scale, "-f", "image2pipe", "-c:v", "png", "pipe:1")...)
@@ -168,7 +169,7 @@ func (g grabber) lastExact(ctx context.Context) (float64, error) {
 		return 0, err
 	}
 	out, err := runTool(ctx, g.gate, ffprobe, g.timeout, append([]string{"-v", "error", "-select_streams", "v:0",
-		"-show_entries", "format=start_time:packet=pts_time", "-of", "csv"}, InputArgs(g.path)...)...)
+		"-show_entries", "format=start_time:packet=pts_time", "-of", "csv"}, g.input...)...)
 	if err != nil {
 		return 0, err
 	}
@@ -412,7 +413,7 @@ func frames(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	if err := in.Gate.MkdirAll(dir); err != nil {
 		return nil, core.PathErr(out, err)
 	}
-	g := grabber{gate: in.Gate, ffmpeg: ffmpeg, path: path, stream: info.Video().Index, scale: scale, timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
+	g := grabber{gate: in.Gate, ffmpeg: ffmpeg, input: info.InputArgs(path), stream: info.Video().Index, scale: scale, timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
 	sizes := make([]int, len(ts))
 	var dims image.Point
 	var mu sync.Mutex
@@ -530,7 +531,7 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 	if err != nil {
 		return nil, core.PathErr(src, err)
 	}
-	g := grabber{gate: in.Gate, ffmpeg: ffmpeg, path: path, stream: info.Video().Index, scale: scale, timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
+	g := grabber{gate: in.Gate, ffmpeg: ffmpeg, input: info.InputArgs(path), stream: info.Video().Index, scale: scale, timeout: in.Duration("timeout"), last: lastFrame(info), hold: !in.IsSet("at"), held: &held{}}
 	// Cells do not overlap, and a label stays in its cell, so workers draw into
 	// the canvas concurrently.
 	err = g.grabEach(ctx, ts, func(i int, p image.Image) error {

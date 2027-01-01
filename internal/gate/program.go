@@ -84,9 +84,9 @@ func (g *Gate) Tool(ctx context.Context, path string, args ...string) (*exec.Cmd
 	dir := ""
 	if g != nil && !g.free {
 		dir = g.given
-		if !filepath.IsAbs(path) && !isBare(path) { // it is not relative to dir
-			if abs, err := filepath.Abs(path); err == nil {
-				path = abs
+		if !isBare(path) { // it is not relative to dir
+			if wd, err := os.Getwd(); err == nil {
+				path = inFolder(wd, path)
 			}
 		}
 	}

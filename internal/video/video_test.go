@@ -557,6 +557,52 @@ func TestPercentFolder(t *testing.T) {
 	}
 }
 
+// Older versions of ffmpeg take these names for patterns, and leave out the %. A pattern in
+// the name of a file that is no picture does not matter, also if kx does not know its extension.
+func TestPercentSigns(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	make := func(name string, args ...string) {
+		t.Helper()
+		cmd := exec.Command(ff, append(append([]string{"-loglevel", "error"}, args...), "made")...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		if err := errors.Join(os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755), os.Rename(filepath.Join(dir, "made"), filepath.Join(dir, name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"d%]/a.png", "a%}.png", "a%[.png", "a%{.png"} {
+		make(name, "-f", "lavfi", "-i", "color=red:size=16x16", "-frames:v", "1", "-c:v", "png", "-f", "image2")
+		make(strings.ReplaceAll(name, "%", ""), "-f", "lavfi", "-i", "color=red:size=64x64", "-frames:v", "1", "-c:v", "png", "-f", "image2")
+		if o := testutil.Exec(t, app.Registry(), dir, "video", "info", name); !strings.Contains(o.Stdout, "16x16") {
+			t.Errorf("%s: exit %d\n%s%s", name, o.Code, o.Stdout, o.Stderr)
+		}
+		// The answer has both files: the size of the new one is that of the picture.
+		if o := testutil.Exec(t, app.Registry(), dir, "video", "convert", name, "-o", "out.mp4", "--force"); o.Code != 0 || !strings.Contains(o.Stdout, "16x16") {
+			t.Errorf("%s: exit %d\n%s%s", name, o.Code, o.Stdout, o.Stderr)
+		}
+	}
+	for _, name := range []string{"My%20demo.m4r", "100%done/a.heic", "a%d.part", "a%5d.mp4"} {
+		make(name, "-f", "lavfi", "-i", "testsrc=size=32x32:rate=5:duration=2", "-f", "lavfi", "-i", "sine=duration=2", "-c:v", "mpeg4", "-c:a", "aac", "-f", "mp4")
+		for _, call := range [][]string{
+			{"video", "info", name},
+			{"video", "frames", name, "--at", "1", "-o", "frames", "--force"},
+			{"video", "sheet", name, "-o", "sheet.png", "--force"},
+			{"video", "sample", name, "--rect", "0,0,9,9", "--every", "500ms"},
+			{"video", "cut", name, "--to", "1", "-o", "cut.mp4", "--force"},
+			{"video", "convert", name, "-o", "sound.wav", "--force"},
+			{"video", "audio-extract", name, "-o", "sound.m4a", "--force"},
+			{"audio", "wave", name, "-o", "wave.png", "--force"},
+		} {
+			if o := testutil.Exec(t, app.Registry(), dir, call...); o.Code != 0 {
+				t.Errorf("%q: exit %d\n%s", call, o.Code, o.Stderr)
+			}
+		}
+	}
+}
+
 // ffmpeg writes many files for some extensions, over those that are there.
 func TestOneFileIsWritten(t *testing.T) {
 	ff := needFFmpeg(t)
