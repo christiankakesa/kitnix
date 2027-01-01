@@ -1,6 +1,6 @@
 # 0001: release v0.10.0, the tools of kx for Go programs
 
-**Status:** Approved 2027-01-01 by the maintainer
+**Status:** Released 2027-01-02, look again on 2027-01-09. Approved 2027-01-01 by the maintainer
 **Asked by:** the maintainer. **Ticket:** none
 
 ## Problem
@@ -38,10 +38,10 @@ Both answered on 2027-01-01, as assumed.
        Two more that the maintainer asked for: #112, a single `run` that Ctrl-C stops says so, and #113, a test.
 4. [x] An independent review of the late corrections: the tests in #105 and #106, the fix in #104, and the program in the guide.
 5. [x] The proofs below on that state; the two that need the candidate come with steps 7 and 9.
-6. [ ] The guide, #108, and this file.
-7. [ ] `v0.10.0-rc.1`: install it, and build the program of the guide against it, outside of this repository.
-8. [ ] `v0.10.0`, with the notes below as the message of the tag.
-9. [ ] Check O1 and O2 on the published release, and close this file.
+6. [x] The guide, #108, and this file.
+7. [x] `v0.10.0-rc.1`: install it, and build the program of the guide against it, outside of this repository.
+8. [x] `v0.10.0`, with the notes below as the message of the tag.
+9. [ ] Check O1 and O2 on the published release (done 2027-01-02), and close this file when the 7 days are over.
 
 **Riskiest step:** 8. A tag that is public stays in the Go module proxy, and `kap` is new.
 
@@ -57,8 +57,9 @@ Both answered on 2027-01-01, as assumed.
 | Outcome | Check | Result |
 |---|---|---|
 | O1 | `TestHost`, `TestGuide`, `TestGuideLetsOneThrough`, `TestAPI`, `TestImports` in `kap` | passed 2027-01-02 on #108 at 9839170 |
-| O1 | by hand: the maintainer or an agent builds the guide's program against the candidate | not run |
-| O2 | jobs `verify` and `packages` of `release.yml` | not run |
+| O1 | by hand: the maintainer or an agent builds the guide's program against the candidate | passed 2027-01-02 with `v0.10.0-rc.1`, and with `@latest` after the release, as did a second program with all 18 tools |
+| O2 | jobs `verify` and `packages` of `release.yml` | passed 2027-01-02 for `v0.10.0`: both installers, Homebrew and Scoop |
+| O2 | by hand: `go install …/cmd/kx@latest`, which no job tests | passed 2027-01-02 on Linux |
 | O3 | `TestSameOutputAsCLI`, all golden tests | passed 2027-01-02 on #108 at 9839170 |
 | O3 | 2,062 odd calls, v0.9.0 against the final state; each difference is in the notes | passed 2027-01-02, see below |
 | O4 | 12,042 files, both versions in turn, median | passed 2027-01-02: `search` +0.4% and -0.3%, `tree` +0.3% |
@@ -67,9 +68,12 @@ Both answered on 2027-01-01, as assumed.
 
 **The commit** 9839170 has the same files as 7c9e390, which is #108 after #106 was merged.
 
-**The odd calls** are 1,153 for video, audio and files that are missing, 573 for images, and 336 for the network. 38 of them
-differ from v0.9.0, and the notes name the reason for 36; two reasons were added after this check. In the last 2, an error names
-another file of the same call, or has the whole path.
+**The odd calls** are 1,153 for video, audio and files that are missing, 573 for images, and 336 for the network. 37 of them
+differ from v0.9.0, and the notes name the reason for 36; two reasons were added after this check. In the last one, an error
+has the whole path. In `video frames`, it is chance which of two pictures an error names, in both versions.
+
+**Found with the candidate, and in v0.9.0 too:** if the time is over just as `ffmpeg` starts, `video sample` and `audio` end with
+exit code 7, and not 6. `audio info` can name 30 s as the limit when a shorter one was set. Neither stops the release.
 
 **Review:** independent reviews are recorded for #93, #96 to #102, #104 to #107, #109, #110 and #112. For #84 to #92, #94,
 #95, #103 and #113 none is recorded. Step 4 was done on 2027-01-01: #104 and the tests could be merged, and the guide
@@ -105,7 +109,8 @@ after corrections. What it found in the tests and in the guide is corrected, in 
 
 ## Release
 
-- **Released:** not yet
+- **Released:** 2027-01-02, `v0.10.0` at 64b8264, the commit of `v0.10.0-rc.1`
 - **Watch:** the jobs of `release.yml`, then new issues, for 7 days. Go back if an installer gives a `kx` that does not
   start, if a command damages a file, or if a call gets past the check of a host. Anything else is fixed in v0.10.1.
-- **Learned:** not yet
+- **Learned:** Go's server gave v0.9.0 for `@latest` for about a quarter of an hour after the tag. Announce the package only when
+  `go list -m github.com/christiankakesa/kitnix@latest` names the new version. Follow-up: the exit code 7 above.
