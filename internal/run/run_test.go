@@ -280,6 +280,37 @@ func TestTimeoutBeforeTheStart(t *testing.T) {
 	}
 }
 
+// A program that is ended by Ctrl-C has not failed: the first line says why it ended, and its output is kept. On
+// Windows its exit code is then 1, which --ok-codes must not take for a good one.
+func TestStoppedRunSaysWhy(t *testing.T) {
+	t.Setenv("KX_TEST_HELPER", "wait:1")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := regexp.MustCompile(`^killed after \S+: stopped before the end, 20 lines\nrun 1 line 1\n(?s:.*)\nrun 1 line 20\n$`)
+	var o core.Outcome
+	for range 5 { // on a busy computer, the output can come after the end of the call
+		dir := t.TempDir()
+		ctx, cancel := context.WithCancel(t.Context())
+		go func() {
+			for ctx.Err() == nil && !exists(filepath.Join(dir, "count")) {
+				time.Sleep(time.Millisecond)
+			}
+			time.Sleep(300 * time.Millisecond)
+			cancel()
+		}()
+		o = core.Exec(ctx, app.Registry(), []string{"run", "--ok-codes", "1", "--", self}, core.Env{Dir: dir, Mode: core.ModeCLI})
+		cancel()
+		if want.MatchString(o.Stdout) {
+			break
+		}
+	}
+	if o.Code != core.ExitFailed || !want.MatchString(o.Stdout) {
+		t.Errorf("exit %d\n%s%s", o.Code, o.Stdout, o.Stderr)
+	}
+}
+
 // A whole command quoted as one word gets a hint with the corrected command;
 // an unknown program with spaces keeps the general one.
 func TestQuotedCommand(t *testing.T) {

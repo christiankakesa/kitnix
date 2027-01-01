@@ -87,6 +87,7 @@ type Outcome struct {
 	wslBash bool // the program was the bash.exe that starts WSL
 	// callEnded: it was killed since the context of the call was over, and not only the time for the program.
 	callEnded bool
+	stopped   bool // callEnded, and the program did not go on to its own end
 }
 
 // cutLines describes the shown lines that are too long to be shown whole.
@@ -152,9 +153,11 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 		return nil, e
 	}
 	killed, callEnded, kill := false, false, cmd.Cancel // the first two are written before Wait returns
+	var killErr error                                   // so is this; a program of another user cannot be killed
 	cmd.Cancel = func() error {
 		killed, callEnded = true, call.Err() != nil
-		return kill()
+		killErr = kill()
+		return killErr
 	}
 
 	pr, pw, err := os.Pipe()
@@ -276,6 +279,7 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 	// awaited: only a program that was killed timed out.
 	out.TimedOut = killed && waitErr != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)
 	out.callEnded = callEnded && waitErr != nil
+	out.stopped = out.callEnded && killErr == nil
 	var exitErr *exec.ExitError
 	switch {
 	case waitErr == nil:
@@ -556,6 +560,9 @@ func show(in *core.Input, o Options, okCode func(int) bool, out *Outcome) *core.
 	case out.TimedOut:
 		status = fmt.Sprintf("timeout after %s (killed)", FormatDuration(o.Timeout))
 		res.Exit = core.ExitTimeout
+	case out.stopped: // by Ctrl-C, or by the host. The exit code is not one of the program's own
+		status = fmt.Sprintf("killed after %s: stopped before the end", FormatDuration(out.Duration))
+		res.Exit = core.ExitFailed
 	case !okCode(out.Exit):
 		res.Exit = core.ExitFailed
 	}

@@ -47,8 +47,9 @@ client that asks for progress, so that a long, silent program is not given up.
   UTF-8, also between lines that are UTF-8 already.
 - If the program ends but something it started goes on in the background, kx waits
   2 seconds for more output, then returns the program's own result and says so.
-- A timeout stops the program with what it started. What has left the group of the
-  program on purpose goes on, as with `setsid` on Linux.
+- A timeout stops the program with what it started, and so does Ctrl-C. What has left
+  the group of the program on purpose goes on, as with `setsid` on Linux. Without
+  `--json`, the output says which of them ended the program.
 
 ## eval
 
