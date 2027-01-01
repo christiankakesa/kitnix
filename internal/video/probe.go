@@ -97,6 +97,9 @@ func Probe(ctx context.Context, g *gate.Gate, path, display string) (*Info, erro
 		return nil, core.PathErr(display, err)
 	}
 	input := probeArgs(path)
+	if len(input) > 2 && len(fileArg(path)) > maxPattern {
+		return nil, core.Errf(core.ExitPrecondition, "copy it to a shorter path, or to one without %", "%s: the path is too long for ffmpeg, which takes the %% in it for a pattern", display)
+	}
 	out, err := runTool(ctx, g, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, input...)...)
 	if err != nil {
 		var ke *core.Error
@@ -111,7 +114,7 @@ func Probe(ctx context.Context, g *gate.Gate, path, display string) (*Info, erro
 	if err == nil && len(input) > 2 && info.demuxer == "image2" && (info.Video() == nil || info.Video().Width == 0) {
 		// With a pattern in the path, ffprobe goes by the extension only. ffmpeg would then read
 		// the file as that kind of picture: version 6 takes all memory for a wrong .jxl.
-		return nil, core.Errf(core.ExitPrecondition, "give it the extension of what it is, or a path without %", "%s: not the kind of picture that its extension says", display)
+		return nil, core.Errf(core.ExitPrecondition, "give it the extension of what it is, or a path without %", "%s: ffprobe finds no size, so it is not the kind of picture that its extension says, or one that this ffmpeg cannot read", display)
 	}
 	return info, err
 }

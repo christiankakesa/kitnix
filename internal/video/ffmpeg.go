@@ -55,6 +55,11 @@ var oneFile = strings.Fields(` a64 264 265 266 302 3g2 3gp a64 aac ac3 ac4 adts 
 // Version 6 still has the signs.
 var aPattern = regexp.MustCompile(`%([0-9]*d|[*?{}\[\]])`)
 
+// maxPattern is how many bytes of a path with a pattern the reader for pictures of ffmpeg 6 takes.
+// Of a longer one it opens the file that the first ones name, also if it is told that there is no
+// pattern: see Probe.
+const maxPattern = 1023
+
 func isOneFile(path string) bool {
 	return slices.Contains(oneFile, strings.ToLower(strings.TrimPrefix(filepath.Ext(path), ".")))
 }
