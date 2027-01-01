@@ -38,7 +38,8 @@ client that asks for progress, so that a long, silent program is not given up.
   `--shell` runs once, as it is.
 - `--times N` runs one after the other, up to 1000 times. `--timeout` is for each
   run, and the first timeout stops the series. The output shown is that of the
-  first failed run, else of the last. Times include starting the program.
+  first failed run, else of the last. Times include starting the program. If the
+  series ends early, also by Ctrl-C, the runs that were done are reported.
 - On Windows, `bash` is often the launcher of WSL, which replaces `$variables`
   before the script runs. kx says so when that can matter: use the full path of
   Git Bash, or `wsl.exe -e bash -c "..."`.

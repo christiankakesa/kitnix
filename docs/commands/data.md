@@ -202,7 +202,8 @@ your machine or a private network (exit 4): a web page must not choose what kx
 reads there. When you give a private one, such as `http://localhost:3000`, all are
 followed. Behind a proxy, kx does not see where a host name leads, and checks
 only an IP address written in the URL. Another server does not learn the address that
-the redirect came from: kx sends it a `Referer` only if you give one with `-H`.
+the redirect came from: kx sends it a `Referer` only if you give one with `-H`. A
+`Host` that you give is only for the server that you name.
 
 ## ws
 

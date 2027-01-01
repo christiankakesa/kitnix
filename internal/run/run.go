@@ -84,6 +84,7 @@ type Outcome struct {
 	Background bool `json:"background,omitempty"`
 
 	cut     cutLines
+	killed  bool // by kx: at the timeout, or with the call
 	wslBash bool // the program was the bash.exe that starts WSL
 }
 
@@ -257,7 +258,8 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 	}
 	// The deadline can pass after the program ended, while the output was
 	// awaited: only a program that was killed timed out.
-	out.TimedOut = killed && waitErr != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)
+	out.killed = killed && waitErr != nil
+	out.TimedOut = out.killed && errors.Is(ctx.Err(), context.DeadlineExceeded)
 	var exitErr *exec.ExitError
 	switch {
 	case waitErr == nil:

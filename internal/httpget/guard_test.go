@@ -114,6 +114,46 @@ func TestNoRefererForAnotherServer(t *testing.T) {
 	}
 }
 
+// The header Host of a call is for the server of the call, and not for the next one.
+func TestHostForOneServer(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/to", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", r.URL.Query().Get("u")) // as it is: http.Redirect makes some of them whole
+		w.WriteHeader(http.StatusFound)
+	})
+	mux.HandleFunc("/page", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, r.Host, " ", r.Referer()) })
+	one, two := httptest.NewServer(mux), httptest.NewServer(mux)
+	t.Cleanup(one.Close)
+	t.Cleanup(two.Close)
+	to := func(target string) string { return "/to?u=" + url.QueryEscape(target) }
+	oneHost, twoHost := strings.TrimPrefix(one.URL, "http://"), strings.TrimPrefix(two.URL, "http://")
+	for name, tt := range map[string]struct{ path, referer, want string }{
+		"the same server":        {to("/page"), "http://mine.example/", "site.test http://mine.example/"},
+		"another server":         {to("//" + twoHost + "/page"), "", twoHost + " "},
+		"on from there":          {to("//" + twoHost + to("/page")), "http://mine.example/", twoHost + " http://mine.example/"},
+		"there and back":         {to("//" + twoHost + to("//"+oneHost+"/page")), "", oneHost + " "},
+		"with its own Referer":   {to("//" + twoHost + "/page"), "http://mine.example/", twoHost + " http://mine.example/"},
+		"with a scheme, as ever": {to(two.URL + "/page"), "", twoHost + " "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, one.URL+tt.path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Host = "site.test"
+			if tt.referer != "" {
+				req.Header.Set("Referer", tt.referer)
+			}
+			r, err := fetch(t.Context(), gate.Free(false), req, 10*time.Second, 1<<20, &guard{private: isPrivate, proxy: func(*http.Request) (*url.URL, error) { return nil, nil }})
+			if err != nil || string(r.body) != tt.want {
+				t.Errorf("got %+v, %v; want %q", r, err, tt.want)
+			}
+		})
+	}
+}
+
 // Every test server is on this machine, so the port says which one counts as
 // public here.
 func TestRedirectGuard(t *testing.T) {

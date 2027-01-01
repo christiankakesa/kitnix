@@ -65,6 +65,18 @@ func helper(mode string) int {
 			return 5
 		}
 		return 0
+	case "gone": // as count, and after run n, the program is not there any more
+		helper("count:0")
+		if b, _ := os.ReadFile("count"); len(b) == n {
+			_ = os.Rename(os.Args[0], os.Args[0]+".old") // Windows lets a program that runs be renamed, not removed
+		}
+		return 0
+	case "wait": // as count, and run n does not end; if n is negative, run 2 fails before
+		code := helper("count:" + strconv.Itoa(min(0, n)/-2))
+		if b, _ := os.ReadFile("count"); len(b) == max(n, -n) {
+			time.Sleep(time.Minute)
+		}
+		return code
 	case "utf16": // like wsl.exe: a message in UTF-16LE, then UTF-8 from a program
 		for _, c := range utf16.Encode([]rune("wsl: The name “x” is unknown.\r\nError code: 1\r\n")) {
 			_, _ = os.Stderr.Write([]byte{byte(c), byte(c >> 8)})
