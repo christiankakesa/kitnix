@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/christiankakesa/kitnix/internal/core"
-	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // A script can end the process it runs in: with a panic in a goroutine, or a
@@ -79,7 +78,6 @@ func Child(reg *core.Registry) bool {
 		return false
 	}
 	_ = os.Unsetenv(childEnv) // not for what the script starts
-	fsx.NoPipes.Store(true)   // standard input is not the script's
 	debug.SetMaxStack(childStack)
 	// A signal often goes to the whole group, so to this process, too: it must
 	// not end before what it runs.

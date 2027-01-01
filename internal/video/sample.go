@@ -11,7 +11,6 @@ import (
 	"image"
 	"io"
 	"math"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/img"
 )
 
@@ -137,7 +137,7 @@ func sample(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 		if !strings.EqualFold(filepath.Ext(out), ".csv") {
 			return nil, core.UsageErr("-o samples.csv", "sample writes CSV: --out must end in .csv")
 		}
-		if _, err := os.Stat(in.Path(out)); err == nil && !in.Bool("force") {
+		if _, err := in.Gate.Stat(in.Path(out)); err == nil && !in.Bool("force") {
 			return nil, core.UsageErr("pass --force to replace it", "%s already exists", out)
 		}
 	}
@@ -155,7 +155,7 @@ func sample(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	if err != nil {
 		return nil, err
 	}
-	info, err := Probe(ctx, in.Path(src), src)
+	info, err := Probe(ctx, in.Gate, in.Path(src), src)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +202,11 @@ func sample(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 		return nil, core.Errf(core.ExitLimit, fmt.Sprintf("use --every %ss or more, or a part with --from and --to", strconv.FormatFloat(least, 'f', -1, 64)),
 			"%d samples requested; the limit is %d", total, MaxSamples)
 	}
-	values, err := runSample(ctx, ffmpeg, in.Path(src), regions, from, length, step, total, in.Duration("timeout"))
+	path, err := in.Gate.PathFor(in.Path(src))
+	if err != nil {
+		return nil, core.PathErr(src, err)
+	}
+	values, err := runSample(ctx, in.Gate, ffmpeg, info.InputArgs(path), regions, from, length, step, total, in.Duration("timeout"))
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +216,7 @@ func sample(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 // runSample streams the regions of each sample from one ffmpeg process:
 // RGB first, so odd sizes and positions are exact, then one crop per
 // region, padded to one width and stacked.
-func runSample(ctx context.Context, ffmpeg, path string, regions []region, from, length, step float64, total int, timeout time.Duration) ([][]value, error) {
+func runSample(ctx context.Context, may *gate.Gate, ffmpeg string, input []string, regions []region, from, length, step float64, total int, timeout time.Duration) ([][]value, error) {
 	width := 0
 	for _, rg := range regions {
 		width = max(width, rg.r.Dx())
@@ -257,7 +261,7 @@ func runSample(ctx context.Context, ffmpeg, path string, regions []region, from,
 	// One second more than the window: the last sample is the first frame
 	// at or after its time, which may start after the window ends.
 	// -frames:v stops ffmpeg at the last sample.
-	args = append(append(args, "-t", secArg(length+1)), inputArgs(path)...)
+	args = append(append(args, "-t", secArg(length+1)), input...)
 	args = append(args, "-an", "-sn", "-dn",
 		"-filter_complex", g.String(), "-frames:v", strconv.Itoa(total), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
 
@@ -267,7 +271,11 @@ func runSample(ctx context.Context, ffmpeg, path string, regions []region, from,
 		defer cancel()
 	}
 	var stderr bytes.Buffer
-	cmd := exttool.Command(ctx, exttool.FFmpeg, ffmpeg, args...)
+	cmd, err := may.Tool(ctx, ffmpeg, args...)
+	if err != nil {
+		return nil, core.PathErr(filepath.Base(ffmpeg), err)
+	}
+	exttool.InOwnFolder(exttool.FFmpeg, cmd)
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -385,7 +393,7 @@ func sampleResult(in *core.Input, src, out string, duration float64, vw, vh int,
 			_ = w.Write(rec)
 		}
 		w.Flush()
-		if err := fsx.WriteFileAtomic(in.Path(out), b.Bytes(), 0o644); err != nil {
+		if err := in.Gate.WriteFile(in.Path(out), b.Bytes(), 0o644); err != nil {
 			return nil, core.PathErr(out, err)
 		}
 		res.Lines = append(slices.Clone(head), fmt.Sprintf("ok %s: %d rows (time_s, %s), %s", out, n, regionNames(regions), fsx.HumanSize(int64(b.Len()))))

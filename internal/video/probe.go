@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Info is what ffprobe says about a media file.
@@ -25,6 +27,8 @@ type Info struct {
 	Bytes    int64    `json:"bytes"`
 	BitRate  int64    `json:"bit_rate,omitempty"`
 	Streams  []Stream `json:"streams"`
+
+	demuxer string // the names that ffmpeg has for the format, such as "matroska,webm"
 }
 
 // Stream is one audio, video or subtitle stream.
@@ -75,6 +79,7 @@ type probeJSON struct {
 		} `json:"disposition"`
 	} `json:"streams"`
 	Format struct {
+		FormatName string `json:"format_name"`
 		FormatLong string `json:"format_long_name"`
 		Duration   string `json:"duration"`
 		Size       string `json:"size"`
@@ -83,22 +88,35 @@ type probeJSON struct {
 }
 
 // Probe runs ffprobe on path. display is the name used in messages.
-func Probe(ctx context.Context, path, display string) (*Info, error) {
+func Probe(ctx context.Context, g *gate.Gate, path, display string) (*Info, error) {
 	ffprobe, err := findTool(exttool.FFprobe)
 	if err != nil {
 		return nil, err
 	}
-	out, err := runTool(ctx, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, inputArgs(path)...)...)
+	if path, err = g.PathFor(path); err != nil {
+		return nil, core.PathErr(display, err)
+	}
+	input := probeArgs(path)
+	if len(input) > 2 && len(fileArg(path)) > maxPattern {
+		return nil, core.Errf(core.ExitPrecondition, "copy it to a shorter path, or to one without %", "%s: the path is too long for ffmpeg, which takes the %% in it for a pattern", display)
+	}
+	out, err := runTool(ctx, g, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, input...)...)
 	if err != nil {
 		var ke *core.Error
 		if errors.As(err, &ke) && ke.Code == core.ExitFailed {
-			why := strings.TrimPrefix(ke.Msg, "ffprobe failed: ")
+			why := strings.TrimPrefix(ke.Msg, filepath.Base(ffprobe)+" failed: ")
 			why = strings.TrimPrefix(why, fileArg(path)+": ") // the path is already in the message
 			return nil, core.Errf(core.ExitPrecondition, "", "%s: not a media file ffprobe can read (%s)", display, why)
 		}
 		return nil, err
 	}
-	return parseProbe(out, display)
+	info, err := parseProbe(out, display)
+	if err == nil && len(input) > 2 && info.demuxer == "image2" && (info.Video() == nil || info.Video().Width == 0) {
+		// With a pattern in the path, ffprobe goes by the extension only. ffmpeg would then read
+		// the file as that kind of picture: version 6 takes all memory for a wrong .jxl.
+		return nil, core.Errf(core.ExitPrecondition, "give it the extension of what it is, or a path without %", "%s: ffprobe finds no size, so it is not the kind of picture that its extension says, or one that this ffmpeg cannot read", display)
+	}
+	return info, err
 }
 
 // parseProbe reads `ffprobe -of json -show_format -show_streams` output.
@@ -111,7 +129,7 @@ func parseProbe(out []byte, display string) (*Info, error) {
 		return nil, core.Errf(core.ExitPrecondition, "", "%s: not a media file ffprobe can read", display)
 	}
 	info := &Info{Path: display, Format: pj.Format.FormatLong, Duration: atof(pj.Format.Duration),
-		Bytes: int64(atof(pj.Format.Size)), BitRate: int64(atof(pj.Format.BitRate))}
+		Bytes: int64(atof(pj.Format.Size)), BitRate: int64(atof(pj.Format.BitRate)), demuxer: pj.Format.FormatName}
 	for _, s := range pj.Streams {
 		st := Stream{Index: s.Index, Type: s.CodecType, Codec: s.CodecName, BitRate: int64(atof(s.BitRate)),
 			Language: s.Tags.Language, Duration: atof(s.Duration)}

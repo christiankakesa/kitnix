@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"strings"
 
 	"github.com/christiankakesa/kitnix/internal/fsx"
@@ -44,7 +43,7 @@ func PathErr(path string, err error) *Error {
 	var size *fsx.SizeError
 	var missing *gate.Missing
 	osPath := ""
-	names := func() []string { return namesIn(filepath.Dir(osPath)) }
+	var names func() []string
 	if errors.As(err, &missing) {
 		names = missing.Names
 	}

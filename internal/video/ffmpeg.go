@@ -10,6 +10,7 @@ import (
 	"math"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // findTool returns a tool's path, or exit 5 with how to get it.
@@ -35,36 +37,78 @@ func findTool(t exttool.Tool) (string, error) {
 
 // fileArg turns a path into an input or output argument ffmpeg reads as a
 // plain file: the file: protocol stops a name starting with '-' or
-// containing ':' from being taken as an option or a protocol. ffmpeg does not
-// expand '%' patterns for single-file inputs and outputs written this way.
+// containing ':' from being taken as an option or a protocol. It does not stop
+// the patterns of pictures: see probeArgs and oneFile.
 func fileArg(p string) string { return "file:" + fsx.Whole(p) }
 
-// inputArgs are the arguments for an input file. ffmpeg takes a%d.png for the
-// name of a numbered series, unless it is told not to.
-func inputArgs(p string) []string {
-	if strings.Contains(fsx.Whole(p), "%") {
-		switch strings.ToLower(filepath.Ext(p)) {
-		case ".png", ".jpg", ".jpeg", ".jpe", ".webp", ".bmp", ".tif", ".tiff", ".ppm", ".pgm", ".pbm", ".pnm", ".pam", ".pfm",
-			".tga", ".dpx", ".exr", ".hdr", ".jp2", ".j2k", ".j2c", ".jls", ".ljpg", ".jxl", ".qoi", ".pcx", ".sgi", ".ras", ".sun", ".xbm", ".xpm", ".xwd", ".dds":
-			return []string{"-pattern_type", "none", "-i", fileArg(p)}
-		}
+// oneFile are the extensions of which ffmpeg makes one file, and which it does not take for
+// those of pictures. The others: .mpd, .m3u8 and .chk make several files, over those that
+// are there and through links, and the path of a picture can be a pattern for many.
+var oneFile = strings.Fields(` a64 264 265 266 302 3g2 3gp a64 aac ac3 ac4 adts adx aea afc aif aifc aiff al amr amv apm apng aptx aptxhd apv asf ass ast au aud avi avif avs avs2
+	avs3 bit c2 caf cavs cpk cvg dfpwm dnxhd dnxhr drc dts dv dvd eac3 ec3 evc f4v ffmeta fits flac flm flv g722 gif gsm gxf h261 h263 h264 h265 h266
+	hevc iamf ico ircam isma ismv ivf js jss latm lbc lc3 loas lrc m1v m2a m2t m2ts m2v m4a m4b m4v mcc mjpeg mjpg mka mkv mlp mmf mov mp2 mp3 mp4 mpa
+	mpeg mpg msbc mts mxf nut obu oga ogg ogv oma opus pcm pdv psp ra rco rcv rgb rm roq rso sb sbc scc sf sox spdif spx srt ssa sub sup sw swf tco thd
+	ts tta ttml tun ub ul uw vag vc1 vc2 vob voc vtt vvc w64 wav webm wma wmv wtv wv xml y4m yuv`)
+
+// aPattern finds what ffmpeg takes for a pattern in the path of a picture, in its folders,
+// too: a number, as in a%03d.png, or a sign for more than one name, as in %*.png or %].png.
+// Version 6 still has the signs.
+var aPattern = regexp.MustCompile(`%([0-9]*d|[*?{}\[\]])`)
+
+// maxPattern is how many bytes of a path with a pattern the reader for pictures of ffmpeg 6 takes.
+// Of a longer one it opens the file that the first ones name, also if it is told that there is no
+// pattern: see Probe.
+const maxPattern = 1023
+
+func isOneFile(path string) bool {
+	return slices.Contains(oneFile, strings.ToLower(strings.TrimPrefix(filepath.Ext(path), ".")))
+}
+
+// probeArgs are the arguments of ffprobe for an input file that nothing is known about. It
+// opens that file and no other: it leaves out the option if the file is no picture for it.
+// Versions that refuse it then get it only for extensions that are not known.
+func probeArgs(p string) []string {
+	arg := fileArg(p)
+	if aPattern.MatchString(arg) && filepath.Ext(p) != "" && !isOneFile(p) {
+		return []string{"-pattern_type", "none", "-i", arg}
 	}
-	return []string{"-i", fileArg(p)}
+	return []string{"-i", arg}
+}
+
+// InputArgs are the arguments of ffmpeg for the file that Probe has read, which is at p. It
+// opens that file and no other. ffmpeg knows the option for pictures only, and refuses it
+// for the others: so it reads the file as what ffprobe has found, and does not decide itself.
+func (in *Info) InputArgs(p string) []string {
+	arg := fileArg(p)
+	if !aPattern.MatchString(arg) {
+		return []string{"-i", arg}
+	}
+	format, _, _ := strings.Cut(in.demuxer, ",") // of the names for the same one
+	switch format {
+	case "":
+		return []string{"-pattern_type", "none", "-i", arg}
+	case "image2":
+		return []string{"-f", format, "-pattern_type", "none", "-i", arg}
+	}
+	return []string{"-f", format, "-i", arg}
 }
 
 // runTool runs ffmpeg or ffprobe with a timeout. Failures carry the tool's own message.
-func runTool(ctx context.Context, path string, timeout time.Duration, args ...string) ([]byte, error) {
+func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Duration, args ...string) ([]byte, error) {
 	if timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
 	var stdout, stderr bytes.Buffer
-	cmd := exttool.Command(ctx, exttool.FFmpeg, path, args...)
+	cmd, err := g.Tool(ctx, path, args...)
+	if err != nil {
+		return nil, core.PathErr(filepath.Base(path), err)
+	}
+	exttool.InOwnFolder(exttool.FFmpeg, cmd)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind
-	err := cmd.Run()
-	if err == nil {
+	if err = cmd.Run(); err == nil {
 		return stdout.Bytes(), nil
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -76,6 +120,9 @@ func runTool(ctx context.Context, path string, timeout time.Duration, args ...st
 	msg := strings.TrimSpace(stderr.String())
 	if i := strings.LastIndex(msg, "\n"); i >= 0 && len(msg) > 300 {
 		msg = msg[i+1:] // the last line says what failed
+	}
+	if msg == "" { // it did not start, or was killed
+		msg = err.Error()
 	}
 	return nil, core.Errf(core.ExitFailed, "", "%s failed: %s", filepath.Base(path), core.ClipLine(msg, 300))
 }
@@ -96,7 +143,7 @@ func hasEncoder(ctx context.Context, in *core.Input, name string) (bool, error) 
 		if t := in.Duration("timeout"); t > 0 {
 			limit = min(limit, t)
 		}
-		out, err := runTool(ctx, p, limit, "-hide_banner", "-encoders")
+		out, err := runTool(ctx, in.Gate, p, limit, "-hide_banner", "-encoders")
 		if err != nil {
 			return false, err
 		}

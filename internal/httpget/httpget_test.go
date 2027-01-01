@@ -222,6 +222,17 @@ next</pre><p><a href="mailto:a@example.com">Write</a> to <a>nobody</a> or <a hre
 	return srv
 }
 
+// A page with too much text is refused. This is much work: with the time and the memory that a call has,
+// a busy machine can come to one of these limits first.
+func TestTooMuchText(t *testing.T) {
+	u := server(t).URL + "/crowd.pdf"
+	o := core.Exec(t.Context(), app.Registry(), []string{"http", "get", u, "-t", "5m"}, core.Env{MaxMemory: 6 << 30})
+	want := "error: " + u + ", page 1: too large: over 2000000 letters or 16 MB of text\nnext: save it with -o <file>.pdf, and kx pdf text <file>.pdf --pages 1:100 shows a part\n"
+	if o.Code != core.ExitLimit || o.Stderr != want || o.Stdout != "" {
+		t.Errorf("exit %d\n%s%s", o.Code, o.Stdout, o.Stderr)
+	}
+}
+
 func TestGolden(t *testing.T) {
 	srv := server(t)
 	u := srv.URL
@@ -311,7 +322,6 @@ func TestGolden(t *testing.T) {
 		{Name: "pdf_encrypted", Args: []string{"http", "get", u + "/locked.pdf"}},
 		{Name: "pdf_encrypted_error_page", Args: []string{"http", "get", u + "/locked.pdf?gone"}},
 		{Name: "pdf_encrypted_json", Args: []string{"http", "get", u + "/locked.pdf", "--json"}},
-		{Name: "pdf_too_much", Args: []string{"http", "get", u + "/crowd.pdf"}},
 		{Name: "pdf_cut", Args: []string{"http", "get", u + "/book.pdf", "--max-size", "1KB"}},
 		{Name: "pdf_out", Args: []string{"http", "get", u + "/report.pdf", "-o", "report.pdf"}},
 		{Name: "pdf_damaged", Args: []string{"http", "get", u + "/pdf"}},

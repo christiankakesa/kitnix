@@ -11,13 +11,14 @@ import (
 	"fmt"
 	"image"
 	"math"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/exttool"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/img"
 	"github.com/christiankakesa/kitnix/internal/video"
 )
@@ -46,8 +47,27 @@ func Command() *core.Command {
 		},
 		Examples: []string{"kx audio wave talk.mp3  (levels as text; -o wave.png for an image)",
 			"kx audio transcribe memo.opus --model ggml-base.bin --lang en"},
-		Run: run,
+		Access: access,
+		Run:    run,
 	}
+}
+
+// access is the audio files, or the folders of info, what is written, and the programs that
+// may be needed: what is in a file decides whether kx can decode it itself.
+func access(in *core.Input) []gate.Access {
+	action, out := in.Arg(0), in.String("out")
+	list := in.Access(gate.Read, action == "info", in.Args[1:]...)
+	if out != "" && (action == "wave" || action == "spectro") {
+		list = append(list, in.Access(gate.Write, false, out)...)
+	}
+	list = append(list, exttool.Access(exttool.FFmpeg, exttool.FFprobe)...)
+	if action == "transcribe" {
+		if m, given, _ := model(in); m != "" {
+			list = append(list, gate.Access{Kind: gate.Read, Given: given, Path: m})
+		}
+		list = append(list, exttool.Access(exttool.Whisper)...)
+	}
+	return list
 }
 
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
@@ -68,12 +88,12 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		return nil, core.UsageErr("one file per call: kx audio "+action+" <file>", "%s takes one input, got %d", action, len(paths))
 	}
 	src := paths[0]
-	s, err := Open(ctx, in.Path(src), src)
+	s, err := Open(ctx, in.Gate, in.Path(src), src)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = s.Close() }()
-	if s, err = measure(ctx, s, in.Path(src), src); err != nil {
+	if s, err = measure(ctx, in.Gate, s, in.Path(src), src); err != nil {
 		return nil, runErr(in, src, err)
 	}
 	from, to, err := span(in, s.Seconds())
@@ -163,7 +183,7 @@ type source struct{ path, name string }
 // there is nothing else.
 func expand(ctx context.Context, in *core.Input, paths []string, links *fsx.LinksOut) (files []source, skipped []string, folders bool, err error) {
 	for _, p := range paths {
-		if st, statErr := os.Stat(in.Path(p)); statErr != nil || !st.IsDir() {
+		if st, statErr := in.Gate.Stat(in.Path(p)); statErr != nil || !st.IsDir() {
 			files = append(files, source{in.Path(p), p}) // info says what is wrong with it
 			continue
 		}
@@ -171,7 +191,7 @@ func expand(ctx context.Context, in *core.Input, paths []string, links *fsx.Link
 		opt := fsx.WalkOptions{OnUnreadable: func(rel string, _ error) {
 			skipped = append(skipped, fsx.Display(p, rel)+"/: not readable")
 		}}
-		walkErr := fsx.Walk(ctx, in.Path(p), opt, func(e fsx.Entry) error {
+		walkErr := in.Gate.Walk(ctx, in.Path(p), opt, func(e fsx.Entry) error {
 			if name := fsx.Display(p, e.Rel); !e.Dir && audioExts[strings.ToLower(filepath.Ext(name))] && !links.LeadOut(e, name) {
 				files = append(files, source{e.Path, name})
 			}
@@ -213,9 +233,9 @@ func info(ctx context.Context, in *core.Input, given []string) (*core.Result, er
 	failed, late := 0, 0
 	for _, f := range paths {
 		p := f.name
-		s, err := Open(ctx, f.path, p)
+		s, err := Open(ctx, in.Gate, f.path, p)
 		if err == nil {
-			m, merr := measure(ctx, s, f.path, p)
+			m, merr := measure(ctx, in.Gate, s, f.path, p)
 			if merr == nil {
 				s = m
 			} else if ctx.Err() != nil {
@@ -485,7 +505,7 @@ func checkOut(in *core.Input, out string, w, h int) error {
 	if !img.IsOutExt(filepath.Ext(out)) {
 		return core.UsageErr("use .png, .jpg or .webp", "unknown image extension %q", filepath.Ext(out))
 	}
-	if _, err := os.Stat(in.Path(out)); err == nil && !in.Bool("force") {
+	if _, err := in.Gate.Stat(in.Path(out)); err == nil && !in.Bool("force") {
 		return core.UsageErr("pass --force to replace it, or choose another --out", "%s already exists", out)
 	}
 	if w < margin.left+margin.right+16 || h < margin.top+margin.bottom+16 {
@@ -499,7 +519,7 @@ func writeImage(ctx context.Context, in *core.Input, out string, m image.Image, 
 	if err != nil {
 		return nil, core.Errf(core.ExitInternal, "", "encoding image: %v", err)
 	}
-	if err := fsx.WriteFileAtomic(in.Path(out), b, 0o644); err != nil {
+	if err := in.Gate.WriteFile(in.Path(out), b, 0o644); err != nil {
 		return nil, core.PathErr(out, err)
 	}
 	r := m.Bounds()

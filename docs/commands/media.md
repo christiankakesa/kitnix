@@ -212,7 +212,8 @@ An agent cannot watch a video, but it can look at a `sheet`.
 
 - **cut** copies the streams: fast and lossless, but it starts at the keyframe at
   or before `--from`, and says how much earlier. For an exact start, use
-  `convert --from --to`, which encodes again.
+  `convert --from --to`, which encodes again. It writes one video or audio file: not
+  `.m3u8` or `.mpd`, for which ffmpeg writes many, and not a picture.
 - **convert** picks the codecs from the extension and from what your ffmpeg has:
   h264 through libx264, else mpeg4; VP9 or VP8 for `.webm`; one palette per GIF;
   audio to `.mp3`, `.wav`, `.flac`, `.ogg`, `.opus` or `.m4a`.

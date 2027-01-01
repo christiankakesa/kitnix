@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"math/rand/v2"
 	"net/http"
@@ -227,8 +226,8 @@ func RemoveFolders(made []string) {
 // Output is an empty file for another program to write. finish(true) then
 // gives it the place and the permissions of path, as WriteFileAtomic does;
 // finish(false), or an error, removes it. Missing folders are made, and
-// removed with it. Its name ends like path, for programs that go by the name.
-func Output(path string, perm fs.FileMode) (tmp string, finish func(ok bool) error, err error) {
+// removed with it. Its name ends with ext, for programs that go by the name.
+func Output(path, ext string, perm fs.FileMode) (tmp string, finish func(ok bool) error, err error) {
 	real, old, err := target(path)
 	if err != nil {
 		return "", nil, err
@@ -241,7 +240,7 @@ func Output(path string, perm fs.FileMode) (tmp string, finish func(ok bool) err
 		RemoveFolders(made)
 		return "", nil, err
 	}
-	tmp = filepath.Join(filepath.Dir(real), fmt.Sprintf(".kx-%016x%s", rand.Uint64(), filepath.Ext(path)))
+	tmp = filepath.Join(filepath.Dir(real), fmt.Sprintf(".kx-%016x%s", rand.Uint64(), ext))
 	discard := func() {
 		_ = Remove(tmp)
 		RemoveFolders(made)
@@ -363,21 +362,6 @@ func ContentType(data []byte) string {
 		t = t[:i]
 	}
 	return t
-}
-
-// ReadHead reads up to n bytes from the start of a file.
-func ReadHead(path string, n int) ([]byte, error) {
-	f, err := Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	buf := make([]byte, n)
-	k, err := io.ReadFull(f, buf)
-	if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
-		err = nil
-	}
-	return buf[:k], err
 }
 
 // HumanSize formats a byte count with 1024-based units: "512 B", "1.5 KB", "3.2 MB".

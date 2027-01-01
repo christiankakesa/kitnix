@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // wavBytes builds a WAV file by hand: header fields, extra chunks before
@@ -58,7 +60,7 @@ func openBytes(t *testing.T, b []byte) (*Source, error) {
 	if err := os.WriteFile(p, b, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return Open(context.Background(), p, "x.wav")
+	return Open(context.Background(), gate.Free(false), p, "x.wav")
 }
 
 func TestWAVVariants(t *testing.T) {
@@ -129,7 +131,7 @@ func TestFixturesDecode(t *testing.T) {
 	}
 	for _, f := range files {
 		t.Run(filepath.Base(f), func(t *testing.T) {
-			s, err := Open(context.Background(), f, f)
+			s, err := Open(context.Background(), gate.Free(false), f, f)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -264,7 +266,7 @@ func FuzzOpen(f *testing.F) {
 				tt.Fatalf("took %s on %d bytes", d, len(b))
 			}
 		}()
-		s, err := Open(context.Background(), t, "in")
+		s, err := Open(context.Background(), gate.Free(false), t, "in")
 		if err != nil {
 			return
 		}

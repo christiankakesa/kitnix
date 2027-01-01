@@ -4,6 +4,7 @@ package video
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -59,6 +60,49 @@ func TestFileArg(t *testing.T) {
 	for _, p := range []string{"-i.mp4", "a:b.mp4", "http://x"} {
 		if got := fileArg(p); !strings.HasPrefix(got, "file:") || strings.HasPrefix(got, "file:-") {
 			t.Errorf("fileArg(%q) = %q", p, got)
+		}
+	}
+}
+
+// ffmpeg reads the path of a picture as a pattern, unless it is told not to. Only its picture
+// formats know that option.
+func TestInputArgs(t *testing.T) {
+	none := []string{"-pattern_type", "none"}
+	picture, film, unknown := append([]string{"-f", "image2"}, none...), []string{"-f", "mov"}, none
+	for _, tt := range []struct {
+		path                          string
+		probe, picture, film, unknown []string // before -i, by what ffprobe has found
+	}{
+		{"a.png", nil, nil, nil, nil},
+		{"100%.png", nil, nil, nil, nil},
+		{"a%s.png", nil, nil, nil, nil},
+		{"a%d.mp4", nil, picture, film, unknown},
+		{"dir%d/a.MKV", nil, picture, film, unknown},
+		{"a%d", nil, picture, film, unknown}, // no picture without an extension
+		{"a%d.d/b", nil, picture, film, unknown},
+		{"a%d.png", none, picture, film, unknown},
+		{"a%03d.JPG", none, picture, film, unknown},
+		{"a%%d.png", none, picture, film, unknown},
+		{"dir%d/a.png", none, picture, film, unknown},
+		{"dir%5d/a.pns", none, picture, film, unknown},
+		{"a%*.mpo", none, picture, film, unknown},
+		{"a%?.png", none, picture, film, unknown},
+		{"a%[.png", none, picture, film, unknown},
+		{"d%]/a.png", none, picture, film, unknown},
+		{"a%{.png", none, picture, film, unknown},
+		{"a%}.png", none, picture, film, unknown},
+		{"My%20demo.new", none, picture, film, unknown},
+	} {
+		file := []string{"-i", fileArg(tt.path)}
+		for name, c := range map[string]struct{ got, want []string }{
+			"ffprobe":           {probeArgs(tt.path), tt.probe},
+			"ffmpeg, a picture": {(&Info{demuxer: "image2"}).InputArgs(tt.path), tt.picture},
+			"ffmpeg, a film":    {(&Info{demuxer: "mov,mp4,m4a"}).InputArgs(tt.path), tt.film},
+			"ffmpeg, not known": {(&Info{}).InputArgs(tt.path), tt.unknown},
+		} {
+			if want := slices.Concat(c.want, file); !slices.Equal(c.got, want) {
+				t.Errorf("%s, %s: %q, want %q", tt.path, name, c.got, want)
+			}
 		}
 	}
 }

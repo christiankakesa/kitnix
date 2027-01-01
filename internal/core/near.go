@@ -3,7 +3,6 @@
 package core
 
 import (
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -16,10 +15,10 @@ const maxNear = 3
 // close to the missing one: another case, another or a longer extension
 // (Makefile, Makefile.in), or a small typo. display is the path as the user
 // wrote it, osPath the one that was opened; the suggestions keep display's form.
-// list gives the names in the folder.
+// list gives the names in the folder; it is nil if nobody knows them.
 func nearPaths(display, osPath string, list func() []string) []string {
 	base := filepath.Base(osPath)
-	if osPath == "" || !strings.HasSuffix(display, base) {
+	if list == nil || osPath == "" || !strings.HasSuffix(display, base) {
 		return nil
 	}
 	type cand struct {
@@ -38,20 +37,6 @@ func nearPaths(display, osPath string, list func() []string) []string {
 		out = append(out, Quote(strings.TrimSuffix(display, base)+c.name))
 	}
 	return out
-}
-
-// namesIn lists a folder that no gate was asked for: that of a command which does
-// not open its files with one yet. It goes away with the last of them (ADR 0003).
-func namesIn(dir string) []string {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	names := make([]string, len(entries))
-	for i, e := range entries {
-		names[i] = e.Name()
-	}
-	return names
 }
 
 // nearRank reports whether name is a likely meaning of want; lower is closer.

@@ -33,7 +33,7 @@ func TestMissingFoldersAreMade(t *testing.T) {
 	write := map[string]func(string) error{
 		"WriteFileAtomic": func(p string) error { return WriteFileAtomic(p, []byte("x"), 0o644) },
 		"Output": func(p string) error {
-			tmp, finish, err := Output(p, 0o644)
+			tmp, finish, err := Output(p, filepath.Ext(p), 0o644)
 			if err != nil {
 				return err
 			}
@@ -69,7 +69,7 @@ func TestDiscardedOutputLeavesNothing(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "there"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	_, finish, err := Output(filepath.Join(dir, "there", "a", "b", "f.mp4"), 0o644)
+	_, finish, err := Output(filepath.Join(dir, "there", "a", "b", "f.mp4"), ".mp4", 0o644)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestBrokenLinkStays(t *testing.T) {
 		if err := WriteFileAtomic(p, []byte("x"), 0o644); err == nil || !strings.Contains(err.Error(), "is a link to nothing") {
 			t.Errorf("%s: %v", p, err)
 		}
-		if _, _, err := Output(p, 0o644); err == nil {
+		if _, _, err := Output(p, "", 0o644); err == nil {
 			t.Errorf("%s: no error", p)
 		}
 		if _, err := os.Lstat(link); err != nil {

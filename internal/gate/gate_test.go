@@ -137,6 +137,7 @@ func TestEveryMethodAsks(t *testing.T) {
 			return g.WalkPair(t.Context(), [2]string{filepath.Dir(p), filepath.Dir(p)}, fsx.PairOptions{}, nil)
 		},
 		"PlainRoot": func(g *gate.Gate, p string) error { _, err := g.PlainRoot(filepath.Dir(p)); return err },
+		"PathFor":   func(g *gate.Gate, p string) error { _, err := g.PathFor(p); return err },
 	}
 	for _, name := range []string{"ReadDir", "Walk", "WalkPair"} {
 		if err := reads[name](hold(root, gate.Read, "sub", false), b); !errors.Is(err, gate.ErrRefused) {
@@ -152,6 +153,7 @@ func TestEveryMethodAsks(t *testing.T) {
 		"WriteTogether": func(g *gate.Gate, p string) error {
 			return g.WriteTogether([]fsx.File{{Path: a, Data: []byte("new")}, {Path: p, Data: []byte("new")}}, 0o600)
 		},
+		"Output":      func(g *gate.Gate, p string) error { _, _, err := g.Output(p, 0o600); return err },
 		"Create":      func(g *gate.Gate, p string) error { _, err := g.Create(p); return err },
 		"Overwrite":   func(g *gate.Gate, p string) error { f, err := g.Overwrite(p); f.Close(); return err },
 		"MkdirAll":    func(g *gate.Gate, p string) error { return g.MkdirAll(filepath.Join(p, "d")) },
@@ -164,7 +166,7 @@ func TestEveryMethodAsks(t *testing.T) {
 		"Chmod":       func(g *gate.Gate, p string) error { return g.Chmod(p, 0o600) },
 		"Remove":      func(g *gate.Gate, p string) error { return g.Remove(p) },
 	}
-	tested := []string{"Accesses", "Links", "ReadOnly", "RemoveFolders", "Command", "TempLog", "Reach", "Held"} // below, in program_test.go and network_test.go
+	tested := []string{"Accesses", "Links", "ReadOnly", "RemoveFolders", "Command", "Tool", "TempFolder", "TempLog", "Reach", "Held"} // below, in program_test.go and network_test.go
 	for name := range reads {
 		tested = append(tested, name)
 	}

@@ -133,24 +133,26 @@ type whisperJSON struct {
 	} `json:"transcription"`
 }
 
-// modelPath finds the whisper model from --model or $KX_WHISPER_MODEL.
-func modelPath(in *core.Input) (string, error) {
-	m := in.String("model")
-	from := "--model"
-	if m == "" {
-		m, from = os.Getenv("KX_WHISPER_MODEL"), "$KX_WHISPER_MODEL"
+// model is the whisper model of --model or $KX_WHISPER_MODEL: its path, how it was given, and
+// by which of the two.
+func model(in *core.Input) (path, given, from string) {
+	if given = in.String("model"); given != "" {
+		return in.Path(given), given, "--model"
 	}
+	given = os.Getenv("KX_WHISPER_MODEL")
+	return given, given, "$KX_WHISPER_MODEL"
+}
+
+// modelPath finds the model.
+func modelPath(in *core.Input) (string, error) {
+	m, given, from := model(in)
 	if m == "" {
 		return "", core.Errf(core.ExitPrecondition,
 			"pass --model path/to/ggml-base.bin or set KX_WHISPER_MODEL; models: huggingface.co/ggerganov/whisper.cpp (kx does not download them)",
 			"transcribe needs a whisper.cpp model")
 	}
 	// The message names the path as given, so it reads the same on every OS.
-	given := m
-	if from == "--model" {
-		m = in.Path(m)
-	}
-	if st, err := os.Stat(m); err != nil || st.IsDir() {
+	if st, err := in.Gate.Stat(m); err != nil || st.IsDir() {
 		return "", core.Errf(core.ExitNotFound, "check the path", "%s: no model file at %s", from, given)
 	}
 	return m, nil
@@ -168,14 +170,12 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 	if err != nil {
 		return nil, core.Errf(core.ExitToolMissing, exttool.Whisper.Install, "whisper.cpp (whisper-cli) not found")
 	}
-	tmp, err := os.MkdirTemp("", "kx-whisper-")
+	folder, remove, err := in.Gate.TempFolder("kx-whisper-")
 	if err != nil {
 		return nil, core.Errf(core.ExitInternal, "", "%v", err)
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	folder := fsx.Whole(tmp) + string(filepath.Separator) // whisper starts in another one
-	wavPath := folder + "in.wav"
-	f, err := os.Create(wavPath)
+	defer remove()
+	f, err := folder.Create("in.wav")
 	if err != nil {
 		return nil, core.Errf(core.ExitInternal, "", "%v", err)
 	}
@@ -196,8 +196,12 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 	if lang == "" {
 		lang = "auto"
 	}
-	outBase := folder + "out"
-	args := []string{"-m", fsx.Whole(model), "-f", wavPath, "-l", lang, "-oj", "-of", outBase, "-np",
+	opened, err := in.Gate.PathFor(model)
+	if err != nil {
+		return nil, core.PathErr(model, err)
+	}
+	own := folder.Name() + string(filepath.Separator) // from the root, since whisper starts in another folder
+	args := []string{"-m", fsx.Whole(opened), "-f", own + "in.wav", "-l", lang, "-oj", "-of", own + "out", "-np",
 		"-t", strconv.Itoa(max(1, min(runtime.NumCPU(), 8)))}
 	tctx := ctx
 	if d := in.Duration("timeout"); d > 0 {
@@ -206,7 +210,11 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 		defer cancel()
 	}
 	start := time.Now()
-	cmd := exttool.Command(tctx, exttool.Whisper, bin, args...)
+	cmd, err := in.Gate.Tool(tctx, bin, args...)
+	if err != nil {
+		return nil, core.PathErr(filepath.Base(bin), err)
+	}
+	exttool.InOwnFolder(exttool.Whisper, cmd)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	cmd.Stdout = io.Discard
@@ -217,7 +225,7 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 		return nil, core.Errf(core.ExitFailed, "", "whisper-cli failed: %s", lastLine(stderr.String()))
 	}
 	took := time.Since(start)
-	b, err := os.ReadFile(outBase + ".json")
+	b, err := folder.ReadFile("out.json")
 	if err != nil {
 		return nil, core.Errf(core.ExitFailed, "", "whisper-cli wrote no JSON (%v): %s", err, lastLine(stderr.String()))
 	}

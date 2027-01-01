@@ -4,21 +4,27 @@ package video_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
-	"image/png"
+	_ "image/jpeg"
+	_ "image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
@@ -66,6 +72,29 @@ func clips(t *testing.T, ff string) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// A link in the folder that leads out of it stops a call that is held, and before the first
+// frame is written.
+func TestFramesBesideALink(t *testing.T) {
+	dir := clips(t, needFFmpeg(t))
+	out, frames := t.TempDir(), filepath.Join(dir, "parts")
+	if err := os.Mkdir(frames, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(out, "f.jpg"), filepath.Join(frames, "f0002-00001.000s.jpg")); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	env := core.Env{Dir: dir, Check: func(context.Context, *gate.Gate) error { return nil }}
+	o := core.Exec(t.Context(), app.Registry(), []string{"video", "frames", "clip.mp4", "--at", "0,1", "-o", "parts", "--force"}, env)
+	if o.Code != core.ExitPrecondition || !strings.Contains(o.Stderr, filepath.Join("parts", "f0002-00001.000s.jpg")+": ") {
+		t.Errorf("exit %d: %s", o.Code, o.Stderr)
+	}
+	for folder, want := range map[string]int{frames: 1, out: 0} {
+		if left, err := os.ReadDir(folder); err != nil || len(left) != want {
+			t.Errorf("%s: %d files, want %d, %v", folder, len(left), want, err)
+		}
+	}
 }
 
 func mustRead(t *testing.T, p string) []byte {
@@ -119,7 +148,6 @@ func TestGolden(t *testing.T) {
 		{Name: "cut_resize", Args: []string{"video", "cut", "clip.mp4", "--max", "100", "-o", "small.mp4"}},
 		{Name: "convert_exact", Args: []string{"video", "convert", "clip.mp4", "--from", "1.5", "--to", "3", "-o", "exact.wav"}},
 		{Name: "convert_gif", Args: []string{"video", "convert", "clip.mp4", "--to", "1", "--max", "160", "-o", "clip.gif"}},
-		{Name: "convert_dash_name", Args: []string{"video", "convert", "-o", "dash:copy.flac", "--", "-dash.wav"}},
 		{Name: "convert_to_still", Args: []string{"video", "convert", "clip.mp4", "-o", "x.png"}},
 		{Name: "convert_unknown", Args: []string{"video", "convert", "clip.mp4", "-o", "x.xyz"}},
 		{Name: "convert_no_video", Args: []string{"video", "convert", "tone.wav", "-o", "x.mp4"}},
@@ -135,7 +163,7 @@ func TestGolden(t *testing.T) {
 		{Name: "missing_input", Args: []string{"video", "sheet", "nope.mp4", "-o", "s.jpg"}},
 		{Name: "unknown_action", Args: []string{"video", "play", "clip.mp4"}},
 	}, mask)
-	for _, f := range []string{"shots/f0004-00003.500s.jpg", "at/f0002-00002.500s.jpg", "sheet.png", "part.mp4", "exact.wav", "clip.gif", "dash:copy.flac", "clip.m4a", "mid.wav", "dual.mka", "dual.m4a"} {
+	for _, f := range []string{"shots/f0004-00003.500s.jpg", "at/f0002-00002.500s.jpg", "sheet.png", "part.mp4", "exact.wav", "clip.gif", "clip.m4a", "mid.wav", "dual.mka", "dual.m4a"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Errorf("expected output %s: %v", f, err)
 		}
@@ -146,9 +174,24 @@ func TestGolden(t *testing.T) {
 	}
 }
 
+// ffmpeg would take "-dash.wav" for an option and "dash:" for a protocol.
+func TestNamesLikeOptions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no name has a colon here")
+	}
+	dir := clips(t, needFFmpeg(t))
+	testutil.RunGolden(t, app.Registry(), dir, []testutil.Case{
+		{Name: "convert_dash_name", Args: []string{"video", "convert", "-o", "dash:copy.flac", "--", "-dash.wav"}},
+	}, mask)
+	if _, err := os.Stat(filepath.Join(dir, "dash:copy.flac")); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestToolMissing(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir) // the home folder on Windows
 	t.Setenv("PATH", "")
 	t.Setenv("KX_FFMPEG", "")
 	t.Setenv("KX_FFPROBE", "")
@@ -241,7 +284,7 @@ func TestCloseUp(t *testing.T) {
 		{Name: "rect_colour", Args: []string{"video", "sheet", "flip.mkv", "--rect", "0,0,8,8=#FF0000", "-o", "x.png"}},
 		{Name: "rect_outside", Args: []string{"video", "sheet", "flip.mkv", "--rect", "60,0,8,8", "-o", "x.png"}},
 	}, mask)
-	m := readPNG(t, filepath.Join(dir, "sheet.png"))
+	m := readPicture(t, filepath.Join(dir, "sheet.png"))
 	// One column of two tiles, each 50 times larger, with its label below.
 	for _, c := range []struct {
 		x, y int
@@ -257,10 +300,10 @@ func TestCloseUp(t *testing.T) {
 	}
 }
 
-// readPNG opens a picture and gives its colours.
-func readPNG(t *testing.T, path string) image.Image {
+// readPicture opens a picture, PNG or JPEG, and gives its colours.
+func readPicture(t *testing.T, path string) image.Image {
 	t.Helper()
-	m, err := png.Decode(bytes.NewReader(mustRead(t, path)))
+	m, _, err := image.Decode(bytes.NewReader(mustRead(t, path)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +325,7 @@ func TestCloseUpKeepsThinLines(t *testing.T) {
 		if o.Code != 0 || !strings.Contains(o.Stdout, "reduced from 1x1080 to 1x640") {
 			t.Fatalf("exit %d\n%s%s", o.Code, o.Stdout, o.Stderr)
 		}
-		m := readPNG(t, filepath.Join(dir, "line.png"))
+		m := readPicture(t, filepath.Join(dir, "line.png"))
 		brightest := uint32(0)
 		for y := 4; y < 4+640; y++ {
 			r, _, _, _ := m.At(4, y).RGBA()
@@ -326,7 +369,7 @@ func TestLongLabels(t *testing.T) {
 	if o := testutil.Exec(t, app.Registry(), dir, "video", "sheet", "long.mkv", "--from", "1:00:00", "--count", "2", "--rect", "31,0,1,48", "--max", "200", "-o", "two.png"); o.Code != 0 {
 		t.Fatal(o.Stderr)
 	}
-	m := readPNG(t, filepath.Join(dir, "two.png"))
+	m := readPicture(t, filepath.Join(dir, "two.png"))
 	cell := (m.Bounds().Dx() - 4) / 2
 	if cell < 4+11*7+8 { // "1:00:00.000", 7 pixels each
 		t.Fatalf("a cell is %d pixels wide, too narrow for its label", cell)
@@ -354,7 +397,7 @@ func TestFirstVideoStream(t *testing.T) {
 	if o := testutil.Exec(t, app.Registry(), dir, "video", "sheet", "two.ts", "--count", "1", "--rect", "8,8,8,8", "-o", "s.png"); o.Code != 0 {
 		t.Fatal(o.Stderr)
 	}
-	if r, _, b, _ := readPNG(t, filepath.Join(dir, "s.png")).At(10, 10).RGBA(); r>>8 < 240 || b>>8 > 15 {
+	if r, _, b, _ := readPicture(t, filepath.Join(dir, "s.png")).At(10, 10).RGBA(); r>>8 < 240 || b>>8 > 15 {
 		t.Errorf("the picture has red %d and blue %d, want red, the first stream", r>>8, b>>8)
 	}
 }
@@ -436,24 +479,6 @@ func TestForceKeepsLinkAndMode(t *testing.T) {
 	}
 }
 
-// ffmpeg takes this name for a numbered series.
-func TestPercentName(t *testing.T) {
-	ff := needFFmpeg(t)
-	dir := t.TempDir()
-	if out, err := exec.Command(ff, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=32x32:rate=1:duration=3", filepath.Join(dir, "a%d.png")).CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if o := testutil.Exec(t, app.Registry(), dir, "video", "info", "a%d.png"); o.Code == 0 {
-		t.Errorf("a file that is not there is described:\n%s", o.Stdout)
-	}
-	if err := os.Rename(filepath.Join(dir, "a2.png"), filepath.Join(dir, "a%d.png")); err != nil {
-		t.Fatal(err)
-	}
-	if o := testutil.Exec(t, app.Registry(), dir, "video", "info", "a%d.png"); !strings.Contains(o.Stdout, "0.04 s") {
-		t.Errorf("not one picture:\n%s%s", o.Stdout, o.Stderr)
-	}
-}
-
 // ffmpeg and ffprobe start in their own folder, and not in that of kx.
 func TestToolsAtHome(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -500,6 +525,342 @@ func TestUpFromALink(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "out.gif")); err != nil {
 		t.Error(err)
+	}
+}
+
+// ffmpeg takes this name for a numbered series.
+func TestPercentName(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	if out, err := exec.Command(ff, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=32x32:rate=1:duration=3", filepath.Join(dir, "a%d.png")).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "video", "info", "a%d.png"); o.Code == 0 {
+		t.Errorf("a file that is not there is described:\n%s", o.Stdout)
+	}
+	if err := os.Rename(filepath.Join(dir, "a2.png"), filepath.Join(dir, "a%d.png")); err != nil {
+		t.Fatal(err)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "video", "info", "a%d.png"); !strings.Contains(o.Stdout, "0.04 s") {
+		t.Errorf("not one picture:\n%s%s", o.Stdout, o.Stderr)
+	}
+}
+
+// A pattern can be in the folder, too, and there are more kinds of pictures than one thinks.
+func TestPercentFolder(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	for name, look := range map[string]string{"dir%d": "red:size=16x16", "dir0": "blue:size=64x64"} { // dir0 is what ffmpeg makes of the other
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(ff, "-loglevel", "error", "-f", "lavfi", "-i", "color="+look, "-frames:v", "1", "a.png")
+		cmd.Dir = filepath.Join(dir, name)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		for _, ext := range []string{"pns", "mng", "jps", "mpo", "vbn", "pct"} {
+			if err := os.WriteFile(filepath.Join(dir, name, "a."+ext), mustRead(t, filepath.Join(dir, name, "a.png")), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, ext := range []string{"png", "pns", "mng", "jps", "mpo", "vbn", "pct"} {
+		o := testutil.Exec(t, app.Registry(), dir, "video", "info", "dir%d/a."+ext)
+		if strings.Contains(o.Stdout, "64x64") || ext == "png" && !strings.Contains(o.Stdout, "16x16") {
+			t.Errorf("%s: exit %d\n%s%s", ext, o.Code, o.Stdout, o.Stderr)
+		}
+	}
+
+	// Each command gives the path to ffmpeg itself. What it makes is red.
+	for _, tt := range []struct {
+		made string // a picture, or nothing if the answer has the colour
+		call []string
+	}{
+		{"frames/*", []string{"video", "frames", "dir%d/a.png", "--at", "0", "-o", "frames"}},
+		{"sheet.png", []string{"video", "sheet", "dir%d/a.png", "--count", "1", "-o", "sheet.png"}},
+		{"", []string{"video", "sample", "dir%d/a.png", "--rect", "0,0,9,9"}},
+		{"cut.png", []string{"video", "cut", "dir%d/a.png", "--to", "1", "-o", "cut.mkv"}},
+		{"convert.png", []string{"video", "convert", "dir%d/a.png", "-o", "convert.mkv"}},
+	} {
+		o := testutil.Exec(t, app.Registry(), dir, tt.call...)
+		if o.Code != 0 {
+			t.Errorf("%q: exit %d\n%s", tt.call, o.Code, o.Stderr)
+			continue
+		}
+		if tt.made == "" {
+			if !regexp.MustCompile(`#F[0-9A-F]0[0-9A-F]0[0-9A-F]`).MatchString(o.Stdout) {
+				t.Errorf("%q: not red\n%s", tt.call, o.Stdout)
+			}
+			continue
+		}
+		if film := strings.TrimSuffix(tt.made, ".png") + ".mkv"; slices.Contains(tt.call, film) {
+			cmd := exec.Command(ff, "-loglevel", "error", "-i", film, "-frames:v", "1", tt.made)
+			cmd.Dir = dir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+		}
+		made, err := filepath.Glob(filepath.Join(dir, tt.made))
+		if err != nil || len(made) != 1 {
+			t.Fatalf("%q made %q, %v", tt.call, made, err)
+		}
+		p := readPicture(t, made[0])
+		mid := p.Bounds().Min.Add(p.Bounds().Size().Div(2))
+		if r, _, b, _ := p.At(mid.X, mid.Y).RGBA(); r < 0xc000 || b > 0x4000 {
+			t.Errorf("%q: not red, but %v", tt.call, p.At(mid.X, mid.Y))
+		}
+	}
+}
+
+// The reader for pictures of ffmpeg 6 cuts a path with a pattern off. What is left can be the
+// name of another file, and that one was read.
+func TestPercentLongPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("paths are shorter there")
+	}
+	ff := needFFmpeg(t)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	picture := func(name, size string) []byte {
+		cmd := exec.Command(ff, "-loglevel", "error", "-f", "lavfi", "-i", "color=red:size="+size, "-frames:v", "1", name)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return mustRead(t, filepath.Join(dir, name))
+	}
+	small, large := picture("small.png", "16x16"), picture("large.png", "64x64")
+	for _, sign := range []string{"%d", "-"} {
+		folder := filepath.Join(dir, sign)
+		for left := 1023 - len("file:/a.png") - len(folder); left > 0; left = 1023 - len("file:/a.png") - len(folder) {
+			n := min(left-1, 200)
+			if left-1-n == 1 { // a slash alone is no folder
+				n--
+			}
+			folder += "/" + strings.Repeat("x", n)
+		}
+		cutOff := filepath.Join(folder, "a.png")
+		if len("file:"+cutOff) != 1023 {
+			t.Fatalf("the path has %d bytes", len("file:"+cutOff))
+		}
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.Skip("no long paths here:", err)
+		}
+		if err := errors.Join(os.WriteFile(cutOff, large, 0o600), os.WriteFile(cutOff+"-b.png", small, 0o600)); err != nil {
+			t.Skip("no long paths here:", err)
+		}
+		want := map[string]int{"%d": core.ExitPrecondition, "-": 0}[sign]
+		if o := testutil.Exec(t, app.Registry(), dir, "video", "info", cutOff+"-b.png"); o.Code != want || strings.Contains(o.Stdout, "64x64") || want == 0 && !strings.Contains(o.Stdout, "16x16") {
+			t.Errorf("with %s: exit %d, want %d\n%.200s%.200s", sign, o.Code, want, o.Stdout, o.Stderr)
+		}
+		if o := testutil.Exec(t, app.Registry(), dir, "video", "info", cutOff); o.Code != 0 || !strings.Contains(o.Stdout, "64x64") {
+			t.Errorf("with %s, the longest path that fits: exit %d\n%.200s%.200s", sign, o.Code, o.Stdout, o.Stderr)
+		}
+	}
+}
+
+// Older versions of ffmpeg take these names for patterns, and leave out the %. A pattern in
+// the name of a file that is no picture does not matter, also if kx does not know its extension.
+func TestPercentSigns(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	put := func(name string, args ...string) {
+		t.Helper()
+		cmd := exec.Command(ff, append(append([]string{"-loglevel", "error"}, args...), "made")...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		if err := errors.Join(os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755), os.Rename(filepath.Join(dir, "made"), filepath.Join(dir, name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"d%]/a.png", "a%}.png", "a%[.png", "a%{.png"} {
+		put(name, "-f", "lavfi", "-i", "color=red:size=16x16", "-frames:v", "1", "-c:v", "png", "-f", "image2")
+		put(strings.ReplaceAll(name, "%", ""), "-f", "lavfi", "-i", "color=red:size=64x64", "-frames:v", "1", "-c:v", "png", "-f", "image2")
+		if o := testutil.Exec(t, app.Registry(), dir, "video", "info", name); !strings.Contains(o.Stdout, "16x16") {
+			t.Errorf("%s: exit %d\n%s%s", name, o.Code, o.Stdout, o.Stderr)
+		}
+		// The answer has both files: the size of the new one is that of the picture.
+		if o := testutil.Exec(t, app.Registry(), dir, "video", "convert", name, "-o", "out.mp4", "--force"); o.Code != 0 || !strings.Contains(o.Stdout, "16x16") {
+			t.Errorf("%s: exit %d\n%s%s", name, o.Code, o.Stdout, o.Stderr)
+		}
+	}
+	for _, name := range []string{"My%20demo.m4r", "100%done/a.heic", "a%d.part", "a%5d.mp4"} {
+		put(name, "-f", "lavfi", "-i", "testsrc=size=32x32:rate=5:duration=2", "-f", "lavfi", "-i", "sine=duration=2", "-c:v", "mpeg4", "-c:a", "aac", "-f", "mp4")
+		for _, call := range [][]string{
+			{"video", "info", name},
+			{"video", "frames", name, "--at", "1", "-o", "frames", "--force"},
+			{"video", "sheet", name, "-o", "sheet.png", "--force"},
+			{"video", "sample", name, "--rect", "0,0,9,9", "--every", "500ms"},
+			{"video", "cut", name, "--to", "1", "-o", "cut.mp4", "--force"},
+			{"video", "convert", name, "-o", "sound.wav", "--force"},
+			{"video", "audio-extract", name, "-o", "sound.m4a", "--force"},
+			{"audio", "wave", name, "-o", "wave.png", "--force"},
+		} {
+			if o := testutil.Exec(t, app.Registry(), dir, call...); o.Code != 0 {
+				t.Errorf("%q: exit %d\n%s", call, o.Code, o.Stderr)
+			}
+		}
+	}
+}
+
+// In a folder with a pattern in its name, ffprobe goes by the extension of a picture. What is
+// something else ends there, and ffmpeg does not try to read it.
+func TestPercentOtherKind(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "My%20demo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"-f", "lavfi", "-i", "color=red:size=16x16", "-frames:v", "1", "a.png"},
+		{"-f", "lavfi", "-i", "color=red:size=16x16", "-frames:v", "1", "a.jpg"},
+		{"-f", "lavfi", "-i", "testsrc=size=32x32:rate=5:duration=1", "-c:v", "mpeg4", "a.mp4"},
+		{"-f", "lavfi", "-i", "sine=duration=1", "-c:a", "aac", "sound.mp4"},
+	} {
+		cmd := exec.Command(ff, append([]string{"-loglevel", "error"}, args...)...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	// In a folder without one it is as it always was: ffprobe shows a broken picture.
+	if err := os.WriteFile(filepath.Join(dir, "broken.jpg"), append(mustRead(t, filepath.Join(dir, "a.jpg"))[:20:20], "broken"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "video", "info", "broken.jpg"); o.Code != 0 {
+		t.Errorf("a broken picture: exit %d\n%s", o.Code, o.Stderr)
+	}
+	for _, tt := range []struct {
+		from, name string
+		code       int
+	}{
+		{"a.png", "a.png", 0}, {"a.jpg", "a.jpg", 0}, {"a.mp4", "a.mp4", 0}, {"a.mp4", "a.m4r", 0}, {"sound.mp4", "sound.m4r", 0},
+		{"a.png", "b.jpg", core.ExitPrecondition}, {"a.mp4", "c.jpg", core.ExitPrecondition}, {"a.mp4", "d.jxl", core.ExitPrecondition},
+	} {
+		name := "My%20demo/" + tt.name
+		data, err := os.ReadFile(filepath.Join(dir, tt.from))
+		if err := errors.Join(err, os.WriteFile(filepath.Join(dir, name), data, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		out := "out.mp4"
+		if tt.from == "sound.mp4" {
+			out = "out.wav"
+		}
+		for _, call := range [][]string{{"video", "info", name}, {"video", "convert", name, "-o", out, "--force"}} {
+			if o := testutil.Exec(t, app.Registry(), dir, call...); o.Code != tt.code {
+				// No other file after this one: ffmpeg takes all memory for the .jxl.
+				t.Fatalf("%q, from %s: exit %d, want %d\n%s", call, tt.from, o.Code, tt.code, o.Stderr)
+			}
+		}
+	}
+}
+
+// ffmpeg writes many files for some extensions, over those that are there.
+func TestOneFileIsWritten(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := clips(t, ff)
+	if err := os.Mkdir(filepath.Join(dir, "o%d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := func() (list []string) {
+		err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				list = append(list, filepath.ToSlash(strings.TrimPrefix(p, dir+string(filepath.Separator))))
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	for _, action := range []string{"cut", "convert", "audio-extract"} {
+		for _, out := range []string{"x.mpd", "x.M3U8", "x.chk", "o%d/x.jpg", "o%d/x.png", "x%d.bmp", "x.pix", "x.webp"} {
+			before := files()
+			if o := testutil.Exec(t, app.Registry(), dir, "video", action, "clip.mp4", "-o", out); o.Code != core.ExitUsage {
+				t.Errorf("%s -o %s: exit %d\n%s%s", action, out, o.Code, o.Stdout, o.Stderr)
+			}
+			if after := files(); !slices.Equal(before, after) {
+				t.Errorf("%s -o %s: there are now %q", action, out, after)
+			}
+		}
+	}
+	for _, out := range []string{"o%d/x%d.mp4", "x.MKV", "x.ts", "x.avi", "x%03d.nut"} {
+		before := files()
+		if o := testutil.Exec(t, app.Registry(), dir, "video", "cut", "clip.mp4", "--to", "1", "-o", out); o.Code != core.ExitOK {
+			t.Errorf("cut -o %s: exit %d\n%s", out, o.Code, o.Stderr)
+		}
+		want := append([]string{out}, before...)
+		slices.Sort(want)
+		after := files()
+		if slices.Sort(after); !slices.Equal(want, after) {
+			t.Errorf("cut -o %s: there are now %q", out, after)
+		}
+	}
+}
+
+// The folder of the frames is the one that the text says, as it always was: nothing is made on
+// the way to it, and whoever is asked is told that one.
+func TestFramesBehindDots(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(clips(t, needFFmpeg(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := []string{"a/../b", dir + "/a/../b"}
+	if err := errors.Join(os.MkdirAll(filepath.Join(dir, "sub", "deep"), 0o755), os.Symlink(filepath.Join("sub", "deep"), filepath.Join(dir, "link"))); err == nil {
+		out = append(out, "link/../b", dir+"/link/../b") // for the system, this is sub/b
+	}
+	for _, out := range out {
+		var told []string
+		check := func(_ context.Context, g *gate.Gate) error {
+			for _, a := range g.Accesses() {
+				if a.Kind == gate.Write {
+					told = append(told, a.Target)
+				}
+			}
+			return nil
+		}
+		for name, env := range map[string]core.Env{"free": {Dir: dir}, "held": {Dir: dir, Check: check}} {
+			o := core.Exec(t.Context(), app.Registry(), []string{"video", "frames", "clip.mp4", "--at", "1", "-o", out}, env)
+			if o.Code != 0 || name == "held" && !slices.Equal(told, []string{filepath.Join(dir, "b")}) {
+				t.Errorf("-o %s, %s: exit %d, told %q\n%s", out, name, o.Code, told, o.Stderr)
+			}
+			if frames, _ := filepath.Glob(filepath.Join(dir, "b", "*.jpg")); len(frames) != 1 {
+				t.Errorf("-o %s, %s: frames %q", out, name, frames)
+			}
+			for _, p := range []string{"a", "sub/b"} {
+				if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
+					t.Errorf("-o %s, %s: there is a folder %s now", out, name, p)
+				}
+			}
+			if err := os.RemoveAll(filepath.Join(dir, "b")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// A tool that the system does not start has written nothing about it.
+func TestToolThatDoesNotStart(t *testing.T) {
+	dir := t.TempDir()
+	name := "ffprobe"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	for p, text := range map[string]string{name: "#!/nowhere/sh\n", "a.mp4": "x"} {
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("KX_FFPROBE", filepath.Join(dir, name))
+	o := testutil.Exec(t, app.Registry(), dir, "video", "info", "a.mp4")
+	if o.Code == 0 || strings.Contains(o.Stderr, "failed: ") || !strings.Contains(o.Stderr, filepath.Join(filepath.Base(dir), name)) { // the reason names it
+		t.Errorf("exit %d, %q", o.Code, o.Stderr)
 	}
 }
 

@@ -73,13 +73,36 @@ func inFolder(dir, name string) string {
 // it starts is the target, in the target of dir. The new process follows what is left to
 // follow, and must get to the file that was checked. PWD is still the folder as given.
 func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*exec.Cmd, error) {
+	return g.command(ctx, dir, name, args, false)
+}
+
+// Tool is Command for a program that kx needs for its own work, such as ffmpeg. path is what
+// exttool found. The arguments are not compared, since they are kx's own and depend on what
+// is in the files: see Access.Tool. Every file among them must come from PathFor, Output or
+// TempFolder.
+func (g *Gate) Tool(ctx context.Context, path string, args ...string) (*exec.Cmd, error) {
+	dir := ""
+	if g != nil && !g.free {
+		dir = g.given
+		if !isBare(path) { // it is not relative to dir
+			if wd, err := os.Getwd(); err == nil {
+				path = inFolder(wd, path)
+			}
+		}
+	}
+	return g.command(ctx, dir, path, args, true)
+}
+
+func (g *Gate) command(ctx context.Context, dir, name string, args []string, tool bool) (*exec.Cmd, error) {
 	if g == nil {
 		return nil, refused("start", name)
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	setProcessGroup(cmd)
-	cmd.Cancel = func() error { return killTree(cmd) }
+	if !g.free || !tool { // a tool of kx itself ends with kx, also when someone kills the whole group
+		setProcessGroup(cmd)
+		cmd.Cancel = func() error { return killTree(cmd) }
+	}
 	if g.free {
 		if runtime.GOOS == "windows" && misread(name) {
 			if file, err := FindProgram(dir, name); err == nil && IsBatch(file) {
@@ -91,7 +114,7 @@ func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*
 	path, missing := FindProgram(dir, name)
 	at, file, nowhere := program(path)
 	ok := slices.ContainsFunc(g.allowed, func(a Access) bool {
-		return a.Kind == Run && a.Target == at && a.file == file && slices.Equal(a.Args, args)
+		return a.Kind == Run && a.Target == at && a.file == file && a.Tool == tool && (tool || slices.Equal(a.Args, args))
 	})
 	if g.see(Run, at, ok); !ok {
 		return nil, refused("start", name)
@@ -197,6 +220,27 @@ func program(path string) (at, file string, err error) {
 		return at, file, nil
 	}
 	return file, file, nil
+}
+
+// TempFolder makes a folder for files that go to and from a program, among the temporary
+// files of the system. It is kx's own, as the log of TempLog is. remove deletes it.
+func (g *Gate) TempFolder(kind string) (folder *os.Root, remove func(), err error) {
+	if g == nil {
+		return nil, nil, refused("mkdir", kind)
+	}
+	dir, err := os.MkdirTemp("", kind)
+	if err != nil {
+		return nil, nil, err
+	}
+	dir = fsx.Whole(dir) // the program can start in another folder
+	if folder, err = os.OpenRoot(dir); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, nil, err
+	}
+	return folder, func() {
+		_ = folder.Close()
+		_ = os.RemoveAll(dir)
+	}, nil
 }
 
 // TempLog is fsx.TempLog. The file is kx's own: the gate lets this call remove it.
