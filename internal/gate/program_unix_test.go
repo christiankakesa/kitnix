@@ -22,13 +22,15 @@ import (
 func TestNothingGetsAway(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "tool")
-	// Each of the others would leave a file, in two seconds.
-	script := "#!/bin/sh\nfor i in 1 2 3 4 5 6 7 8; do\n(sleep 2; echo x > \"$1.$i\") >/dev/null 2>&1 &\necho started\ndone\nwait\n"
+	// Each of the others would leave a file, in two seconds. They do not if only sleep has been stopped: a Mac
+	// stops a group one by one, and the shell of a sleep can go on for a moment until it is its turn.
+	script := "#!/bin/sh\nfor i in 1 2 3 4 5 6 7 8; do\n(sleep 2 && echo x > \"$1.$i\") >/dev/null 2>&1 &\necho started\ndone\nwait\n"
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil { //nolint:gosec // it has to be started
 		t.Fatal(err)
 	}
 	const rounds = 60
 	late := make([]bool, rounds) // rounds in which the program was stopped too late to say anything
+	begins := make([]time.Time, rounds)
 	var all sync.WaitGroup
 	free := make(chan struct{}, 4)
 	for i := range rounds {
@@ -42,7 +44,7 @@ func TestNothingGetsAway(t *testing.T) {
 			}
 			started := firstWrite(make(chan struct{}, 1))
 			cmd.Stdout = started
-			began := time.Now()
+			begins[i] = time.Now()
 			if err := cmd.Start(); err != nil {
 				t.Error(err)
 				return
@@ -52,7 +54,7 @@ func TestNothingGetsAway(t *testing.T) {
 			if err := cmd.Cancel(); err != nil {
 				t.Error(err)
 			}
-			late[i] = time.Since(began) > 1500*time.Millisecond
+			late[i] = time.Since(begins[i]) > 1500*time.Millisecond
 			_ = cmd.Wait() // it was killed
 		})
 	}
@@ -64,8 +66,16 @@ func TestNothingGetsAway(t *testing.T) {
 			continue
 		}
 		counted++
-		if left, err := filepath.Glob(filepath.Join(dir, fmt.Sprint("left", i, ".*"))); err != nil || len(left) > 0 {
-			t.Errorf("round %d: %d programs went on, %v", i, len(left), err)
+		left, err := filepath.Glob(filepath.Join(dir, fmt.Sprint("left", i, ".*")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range left {
+			if st, err := os.Stat(file); err != nil {
+				t.Error(err)
+			} else {
+				t.Errorf("round %d: a program went on, and wrote a file %v after the start", i, st.ModTime().Sub(begins[i]))
+			}
 		}
 	}
 	if counted < rounds/2 {
