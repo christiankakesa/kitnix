@@ -1,6 +1,6 @@
 # ADR 0003: the commands as a Go package
 
-- **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 to 4.
+- **Status:** accepted, 2026-12-30. Built, 2027-01-01. How to use it: [the guide](../library.md).
   The maintainer's answers are in [Questions answered](#questions-answered).
 - **In short:** `github.com/christiankakesa/kitnix/kap` lets another Go program call the
   commands in its own process. It is a thin layer over `internal/`, and the host is asked
@@ -405,7 +405,8 @@ func With(e Engine) kap.Aspect
 
 ### Size
 
-Stripped, linux/amd64 *(measured)*:
+Stripped, linux/amd64, before it was built *(measured)*. [The guide](../library.md#the-tools) has the sizes of today,
+which are at most 0.5 MB more:
 
 | Commands | MB |
 |---|---|
@@ -420,8 +421,7 @@ Stripped, linux/amd64 *(measured)*:
 A host that has `net/http` already pays 1.8 MB for the files, not 5.6.
 
 **A host does not have to set the grammar build tags.** Without them a program is at most 21 KB
-larger, starts in the same time and gives the same outlines *(measured)*. The Makefile says that
-such a build is "only bigger"; step 5 corrects it.
+larger, starts in the same time and gives the same outlines *(measured)*.
 
 ### Tests
 

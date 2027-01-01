@@ -44,29 +44,12 @@ const module = "github.com/christiankakesa/kitnix/"
 // A program in a module of its own builds with kap, without the build tags of kx, and works.
 func TestHost(t *testing.T) {
 	t.Parallel()
-	dir, root := t.TempDir(), testutil.RepoRoot()
 	_, ws := workspace(t)
-	// As after go mod tidy, it names all modules. Otherwise go asks the network for some that nobody needs.
-	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	_, rest, _ := strings.Cut(string(mod), "\n")
-	sum, err2 := os.ReadFile(filepath.Join(root, "go.sum"))
-	host, err3 := os.ReadFile(filepath.Join("testdata", "host", "main.go"))
-	if err := errors.Join(err, err2, err3,
-		os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/host\n"+rest+"\nrequire "+strings.TrimSuffix(module, "/")+" v0.0.0\n\nreplace "+
-			strings.TrimSuffix(module, "/")+" => "+strings.TrimSpace(quote(root))+"\n"), 0o600),
-		os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o600), os.WriteFile(filepath.Join(dir, "main.go"), host, 0o600)); err != nil {
+	host, err := os.ReadFile(filepath.Join("testdata", "host", "main.go"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	program := filepath.Join(dir, "host")
-	if runtime.GOOS == "windows" {
-		program += ".exe"
-	}
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", program, ".")
-	build.Dir, build.Env = dir, append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "GOWORK=off", "CGO_ENABLED=0")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	cmd := exec.CommandContext(t.Context(), program, ws)
+	cmd := exec.CommandContext(t.Context(), buildHost(t, host), ws)
 	cmd.Env = append(os.Environ(), "HOST_KEY=hidden")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -76,6 +59,144 @@ func TestHost(t *testing.T) {
 	if text, err := os.ReadFile(filepath.Join(ws, "a.go")); err != nil || !strings.Contains(string(text), "// DONE: more") {
 		t.Errorf("the file has %q, %v", text, err)
 	}
+}
+
+// The program in the guide builds, and does what the guide says.
+func TestGuide(t *testing.T) {
+	t.Parallel()
+	code := guideCode(t, "package main\n")
+	if formatted, err := format.Source([]byte(code)); err != nil || string(formatted) != code {
+		t.Errorf("the program is not formatted: %v", err)
+	}
+	const call = guideCall
+	if !strings.Contains(code, call) {
+		t.Fatal("the program has another call")
+	}
+	for name, tt := range map[string]struct{ call, answer, want string }{
+		"search":      {call, "", "1 match"},
+		"a yes":       {"\"edit\", []byte(`{\"file\": \"a.go\", \"old\": \"TODO\", \"new\": \"DONE\"}`)", "y\n", "ok a.go"},
+		"a no":        {"\"edit\", []byte(`{\"file\": \"a.go\", \"create\": true, \"new\": \"x\"}`)", "n\n", "the user said no"},
+		"the change":  {"\"edit\", []byte(`{\"file\": \"a.go\", \"old\": \"TODO\", \"new\": \"REPLACED\"}`)", "n\n", "REPLACED"},
+		"no program":  {"\"run\", []byte(`{\"cmd\": [\"go\", \"version\"]}`)", "", "the user said no"},
+		"outside":     {"\"read\", []byte(`{\"file\": \"../out/secret.txt\"}`)", "\n", "the user said no"},
+		"in the dark": {"\"read\", []byte(`{\"file\": \"a.go\"}`)", "", "package a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, ws := workspace(t)
+			cmd := exec.CommandContext(t.Context(), buildHost(t, []byte(strings.Replace(code, call, tt.call, 1))))
+			cmd.Dir, cmd.Stdin = ws, strings.NewReader(tt.answer)
+			if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), tt.want) {
+				t.Errorf("%v: no %q in\n%s", err, tt.want, out)
+			}
+		})
+	}
+}
+
+// guideCall is the call that the program in the guide makes.
+const guideCall = "\"search\", []byte(`{\"pattern\": \"TODO\", \"glob\": [\"*.go\"]}`)"
+
+// guideCode returns the Go code of the guide that begins with a text.
+func guideCode(t *testing.T, begin string) string {
+	t.Helper()
+	guide, err := os.ReadFile(filepath.Join(testutil.RepoRoot(), "docs", "library.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, code, found := strings.Cut(strings.ReplaceAll(string(guide), "\r\n", "\n"), "```go\n"+begin)
+	code, _, ended := strings.Cut(code, "```\n")
+	if !found || !ended {
+		t.Fatalf("the guide has no code that begins with %q", begin)
+	}
+	return begin + code
+}
+
+// The guide lets one program through without a question: only that one, only with its arguments, and not
+// if it is a file that the model can have written. Here the program is go, which is there on each system.
+func TestGuideLetsOneThrough(t *testing.T) {
+	t.Parallel()
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip(err)
+	}
+	start, check, found := strings.Cut(guideCode(t, "// At the start."), "// In the check, before the other cases:\n")
+	if !found {
+		t.Fatal("the guide does not say what belongs in the check")
+	}
+	code := guideCode(t, "package main\n")
+	for _, r := range [][2]string{
+		{"\t\"os\"\n", "\t\"os\"\n\t\"os/exec\"\n\t\"path/filepath\"\n\t\"slices\"\n"},
+		{"func main() {\n", "var mytool string\n\nfunc start() error {\n" + strings.Replace(start, "mytool := ", "mytool = ", 1) +
+			"return nil\n}\n\nfunc main() {\nif err := start(); err != nil {\npanic(err)\n}\n"},
+		{guideCall, `"run", []byte(os.Args[1])`},
+		{"\t\tcase a.Kind == kap.Read && a.Inside:\n", check + "\t\tcase a.Kind == kap.Read && a.Inside:\n"},
+	} {
+		if strings.Count(code, r[0]) != 1 {
+			t.Fatalf("not once in the program: %q", r[0])
+		}
+		code = strings.Replace(code, r[0], r[1], 1)
+	}
+	host := buildHost(t, []byte(strings.NewReplacer(`"mytool"`, `"go"`, `"--version"`, `"version"`).Replace(code)))
+	for name, tt := range map[string]struct {
+		call   string
+		linked bool // the program is a link into the folder
+		want   string
+	}{
+		"allowed":         {`{"cmd": ["go", "version"]}`, false, "go version go"},
+		"other arguments": {`{"cmd": ["go", "version", "-m"]}`, false, "the user said no"},
+		"a shell":         {`{"cmd": ["go", "version"], "shell": true}`, false, "the user said no"},
+		"a new file":      {`{"cmd": ["go", "version"], "save": "new.txt"}`, false, "the user said no"},
+		"another program": {`{"cmd": [` + strings.TrimSpace(quote(host)) + `, "version"]}`, false, "the user said no"},
+		"in the folder":   {`{"cmd": ["go", "version"]}`, true, "the user said no"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root, ws := workspace(t)
+			cmd := exec.CommandContext(t.Context(), host, tt.call)
+			cmd.Dir, cmd.Env = ws, os.Environ()
+			if tt.linked {
+				// The file has another name: on Windows, a go.exe in the folder would be found first, and refused by Go itself.
+				file, bin := filepath.Join(ws, "other"+filepath.Ext(goPath)), filepath.Join(root, "bin")
+				if err := errors.Join(os.WriteFile(file, []byte("#!/bin/sh\n"), 0o755), os.Mkdir(bin, 0o755)); err != nil { //nolint:gosec // it has to look like a program
+					t.Fatal(err)
+				}
+				if err := os.Symlink(file, filepath.Join(bin, filepath.Base(goPath))); err != nil {
+					t.Skip("no symbolic links here:", err)
+				}
+				cmd.Env = append(cmd.Env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			}
+			out, err := cmd.CombinedOutput()
+			if asked := strings.Contains(string(out), "Allow it?"); err != nil || !strings.Contains(string(out), tt.want) || asked != (name != "allowed") {
+				t.Errorf("%v: asked %v, no %q in\n%s", err, asked, tt.want, out)
+			}
+		})
+	}
+}
+
+// buildHost builds a program in a module of its own, which needs this one.
+func buildHost(t *testing.T, host []byte) (program string) {
+	t.Helper()
+	dir, root := t.TempDir(), testutil.RepoRoot()
+	// As after go mod tidy, it names all modules. Otherwise go asks the network for some that nobody needs.
+	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	_, rest, _ := strings.Cut(string(mod), "\n")
+	sum, err2 := os.ReadFile(filepath.Join(root, "go.sum"))
+	if err := errors.Join(err, err2,
+		os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/host\n"+rest+"\nrequire "+strings.TrimSuffix(module, "/")+" v0.0.0\n\nreplace "+
+			strings.TrimSuffix(module, "/")+" => "+strings.TrimSpace(quote(root))+"\n"), 0o600),
+		os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o600), os.WriteFile(filepath.Join(dir, "main.go"), host, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	program = filepath.Join(dir, "host")
+	if runtime.GOOS == "windows" {
+		program += ".exe"
+	}
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", program, ".")
+	build.Dir, build.Env = dir, append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "GOWORK=off", "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return program
 }
 
 func quote(s string) string {

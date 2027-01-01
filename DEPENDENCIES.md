@@ -16,6 +16,10 @@ decoders +1.2 MB; the SVG renderer with x/text +0.7 MB and its fonts
 0.5 MB. Startup is about 4.7 ms (`kx help`, median of 400 runs); the fonts
 are parsed only when an SVG has text.
 
+A Go program that imports `kap` pays only for the groups of tools that it uses (2027-01-01,
+without the grammar tags): with `kap/files` it has 5.8 MB, and with all five groups 20.3 MB. An
+empty one has 1.2 MB, and one with `net/http` 5.8 MB. [The guide](docs/library.md#the-tools) has the others.
+
 External programs (ffmpeg, ffprobe, whisper.cpp) are run as subprocesses and
 never linked. `kx doctor --install ffmpeg` downloads pinned GPL static builds
 of ffmpeg and ffprobe for the user (checked 2026-12-18 through the GitHub API:

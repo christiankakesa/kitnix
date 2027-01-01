@@ -110,6 +110,9 @@ kx eval 'fmt.Println(1 + 1)'      # from a Go script
 `kx help` lists everything, and `kx help <command>` fits in 15 lines. Limits,
 `--json` and exit codes: [output](docs/output.md).
 
+You write an agent in Go? Import the tools, without a second program to install, and
+decide before each call what it may touch: [the tools in your own Go program](docs/library.md).
+
 ## Speed and research
 
 **Where kx is fast.** It starts, reads, searches and edits faster than a short Python
