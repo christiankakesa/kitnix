@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -63,7 +64,8 @@ func TestPipes(t *testing.T) {
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := io.WriteString(stdin, tt.stdin); err != nil {
+			// The script does not read its input, so kx can have ended before this is written.
+			if _, err := io.WriteString(stdin, tt.stdin); err != nil && !errors.Is(err, syscall.EPIPE) {
 				t.Error(err)
 			}
 			if tt.args[0] != "mcp" { // which would end before it has answered
