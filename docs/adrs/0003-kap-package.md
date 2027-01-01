@@ -516,9 +516,12 @@ module of its own before that.
 
 **8. On Windows, does the end of a call also end what the program started?** **Yes, with a job
 object.** Else a host that stops `run` leaves programs behind there. *Price:* `kx` changes, too: a
-timeout then ends more than today. Its output stays the same. `golang.org/x/sys`, now an indirect
-dependency, becomes a direct one. We have not tried it. The other way was to keep the limit, which
-[Run](../commands/run.md) documents already, and to repeat it for `kap`.
+timeout then ends more than today, and does not say that something still runs. `golang.org/x/sys`, now an indirect
+dependency, becomes a direct one. It takes no time that one notices *(measured)*. There are two jobs, one
+in the other. Some programs ask Windows to start another one outside of their job, and Git Bash does so
+for all that it starts. The inner job lets them, else they could not start it at all. The outer one
+has it all the same, and a timeout ends that one. The other way was to keep the limit, which
+[Run](../commands/run.md) documented at that time, and to repeat it for `kap`.
 
 ## Evidence
 
@@ -528,7 +531,10 @@ repository.
 - **Problems:** one small host that calls the commands as `kx mcp` does. For memory, the same query
   under a limit of 0.2 GB: exit 0 in an idle host, exit 8 while the host allocated 200 MB.
 - **Not run:** problems 3, 11, 12, 15, 17 and 18, which we read in the code, and anything on Windows or
-  macOS.
+  macOS, but for the next point.
+- **Jobs (question 8):** on 2027-01-01 on Windows 11, in a folder that the virus scanner leaves out. The start
+  and end of `cmd /c exit` took 21 ms with no job, with one and with two: the median of six times 60
+  starts, in turns. With Git Bash, everything went on after a timeout with one job, and nothing with two.
 - **Module:** a host in another folder with its own `go.mod`, a trial `kap/files`, `go mod tidy`,
   `go list -m all`.
 - **Sizes:** `go build -trimpath -ldflags '-s -w'`, with and without the grammar tags. The outlines of

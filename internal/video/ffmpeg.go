@@ -105,7 +105,7 @@ func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Durati
 	if err != nil {
 		return nil, core.PathErr(filepath.Base(path), err)
 	}
-	exttool.InOwnFolder(g.Environ(), exttool.FFmpeg, cmd)
+	exttool.InOwnFolder(g.Environ(), exttool.FFmpeg, cmd.Cmd)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind
 	if err = cmd.Run(); err == nil {

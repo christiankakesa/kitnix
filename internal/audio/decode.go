@@ -418,7 +418,7 @@ func openFFmpeg(ctx context.Context, g *gate.Gate, path, display, why string) (*
 	if err != nil {
 		return nil, core.PathErr(filepath.Base(ff), err)
 	}
-	exttool.InOwnFolder(g.Environ(), exttool.FFmpeg, cmd)
+	exttool.InOwnFolder(g.Environ(), exttool.FFmpeg, cmd.Cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind

@@ -219,7 +219,7 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 	if err != nil {
 		return nil, core.PathErr(filepath.Base(bin), err)
 	}
-	exttool.InOwnFolder(in.Gate.Environ(), exttool.Whisper, cmd)
+	exttool.InOwnFolder(in.Gate.Environ(), exttool.Whisper, cmd.Cmd)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	cmd.Stdout = io.Discard

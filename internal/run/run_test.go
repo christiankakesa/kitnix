@@ -216,17 +216,38 @@ func TestBadCwd(t *testing.T) {
 }
 
 func TestTimeoutKillsGrandchildren(t *testing.T) {
+	limit, calls := "300ms", map[string][]string{"sh": {"--shell", "--", "sleep 30 & sleep 30; wait"}}
 	if runtime.GOOS == "windows" {
-		t.Skip("process groups are POSIX")
+		limit = "3s" // bash takes some time to start others
+		calls = map[string][]string{"cmd": {"--shell", "--", "start /b ping -n 30 127.0.0.1 & ping -n 30 127.0.0.1"}}
+		// Git Bash asks Windows to start each program outside of its job.
+		if bash := filepath.Join(os.Getenv("ProgramFiles"), "Git", "bin", "bash.exe"); exists(bash) {
+			calls["bash"] = []string{"--", bash, "-c", "sleep 30 & sleep 31; echo x"}
+			calls["pipe"] = []string{"--", bash, "-c", "sleep 30 | cat"}
+			calls["cmd_in_bash"] = []string{"--", bash, "-c", "cmd //c ping -n 30 127.0.0.1; echo x"}
+		} else {
+			t.Log("without Git Bash")
+		}
 	}
-	start := time.Now()
-	o := testutil.Exec(t, app.Registry(), t.TempDir(), "run", "--timeout", "300ms", "--shell", "--", "sleep 30 & sleep 30; wait")
-	if o.Code != 6 {
-		t.Fatalf("exit %d, want 6:\n%s%s", o.Code, o.Stdout, o.Stderr)
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			start := time.Now()
+			o := testutil.Exec(t, app.Registry(), t.TempDir(), append([]string{"run", "--timeout", limit}, call...)...)
+			if o.Code != 6 {
+				t.Fatalf("exit %d, want 6:\n%s%s", o.Code, o.Stdout, o.Stderr)
+			}
+			// What still runs holds the output open, which kx notes after two seconds.
+			if d := time.Since(start); d > 10*time.Second || strings.Contains(o.Stdout, "still running") {
+				t.Errorf("took %v: grandchildren were not killed\n%s", d, o.Stdout)
+			}
+		})
 	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Fatalf("took %v: grandchildren were not killed", d)
-	}
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // A whole command quoted as one word gets a hint with the corrected command;
