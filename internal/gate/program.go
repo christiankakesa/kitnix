@@ -19,29 +19,6 @@ import (
 	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
-// FindProgram returns the path of the file that is started for a name in dir: one from
-// the PATH, or, for a name with a folder, that file. The error is for a program that is not
-// there or cannot be started; the path is then empty for a name without a folder.
-func FindProgram(dir, name string) (string, error) {
-	if name == "" || isBare(name) {
-		path, err := exec.LookPath(name)
-		if err != nil { // also with a path: a program in the working folder needs ./ before it
-			return "", err
-		}
-		return path, nil
-	}
-	path := inFolder(cmp.Or(dir, "."), name)
-	found, err := exec.LookPath(path)
-	var no *exec.Error
-	if runtime.GOOS == "windows" && errors.As(err, &no) {
-		no.Name = filepath.Clean(no.Name) // as Start says it
-	}
-	if err != nil {
-		return path, err
-	}
-	return found, nil // on Windows with the extension
-}
-
 // isBare is how os/exec decides that a program is looked up in the PATH. It does so for /,
 // too, and finds nothing.
 func isBare(name string) bool { return filepath.Base(name) == name && !os.IsPathSeparator(name[0]) }
@@ -105,13 +82,13 @@ func (g *Gate) command(ctx context.Context, dir, name string, args []string, too
 	}
 	if g.free {
 		if runtime.GOOS == "windows" && misread(name) {
-			if file, err := FindProgram(dir, name); err == nil && IsBatch(file) {
+			if file, err := g.environ.FindProgram(dir, name); err == nil && IsBatch(file) {
 				setBatchLine(cmd, name)
 			}
 		}
 		return cmd, nil
 	}
-	path, missing := FindProgram(dir, name)
+	path, missing := g.environ.FindProgram(dir, name)
 	at, file, nowhere := g.volumes.program(path)
 	ok := slices.ContainsFunc(g.allowed, func(a Access) bool {
 		return a.Kind == Run && a.Target == at && a.file == file && a.Tool == tool && (tool || slices.Equal(a.Args, args))
@@ -138,8 +115,11 @@ func (g *Gate) command(ctx context.Context, dir, name string, args []string, too
 	case astray != nil:
 		uncertain = &fs.PathError{Op: "chdir", Path: dir, Err: reason(astray)}
 	}
+	cmd.Env = cmd.Environ() // with PWD, from the folder as it was given
+	if g.environ != nil {   // what os/exec says about the program is from the PATH of the process
+		cmd.Err, cmd.Env = nil, g.environ.forProgram(dir)
+	}
 	cmd.Err = cmp.Or(cmd.Err, uncertain) // Start returns it, as for a program that is not there
-	cmd.Env = cmd.Environ()              // with PWD, from the folder as it was given
 	cmd.Path, cmd.Dir = at, in
 	if runtime.GOOS != "windows" {
 		if says(in, name, at) {
@@ -223,12 +203,12 @@ func (v volumes) program(path string) (at, file string, err error) {
 }
 
 // TempFolder makes a folder for files that go to and from a program, among the temporary
-// files of the system. It is kx's own, as the log of TempLog is. remove deletes it.
+// files of the environment. It is kx's own, as the log of TempLog is. remove deletes it.
 func (g *Gate) TempFolder(kind string) (folder *os.Root, remove func(), err error) {
 	if g == nil {
 		return nil, nil, refused("mkdir", kind)
 	}
-	dir, err := os.MkdirTemp("", kind)
+	dir, err := os.MkdirTemp(g.environ.TempDir(), kind)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -248,7 +228,7 @@ func (g *Gate) TempLog(kind string) (*os.File, error) {
 	if g == nil {
 		return nil, refused("open", kind)
 	}
-	f, err := fsx.TempLog(kind)
+	f, err := fsx.TempLog(g.environ.TempDir(), kind)
 	if err == nil {
 		g.staged.Store(f.Name(), true)
 	}

@@ -58,7 +58,7 @@ func access(in *core.Input) []gate.Access {
 	list := in.Access(gate.Read, false, paths...)
 	switch action {
 	case "probe", "info":
-		return append(list, exttool.Access(exttool.FFprobe)...)
+		return append(list, exttool.Access(in.Environ, exttool.FFprobe)...)
 	case "audio-extract":
 		if out == "" { // the codec decides which of these it is
 			for _, ext := range nativeExts {
@@ -73,7 +73,7 @@ func access(in *core.Input) []gate.Access {
 	default:
 		list = append(list, in.Access(gate.Write, false, out)...)
 	}
-	return append(list, exttool.Access(exttool.FFmpeg, exttool.FFprobe)...)
+	return append(list, exttool.Access(in.Environ, exttool.FFmpeg, exttool.FFprobe)...)
 }
 
 // extracted is where the sound of src goes when the call does not say it: next to it.
@@ -218,7 +218,7 @@ func same(in *core.Input, a, b string) bool {
 }
 
 func transcode(ctx context.Context, in *core.Input, action, src string) (*core.Result, error) {
-	ffmpeg, err := findTool(exttool.FFmpeg)
+	ffmpeg, err := findTool(in.Environ, exttool.FFmpeg)
 	if err != nil {
 		return nil, err
 	}

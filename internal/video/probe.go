@@ -89,7 +89,7 @@ type probeJSON struct {
 
 // Probe runs ffprobe on path. display is the name used in messages.
 func Probe(ctx context.Context, g *gate.Gate, path, display string) (*Info, error) {
-	ffprobe, err := findTool(exttool.FFprobe)
+	ffprobe, err := findTool(g.Environ(), exttool.FFprobe)
 	if err != nil {
 		return nil, err
 	}

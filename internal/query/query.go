@@ -15,7 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"sort"
 	"strconv"
@@ -197,9 +196,10 @@ type Options struct {
 	Raw     bool // strings without quotes
 	CSV     bool // object results as CSV rows
 	Timeout time.Duration
-	Columns []string // preferred CSV column order
-	Width   int      // lay out longer results over several lines; 0 = one line each
-	All     bool     // do not stop at MaxResults; time and memory still have limits
+	Columns []string     // preferred CSV column order
+	Width   int          // lay out longer results over several lines; 0 = one line each
+	All     bool         // do not stop at MaxResults; time and memory still have limits
+	Environ gate.Environ // KX_MAX_MEMORY
 }
 
 // Output is everything a jq run produced.
@@ -271,7 +271,7 @@ func Run(ctx context.Context, values []any, o Options) (*Output, error) { // any
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
-	most, err := memoryLimit(ctx)
+	most, err := memoryLimit(ctx, o.Environ)
 	if err != nil {
 		return nil, err
 	}
@@ -316,11 +316,11 @@ loop:
 }
 
 // memoryLimit is how many bytes a query may use.
-func memoryLimit(ctx context.Context) (uint64, error) {
+func memoryLimit(ctx context.Context, e gate.Environ) (uint64, error) {
 	if n := core.MaxMemory(ctx); n > 0 {
 		return n, nil
 	}
-	s := os.Getenv("KX_MAX_MEMORY")
+	s := e.Get("KX_MAX_MEMORY")
 	if s == "" {
 		return maxMemory, nil
 	}
@@ -405,7 +405,7 @@ func runQuery(ctx context.Context, in *core.Input, d *doc, width int) (*core.Res
 		return nil, err
 	}
 	out, err := Run(ctx, d.values, Options{Width: LayoutWidth(in, width), All: in.Whole, Query: in.Arg(1), Args: in.Strings("arg"), With: with.vars, Raw: in.Bool("raw"),
-		CSV: in.Bool("csv"), Timeout: in.Duration("timeout"), Columns: append(d.columns, with.columns...)})
+		CSV: in.Bool("csv"), Timeout: in.Duration("timeout"), Columns: append(d.columns, with.columns...), Environ: in.Environ})
 	if err != nil {
 		return nil, err
 	}

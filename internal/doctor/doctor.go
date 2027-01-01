@@ -52,7 +52,7 @@ func Check(ctx context.Context, tools []exttool.Tool) []Status {
 			defer wg.Done()
 			s := Status{Name: t.Name, UsedBy: t.UsedBy}
 			if crash := core.Guard("kx doctor", func() {
-				p, err := exttool.Find(t)
+				p, err := exttool.Find(nil, t)
 				if err != nil {
 					s.Install = installHint(t)
 					if !errors.Is(err, exttool.ErrNotFound) {
@@ -62,7 +62,7 @@ func Check(ctx context.Context, tools []exttool.Tool) []Status {
 						s.Install = exttool.Next(t, err)
 					}
 				} else {
-					s.Found, s.Path, s.Version = true, p, exttool.Version(ctx, t, p)
+					s.Found, s.Path, s.Version = true, p, exttool.Version(ctx, nil, t, p)
 				}
 			}); crash != nil {
 				s.Problem = crash.Error()
@@ -94,7 +94,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	}
 	st := Check(ctx, tools)
 	res := &core.Result{Data: map[string]any{"kx": core.Version, "os": runtime.GOOS, "arch": runtime.GOARCH,
-		"go": runtime.Version(), "bin_dir": exttool.BinDir(), "tools": st}}
+		"go": runtime.Version(), "bin_dir": exttool.BinDir(nil), "tools": st}}
 	res.Lines = append(res.Lines, fmt.Sprintf("kx %s %s/%s %s", core.Version, runtime.GOOS, runtime.GOARCH, runtime.Version()))
 	width := 0
 	for _, s := range st {
@@ -113,7 +113,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 		}
 		res.Lines = append(res.Lines, fmt.Sprintf("missing  %-*s  %s; needed by %s. next: %s", width, s.Name, why, s.UsedBy, s.Install))
 	}
-	res.Footer = []string{fmt.Sprintf("%d of %d tools found; lookup: $KX_<TOOL>, %s, PATH", found, len(st), exttool.BinDir())}
+	res.Footer = []string{fmt.Sprintf("%d of %d tools found; lookup: $KX_<TOOL>, %s, PATH", found, len(st), exttool.BinDir(nil))}
 	if len(in.Args) > 0 && found < len(st) {
 		res.Exit = core.ExitToolMissing
 	}

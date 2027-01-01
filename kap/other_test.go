@@ -28,7 +28,7 @@ func TestNoOtherComputerIsAsked(t *testing.T) {
 	root, dir := testutil.RepoRoot(), t.TempDir()
 	replace := map[string]string{}
 	looks := regexp.MustCompile(`\bos\.(Stat|Lstat|Readlink|ReadDir|Open|OpenRoot|OpenFile|Link|Mkdir|MkdirAll|Chmod|Remove|RemoveAll|Rename)\b|\bfilepath\.(VolumeName|EvalSymlinks)\b|\bruntime\.(GOOS)\b`)
-	known := strings.Fields(`File Root FileInfo PathError LinkError SameFile IsPathSeparator DevNull TempDir CreateTemp MkdirTemp Getwd Getuid
+	known := strings.Fields(`File Root FileInfo PathError LinkError SameFile IsPathSeparator DevNull TempDir CreateTemp MkdirTemp Getwd Getuid LookupEnv UserHomeDir
 		O_RDONLY O_WRONLY O_RDWR O_CREATE O_EXCL`) // that look at no path, or only at temporary files
 	isOther := "func OtherComputer(volume string) bool {\n"
 	seen := 0

@@ -153,6 +153,10 @@ type Input struct {
 	Piped  bool       // set by a command that read Stdin: another call needs it again
 	Gate   *gate.Gate // opens the files of the call; set by RunInput
 
+	// Environ is the environment of the call, also for Command.Access: a command takes no
+	// variable from os. Gate has the same.
+	Environ gate.Environ
+
 	vals  map[string]any // parsed flag values (explicitly set only)
 	order []string       // flag names in the order the user set them
 	named map[string]any // positional values by argument name (for Next)

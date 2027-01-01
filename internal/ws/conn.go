@@ -273,7 +273,7 @@ func dial(ctx context.Context, g *gate.Gate, u *url.URL, headers []string, timeo
 	// net/http does TLS and the proxy, and hands over the connection with
 	// what it already read of it. No client Timeout: it would wrap the body
 	// and hide its Write.
-	client := web.New(g, web.Options{Proxy: web.Proxy, Redirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
+	client := web.New(g, web.Options{Proxy: web.Proxy(g.Environ()), Redirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, httpget.NetErr(u.String(), timeout, err)

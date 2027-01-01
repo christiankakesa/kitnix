@@ -84,6 +84,7 @@ type Gate struct {
 	given   string // the working folder
 	dir     string // the same, as Access.Target
 	volumes volumes
+	environ Environ
 	allowed []Access
 	infos   []fs.FileInfo // of allowed; nil for what does not exist
 
@@ -125,6 +126,23 @@ func Hold(ctx context.Context, dir string, list []Access) *Gate {
 		g.hold(a)
 	}
 	return g
+}
+
+// With gives the call an environment other than that of the process, and returns g. It is called
+// before the first use, and only for a gate that holds. Nobody may change e after that.
+func (g *Gate) With(e Environ) *Gate {
+	if g != nil {
+		g.environ = e
+	}
+	return g
+}
+
+// Environ is the environment of the call.
+func (g *Gate) Environ() Environ {
+	if g == nil {
+		return nil
+	}
+	return g.environ
 }
 
 // Folder is the real path of a folder, as Gate.Dir gives it. It may ask another computer.

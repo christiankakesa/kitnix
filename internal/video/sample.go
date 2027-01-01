@@ -151,7 +151,7 @@ func sample(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 	if len(specs) == 0 {
 		return nil, core.UsageErr("add --rect x,y,w,h (repeat for more regions); =#RRGGBB after it gives the % of that colour", "sample needs --rect")
 	}
-	ffmpeg, err := findTool(exttool.FFmpeg)
+	ffmpeg, err := findTool(in.Environ, exttool.FFmpeg)
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +275,7 @@ func runSample(ctx context.Context, may *gate.Gate, ffmpeg string, input []strin
 	if err != nil {
 		return nil, core.PathErr(filepath.Base(ffmpeg), err)
 	}
-	exttool.InOwnFolder(exttool.FFmpeg, cmd)
+	exttool.InOwnFolder(may.Environ(), exttool.FFmpeg, cmd)
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

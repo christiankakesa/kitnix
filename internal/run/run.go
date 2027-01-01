@@ -120,8 +120,9 @@ func (o Options) program() (name string, args []string) {
 // Run runs the program and collects its combined stdout and stderr.
 func Run(ctx context.Context, o Options) (*Outcome, error) {
 	name, args := o.program()
-	found, err := gate.FindProgram(o.Dir, name)
-	if err != nil && quotedCommand(o.Dir, name) {
+	environ := o.Gate.Environ()
+	found, err := environ.FindProgram(o.Dir, name)
+	if err != nil && quotedCommand(environ, o.Dir, name) {
 		return nil, core.Errf(core.ExitNotFound,
 			"do not quote the command as one word; pass each word separately, one command per call: kx run -- "+name,
 			"no program is named %q", name)
@@ -442,7 +443,7 @@ func access(in *core.Input) []gate.Access {
 		return folder // it is looked at first, and then the call ends
 	}
 	name, args := o.program()
-	path, _ := gate.FindProgram(o.Dir, name) //nolint:errcheck // the path says where it would be
+	path, _ := in.Environ.FindProgram(o.Dir, name) //nolint:errcheck // the path says where it would be
 	list := append([]gate.Access{{Kind: gate.Run, Given: name, Path: path, Args: args}}, folder...)
 	if o.Save != "" {
 		list = append(list, in.Access(gate.Write, false, in.String("save"))...)
@@ -699,11 +700,11 @@ func isShellCommand(args []string) bool {
 
 // quotedCommand reports whether name is a whole command given as one word
 // ("go fmt"): several words, the first of which is a program that dir can start.
-func quotedCommand(dir, name string) bool {
+func quotedCommand(e gate.Environ, dir, name string) bool {
 	words := strings.Fields(name)
 	if len(words) < 2 {
 		return false
 	}
-	_, err := gate.FindProgram(dir, words[0])
+	_, err := e.FindProgram(dir, words[0])
 	return err == nil
 }

@@ -151,7 +151,9 @@ func TestTranscribeFake(t *testing.T) {
 		t.Setenv("KX_WHISPER_MODEL", "../model.bin")
 		for _, tmp := range []string{"../tmp", link + "/../tmp"} {
 			t.Setenv("TMPDIR", tmp)
-			if out := testutil.Exec(t, app.Registry(), "", "audio", "transcribe", "../tone.wav"); out.Code != core.ExitOK || !strings.Contains(out.Stdout, "Hello there.") {
+			// As in kx itself: a program that imports the commands has to give whole paths in an environment.
+			env := core.Env{Mode: core.ModeCLI, Stdin: strings.NewReader("")}
+			if out := core.Exec(t.Context(), app.Registry(), []string{"audio", "transcribe", "../tone.wav"}, env); out.Code != core.ExitOK || !strings.Contains(out.Stdout, "Hello there.") {
 				t.Errorf("with TMPDIR=%s: %+v", tmp, out)
 			}
 		}
@@ -214,7 +216,7 @@ func TestBatchTools(t *testing.T) {
 
 // Formats kx does not decode go through ffmpeg, and the output says so.
 func TestFFmpegFallback(t *testing.T) {
-	ff, err := exttool.Find(exttool.FFmpeg)
+	ff, err := exttool.Find(nil, exttool.FFmpeg)
 	if err != nil {
 		if os.Getenv("KX_REQUIRE_FFMPEG") == "1" {
 			t.Fatal("ffmpeg required here")
