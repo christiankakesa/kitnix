@@ -603,6 +603,45 @@ func TestPercentSigns(t *testing.T) {
 	}
 }
 
+// In a folder with a pattern in its name, ffprobe goes by the extension of a picture. What is
+// something else ends there, and ffmpeg does not try to read it.
+func TestPercentOtherKind(t *testing.T) {
+	ff := needFFmpeg(t)
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "My%20demo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"-f", "lavfi", "-i", "color=red:size=16x16", "-frames:v", "1", "a.png"},
+		{"-f", "lavfi", "-i", "color=red:size=16x16", "-frames:v", "1", "a.jpg"},
+		{"-f", "lavfi", "-i", "testsrc=size=32x32:rate=5:duration=1", "-c:v", "mpeg4", "a.mp4"},
+	} {
+		cmd := exec.Command(ff, append([]string{"-loglevel", "error"}, args...)...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	for _, tt := range []struct {
+		from, name string
+		code       int
+	}{
+		{"a.png", "a.png", 0}, {"a.jpg", "a.jpg", 0}, {"a.mp4", "a.mp4", 0}, {"a.mp4", "a.m4r", 0},
+		{"a.png", "b.jpg", core.ExitPrecondition}, {"a.mp4", "c.jpg", core.ExitPrecondition}, {"a.mp4", "d.jxl", core.ExitPrecondition},
+	} {
+		name := "My%20demo/" + tt.name
+		data, err := os.ReadFile(filepath.Join(dir, tt.from))
+		if err := errors.Join(err, os.WriteFile(filepath.Join(dir, name), data, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		for _, call := range [][]string{{"video", "info", name}, {"video", "convert", name, "-o", "out.mp4", "--force"}} {
+			if o := testutil.Exec(t, app.Registry(), dir, call...); o.Code != tt.code {
+				t.Errorf("%q, from %s: exit %d, want %d\n%s", call, tt.from, o.Code, tt.code, o.Stderr)
+			}
+		}
+	}
+}
+
 // ffmpeg writes many files for some extensions, over those that are there.
 func TestOneFileIsWritten(t *testing.T) {
 	ff := needFFmpeg(t)

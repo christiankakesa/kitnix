@@ -96,7 +96,8 @@ func Probe(ctx context.Context, g *gate.Gate, path, display string) (*Info, erro
 	if path, err = g.PathFor(path); err != nil {
 		return nil, core.PathErr(display, err)
 	}
-	out, err := runTool(ctx, g, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, probeArgs(path)...)...)
+	input := probeArgs(path)
+	out, err := runTool(ctx, g, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, input...)...)
 	if err != nil {
 		var ke *core.Error
 		if errors.As(err, &ke) && ke.Code == core.ExitFailed {
@@ -106,7 +107,13 @@ func Probe(ctx context.Context, g *gate.Gate, path, display string) (*Info, erro
 		}
 		return nil, err
 	}
-	return parseProbe(out, display)
+	info, err := parseProbe(out, display)
+	if err == nil && len(input) > 2 && info.demuxer == "image2" && (info.Video() == nil || info.Video().Width == 0) {
+		// With a pattern in the path, ffprobe goes by the extension only. ffmpeg would then read
+		// the file as that kind of picture: version 6 takes all memory for a wrong .jxl.
+		return nil, core.Errf(core.ExitPrecondition, "give it the extension of what it is, or a path without %", "%s: not the kind of picture that its extension says", display)
+	}
+	return info, err
 }
 
 // parseProbe reads `ffprobe -of json -show_format -show_streams` output.
