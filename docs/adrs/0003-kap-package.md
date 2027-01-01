@@ -1,8 +1,8 @@
 # ADR 0003: the commands as a Go package
 
 - **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 and 1, and step 2 for
-  `read`, `search`, `tree`, `edit`, `diff`, `symbols`, `run`, `json`, `yaml`, `csv`, `pdf`, `http`
-  and `ws`. The maintainer's answers are in [Questions answered](#questions-answered).
+  all commands but `audio` and `video`. The maintainer's answers are in
+  [Questions answered](#questions-answered).
 - **In short:** `github.com/christiankakesa/kitnix/kap` lets another Go program call the
   commands in its own process. It is a thin layer over `internal/`, and the host is asked
   before a command touches anything. `kx` stays as it is, but for two fixes: links that lead
@@ -212,6 +212,7 @@ Two things work together. [Question 1](#questions-answered) has the reasons.
 |---|---|---|
 | `read`, `json`, `yaml`, `csv`, `pdf`, `img`, `psd`, `svg` | the files, `--with`, `--guide`, masks, `-o` | |
 | `search`, `tree`, `symbols`, `diff`, `img info`, `audio info` | the folders, each as a tree | links that lead out |
+| `psd cut` | also the folder of `-o`, as a tree: the guide has the names of the files | links in it that lead out |
 | `edit` | every file that `--edits` names, `--old-file`, `--new-file` | |
 | `http`, `ws` | the URL, `--rawfile`, `-o` | redirects of `http`; `ws` follows none |
 | `run` | the program, its arguments, `--cwd`, `--save` | all that the program does |
@@ -267,6 +268,11 @@ the host. Proxies then need `httpproxy` from `golang.org/x/net`, which is a depe
 
 - No similar names from a folder that the check did not see.
 - `http` shows the final URL with its name in ASCII, as it was checked.
+- A file that is written by the name of a link to nothing goes where the link leads, as the host was
+  told. `kx` puts the file in the place of the link. If a folder in the path that the call names is such
+  a link, both refuse.
+- `img info` on a folder says that a link to nothing outside, or to a folder outside, was not allowed, and
+  not that it is missing or a folder.
 - What the environment decides follows `Options.Env`.
 - A script can see another path as `$0` than the one given: that of its real folder. The name at the
   end stays, except behind a link through `/proc`. On Windows, a program that is started in a linked

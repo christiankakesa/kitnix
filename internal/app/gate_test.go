@@ -22,8 +22,8 @@ import (
 // ungated are the packages that still open files without a gate, and undeclared the
 // commands that do not say what they touch. Both get shorter with step 2 of ADR 0003.
 var (
-	ungated    = strings.Fields("audio core doctor exttool img psd script svg video")
-	undeclared = strings.Fields("audio doctor eval img mcp psd svg video")
+	ungated    = strings.Fields("audio core doctor exttool script video")
+	undeclared = strings.Fields("audio doctor eval mcp video")
 )
 
 // harmless are the names that a command may use from the packages which can also
@@ -35,7 +35,7 @@ var harmless = map[string][]string{
 	// NewLinksOut looks at links that Walk found, to leave them out. PlainPath looks at
 	// those on the way to a file, as the gate does for each path that is declared.
 	"github.com/christiankakesa/kitnix/internal/fsx": strings.Fields(`ContentType Display Entry ErrSpecial ErrTooFar GlobHelp HumanSize
-		IsBinary IsSpecial LinksOut NewLinksOut Pair PairOptions ParseGlobs PlainPath ReadAll SizeError SkipDir SniffLen Split WalkOptions`),
+		ErrNotUndone File IsBinary IsSpecial LinksOut NewLinksOut Pair PairOptions ParseGlobs PlainPath ReadAll SizeError SkipDir SniffLen Split WalkOptions`),
 	// No client, no transport and no proxy: package gate/web has these.
 	"net/http": strings.Fields(`DetectContentType ErrUseLastResponse Header MethodGet MethodHead NewRequestWithContext Request Response
 		StatusAccepted StatusForbidden StatusNonAuthoritativeInfo StatusServiceUnavailable StatusSwitchingProtocols StatusText
@@ -49,6 +49,7 @@ var harmless = map[string][]string{
 	"github.com/itchyny/gojq":                              strings.Fields("Code Compile HaltError Marshal Parse WithVariables"),
 	"go.yaml.in/yaml/v4":                                   strings.Fields("NewDecoder"),
 	"github.com/christiankakesa/kitnix/internal/gitignore": {},
+	"runtime/debug":                                        strings.Fields("BuildInfo Module ReadBuildInfo Stack"),
 	// No Free and no Hold: a command uses the gate that it is given.
 	"github.com/christiankakesa/kitnix/internal/gate": strings.Fields("Access ErrRefused FindProgram Gate Kind Missing Network Read Run Write"),
 }
@@ -60,6 +61,12 @@ var closed = strings.Fields(`bufio bytes cmp context encoding/json errors fmt io
 	embed go/ast go/token sync/atomic
 	compress/zlib crypto/aes crypto/cipher crypto/md5 crypto/rc4 crypto/sha256 crypto/sha512 encoding/ascii85 encoding/binary encoding/csv
 	github.com/christiankakesa/kitnix/internal/core
+	encoding/xml image image/color image/color/palette image/draw image/gif image/jpeg image/png
+	golang.org/x/image/draw golang.org/x/image/font golang.org/x/image/font/basicfont golang.org/x/image/font/sfnt
+	golang.org/x/image/math/fixed golang.org/x/image/webp github.com/HugoSmits86/nativewebp
+	github.com/kolesa-team/go-webp/v2/decoder github.com/kolesa-team/go-webp/v2/encoder
+	github.com/christiankakesa/kitnix/internal/img github.com/christiankakesa/kitnix/internal/psd/cut
+	github.com/christiankakesa/kitnix/internal/psd/psdfile
 	crypto/rand crypto/sha1 encoding/base64 golang.org/x/net/html golang.org/x/net/html/atom net/http/httptrace net/netip net/url
 	github.com/christiankakesa/kitnix/internal/gate/web github.com/christiankakesa/kitnix/internal/httpget
 	github.com/christiankakesa/kitnix/internal/pdf github.com/christiankakesa/kitnix/internal/query

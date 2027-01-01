@@ -4,13 +4,19 @@ package img_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/app"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/img"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
@@ -48,6 +54,55 @@ func TestInfoGolden(t *testing.T) {
 		{Name: "info_mixed", Args: []string{"img", "info", "gray.png", "nope.png", "notes.txt"}},
 		{Name: "bad_action", Args: []string{"img", "blur", "gray.png"}},
 	}, nil)
+}
+
+// A picture is not replaced by its own smaller copy, also when -o is a link to it.
+func TestOutIsTheInput(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(testutil.Copy(t, "img"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pic := filepath.Join(dir, "plain.png")
+	before, err := os.ReadFile(pic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	away := filepath.Join(t.TempDir(), "deep")
+	if err := os.Mkdir(away, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Symlink("plain.png", filepath.Join(dir, "link.png")), os.Symlink(away, filepath.Join(dir, "away"))); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	var refused []string
+	check := func(_ context.Context, g *gate.Gate) error {
+		g.Seen = func(_ gate.Kind, target string, ok bool) {
+			if !ok {
+				refused = append(refused, target)
+			}
+		}
+		return nil
+	}
+	for name, env := range map[string]core.Env{"free": {Dir: dir}, "held": {Dir: dir, Check: check}} {
+		for _, args := range [][]string{{"plain.png", "link.png"}, {"link.png", "plain.png"}, {"link.png", pic}} {
+			o := core.Exec(t.Context(), app.Registry(), []string{"img", "resize", args[0], "--max", "4", "-o", args[1]}, env)
+			if o.Code != core.ExitUsage || !strings.Contains(o.Stderr, "is the input file") {
+				t.Errorf("%s, %s to %s: exit %d, %s", name, args[0], args[1], o.Code, o.Stderr)
+			}
+		}
+		if after, err := os.ReadFile(pic); err != nil || !bytes.Equal(before, after) {
+			t.Fatalf("%s: the picture has changed, %v", name, err)
+		}
+	}
+	// Up from a link is elsewhere, and only that place is looked at.
+	if err := os.WriteFile(filepath.Join(filepath.Dir(away), "x.png"), before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	up := filepath.Join(dir, "away") + "/../"
+	o := core.Exec(t.Context(), app.Registry(), []string{"img", "resize", up + "x.png", "--max", "4", "-o", up + "y.png"}, core.Env{Dir: dir, Check: check})
+	if o.Code != core.ExitOK && runtime.GOOS != "windows" || len(refused) > 0 {
+		t.Errorf("exit %d, %s refused %q", o.Code, o.Stderr, refused)
+	}
 }
 
 func TestTransformGolden(t *testing.T) {

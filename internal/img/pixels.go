@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/christiankakesa/kitnix/internal/core"
-	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // pixels reads an image row by row as 8-bit RGBA, not premultiplied, whatever
@@ -28,7 +27,7 @@ type pixels struct {
 
 // open decodes the first frame of an image as a viewer would show it.
 func open(in *core.Input, src string) (*pixels, error) {
-	data, err := fsx.ReadFile(in.Path(src), maxInput)
+	data, err := in.Gate.ReadFile(in.Path(src), maxInput)
 	if err != nil {
 		return nil, core.PathErr(src, err)
 	}

@@ -157,18 +157,9 @@ func PlainPath(path string) (string, error) {
 // MakeFolders is os.MkdirAll that returns the folders it made, outermost
 // first, for RemoveFolders. It returns them with an error, too.
 func MakeFolders(dir string) (made []string, err error) {
-	if err := TooLong(dir); err != nil {
+	missing, err := MissingFolders(dir)
+	if err != nil {
 		return nil, err
-	}
-	var missing []string
-	for d := dir; ; d = filepath.Dir(d) {
-		if _, err := os.Stat(d); err == nil || !errors.Is(err, fs.ErrNotExist) || d == filepath.Dir(d) {
-			break
-		}
-		if st, err := os.Lstat(d); err == nil && st.Mode()&fs.ModeSymlink != 0 {
-			return nil, &fs.PathError{Op: "mkdir", Path: d, Err: fmt.Errorf("the folder %s is a link to nothing", filepath.ToSlash(d))}
-		}
-		missing = append([]string{d}, missing...)
 	}
 	for _, d := range missing {
 		switch err := os.Mkdir(d, 0o755); {
@@ -179,6 +170,30 @@ func MakeFolders(dir string) (made []string, err error) {
 		}
 	}
 	return made, os.MkdirAll(dir, 0o755) // an error if a file is there
+}
+
+// NothingError is the error for a folder that is a link to nothing.
+type NothingError struct{ Folder string }
+
+func (e *NothingError) Error() string {
+	return fmt.Sprintf("the folder %s is a link to nothing", filepath.ToSlash(e.Folder))
+}
+
+// MissingFolders are those that MakeFolders would make. It is a NothingError if one of them
+// is a link to nothing: the link is not replaced, and where it leads is not for kx to make.
+func MissingFolders(dir string) (missing []string, err error) {
+	if err := TooLong(dir); err != nil {
+		return nil, err
+	}
+	for d := dir; ; d = filepath.Dir(d) {
+		if _, err := os.Stat(d); err == nil || !errors.Is(err, fs.ErrNotExist) || d == filepath.Dir(d) {
+			return missing, nil //nolint:nilerr // the first one that is there, or an error that making the next one gives
+		}
+		if st, err := os.Lstat(d); err == nil && st.Mode()&fs.ModeSymlink != 0 {
+			return nil, &fs.PathError{Op: "mkdir", Path: d, Err: &NothingError{d}}
+		}
+		missing = append([]string{d}, missing...)
+	}
 }
 
 // RemoveFolders removes what MakeFolders made. A folder that something else is

@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"image"
 	"math"
-	"os"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/pdf/pdffile"
 )
 
@@ -50,8 +50,19 @@ func Command() *core.Command {
 			{Name: "force", Kind: core.Bool, Usage: "allow --out to be the input file", Hidden: true},
 		},
 		Examples: []string{"kx img resize photo.jpg --max 1024 -o small.webp", "kx img compare a.png b.png -o diff.png  (exit 1: they differ)"},
+		Access:   access,
 		Run:      run,
 	}
+}
+
+// access is the images, or the folders of info, and the file that is written.
+func access(in *core.Input) []gate.Access {
+	action, paths := in.Arg(0), in.Args[1:]
+	list := in.Access(gate.Read, action == "info", paths...)
+	if out := in.String("out"); out != "" && action != "info" && action != "sample" {
+		list = append(list, in.Access(gate.Write, false, out)...)
+	}
+	return list
 }
 
 var actions = []string{"info", "resize", "crop", "convert", "stack", "compare", "sample"}
@@ -99,7 +110,7 @@ func info(ctx context.Context, in *core.Input, paths []string) (*core.Result, er
 	root := ""
 	for _, p := range paths {
 		osPath := in.Path(p)
-		st, err := os.Stat(osPath)
+		st, err := in.Gate.Stat(osPath)
 		if err != nil {
 			if len(paths) == 1 {
 				return nil, core.PathErr(p, err)
@@ -115,7 +126,7 @@ func info(ctx context.Context, in *core.Input, paths []string) (*core.Result, er
 		if len(paths) == 1 && p != "." {
 			root = strings.TrimSuffix(filepath.ToSlash(p), "/")
 		}
-		err = fsx.Walk(ctx, osPath, fsx.WalkOptions{}, func(e fsx.Entry) error {
+		err = in.Gate.Walk(ctx, osPath, fsx.WalkOptions{}, func(e fsx.Entry) error {
 			if !e.Dir && imageExts[strings.ToLower(path.Ext(e.Rel))] {
 				disp := e.Rel
 				if p != "." {
@@ -149,7 +160,7 @@ func info(ctx context.Context, in *core.Input, paths []string) (*core.Result, er
 		if root != "" {
 			shown = it.short
 		}
-		data, err := fsx.ReadFile(it.osPath, maxInput)
+		data, err := in.Gate.ReadFile(it.osPath, maxInput)
 		if err == nil {
 			var inf *Info
 			if inf, err = Probe(data, it.display); err == nil {
@@ -216,7 +227,7 @@ func output(in *core.Input, action string, srcs ...string) (out, format string, 
 		return "", "", core.UsageErr("use .png, .jpg, .jpeg, .gif or .webp", "cannot write %q: unknown image extension", out)
 	}
 	for _, src := range srcs {
-		if same(in.Path(src), in.Path(out)) && !in.Bool("force") {
+		if same(in.Gate, in.Path(src), in.Path(out)) && !in.Bool("force") {
 			return "", "", core.UsageErr("write to another file, or pass --force to replace the input", "--out is the input file %s", src)
 		}
 	}
@@ -243,7 +254,7 @@ func transform(ctx context.Context, in *core.Input, action, src string) (*core.R
 	if err != nil {
 		return nil, err
 	}
-	data, err := fsx.ReadFile(in.Path(src), maxInput)
+	data, err := in.Gate.ReadFile(in.Path(src), maxInput)
 	if err != nil {
 		return nil, core.PathErr(src, err)
 	}
@@ -310,7 +321,7 @@ func transform(ctx context.Context, in *core.Input, action, src string) (*core.R
 		}
 		return nil, core.Errf(core.ExitInternal, "", "encoding %s: %v", format, err)
 	}
-	if err := fsx.WriteFileAtomic(in.Path(out), encoded, 0o644); err != nil {
+	if err := in.Gate.WriteFile(in.Path(out), encoded, 0o644); err != nil {
 		return nil, core.PathErr(out, err)
 	}
 	ow, oh := pic.size()
@@ -352,19 +363,20 @@ func nonNil(s []string) []string {
 	return s
 }
 
-func same(a, b string) bool {
-	aa, err1 := filepath.Abs(a)
-	bb, err2 := filepath.Abs(b)
-	if err1 != nil || err2 != nil {
-		return a == b
+// same reports whether two paths lead to one name of a file.
+func same(g *gate.Gate, a, b string) bool {
+	leads := func(p string) string {
+		if !filepath.IsAbs(p) { // Abs also takes link/.. for nothing, so an absolute path stays as it is
+			if abs, err := filepath.Abs(p); err == nil {
+				p = abs
+			}
+		}
+		if to, err := g.EvalSymlinks(p); err == nil {
+			return to
+		}
+		return p
 	}
-	if ea, err := filepath.EvalSymlinks(aa); err == nil {
-		aa = ea
-	}
-	if eb, err := filepath.EvalSymlinks(bb); err == nil {
-		bb = eb
-	}
-	return aa == bb
+	return leads(a) == leads(b)
 }
 
 // targetSize computes the output size from --max, --width/--height or --scale.

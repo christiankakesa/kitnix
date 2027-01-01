@@ -44,7 +44,7 @@ func writePSD(ctx context.Context, in *core.Input, out string, pictures []string
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		data, err := fsx.ReadFile(in.Path(p), maxInput)
+		data, err := in.Gate.ReadFile(in.Path(p), maxInput)
 		if err != nil {
 			return nil, core.PathErr(p, err)
 		}
@@ -80,7 +80,7 @@ func writePSD(ctx context.Context, in *core.Input, out string, pictures []string
 	if err != nil {
 		return nil, core.Errf(core.ExitInternal, "", "reading the new file: %v", err)
 	}
-	if err := fsx.WriteFileAtomic(in.Path(out), b, 0o644); err != nil {
+	if err := in.Gate.WriteFile(in.Path(out), b, 0o644); err != nil {
 		return nil, core.PathErr(out, err)
 	}
 

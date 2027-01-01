@@ -67,6 +67,18 @@ func TestCheckSeesAndRefuses(t *testing.T) {
 		{"csv_stdin", []string{"csv", "-"}, "a,b\n", nil},
 		{"pdf_text", []string{"pdf", "text", "../out.txt"}, "", []string{"r out.txt"}},
 		{"pdf_info", []string{"pdf", "info", "sub/b.txt"}, "", []string{"r ws/sub/b.txt"}},
+		{"img_info_folders", []string{"img", "info", "sub", "../out.txt", "."}, "", []string{"r ws/sub/", "r out.txt", "r ws/"}},
+		{"img_resize", []string{"img", "resize", "a.txt", "--max", "9", "-o", "../new.png"}, "", []string{"r ws/a.txt", "w new.png"}},
+		{"img_stack", []string{"img", "stack", "a.txt", "../out.txt", "-o", "sub/b.txt"}, "", []string{"r ws/a.txt", "r out.txt", "w ws/sub/b.txt"}},
+		{"img_compare", []string{"img", "compare", "a.txt", "old.txt"}, "", []string{"r ws/a.txt", "r ws/old.txt"}},
+		{"img_sample", []string{"img", "sample", "../out.txt", "--at", "1,1"}, "", []string{"r out.txt"}},
+		{"svg", []string{"svg", "render", "a.txt", "../out.txt"}, "", []string{"r ws/a.txt", "w ws/a.png", "r out.txt", "w out.png"}},
+		{"svg_out", []string{"svg", "render", "a.txt", "-o", "../x.png"}, "", []string{"r ws/a.txt", "w x.png"}},
+		{"psd_info", []string{"psd", "info", "../out.txt"}, "", []string{"r out.txt"}},
+		{"psd_export", []string{"psd", "export", "a.txt", "-o", "../x.png"}, "", []string{"r ws/a.txt", "w x.png"}},
+		{"psd_cut", []string{"psd", "cut", "a.txt", "--guide", "../out.txt", "--part", " head = old.txt ", "--part", "tail=#FF0000", "--part", "x=", "--preview", "look.png", "-o", "../parts"}, "",
+			[]string{"r ws/a.txt", "r out.txt", "r ws/old.txt", "w parts/", "w ws/look.png"}},
+		{"psd_write", []string{"psd", "write", "new.psd", "a.txt", "../out.txt"}, "", []string{"w ws/new.psd", "r ws/a.txt", "r out.txt"}},
 		{"diff_files", []string{"diff", "a.txt", "sub/b.txt"}, "", []string{"r ws/a.txt", "r ws/sub/b.txt"}},
 		{"diff_stdin", []string{"diff", "-", "a.txt"}, "one", []string{"r ws/a.txt"}},
 		{"diff_folders", []string{"diff", "sub", ".."}, "", []string{"r ws/sub/", "r ./"}},
@@ -151,6 +163,12 @@ func TestCheckHoldsTheCall(t *testing.T) {
 			return []string{"diff", root + "/ws/to-inner/..", root + "/other", "--json"}
 		},
 			[]string{"out", "other"}, core.ExitNoMatch, "x.txt", "b.txt", nil},
+		// The names of the parts are put to the folder by the text, so that is the one to tell.
+		{"psd_cut_folder_by_its_text", func(root string) []string {
+			return []string{"psd", "cut", "a.txt", "--guide", "a.txt", "-o", root + "/ws/to-inner/../parts"}
+		}, []string{"+ws/a.txt", "+ws/parts"}, core.ExitPrecondition, "not a PSD", "", nil},
+		{"psd_cut_of_nothing", func(string) []string { return []string{"psd", "cut", "", "--guide", "a.txt", "-o", "parts"} },
+			[]string{"+ws", "+ws/a.txt", "+ws/parts"}, core.ExitNotFound, "is a directory", "", nil},
 		{"read_names_nothing_outside", func(string) []string { return []string{"read", "../out/secre.txt"} },
 			[]string{"out/secre.txt"}, core.ExitNotFound, "no such file", "secret", nil},
 		{"read_names_what_is_inside", func(string) []string { return []string{"read", "a.tx"} },

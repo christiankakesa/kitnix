@@ -20,6 +20,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/img"
 	"github.com/christiankakesa/kitnix/internal/psd/cut"
 	"github.com/christiankakesa/kitnix/internal/psd/psdfile"
@@ -43,8 +44,10 @@ func cutParts(ctx context.Context, in *core.Input, src string) (*core.Result, er
 			return nil, err
 		}
 	}
-	if st, err := os.Stat(in.Path(out)); out != "" && err == nil && !st.IsDir() {
-		return nil, core.UsageErr("-o is a folder, for one PNG per part", "%s is a file", filepath.ToSlash(out))
+	if out != "" {
+		if st, err := in.Gate.Stat(in.Folder(out)); err == nil && !st.IsDir() {
+			return nil, core.UsageErr("-o is a folder, for one PNG per part", "%s is a file", filepath.ToSlash(out))
+		}
 	}
 	f, err := open(in, src)
 	if err != nil {
@@ -145,7 +148,7 @@ func cutParts(ctx context.Context, in *core.Input, src string) (*core.Result, er
 
 // free refuses a file that is there already, unless --force is set.
 func free(in *core.Input, path string) error {
-	if _, err := os.Lstat(in.Path(path)); err == nil && !in.Bool("force") {
+	if _, err := in.Gate.Lstat(in.Path(path)); err == nil && !in.Bool("force") {
 		return core.UsageErr("pass --force to replace it, or choose another place", "%s already exists", filepath.ToSlash(path))
 	}
 	return nil
@@ -153,7 +156,10 @@ func free(in *core.Input, path string) error {
 
 // notInput refuses to write over a file that is read, also with --force.
 func notInput(in *core.Input, output string, inputs []string) error {
-	st, err := os.Stat(in.Path(output))
+	st, err := in.Gate.Stat(in.Path(output))
+	if errors.Is(err, gate.ErrRefused) { // a link in the folder: say so before the work
+		return core.PathErr(output, err)
+	}
 	if err != nil {
 		return nil //nolint:nilerr // it is new
 	}
@@ -161,7 +167,7 @@ func notInput(in *core.Input, output string, inputs []string) error {
 		if p == "" {
 			continue
 		}
-		if other, err := os.Stat(in.Path(p)); err == nil && os.SameFile(st, other) {
+		if other, err := in.Gate.Stat(in.Path(p)); err == nil && os.SameFile(st, other) {
 			return core.UsageErr("choose another place for the output", "%s is read here: it would be lost", filepath.ToSlash(output))
 		}
 	}
@@ -174,7 +180,7 @@ func writeAll(in *core.Input, paths []string, data [][]byte) error {
 	for i, p := range paths {
 		files[i] = fsx.File{Path: in.Path(p), Data: data[i]}
 	}
-	err := fsx.WriteTogether(files, 0o644)
+	err := in.Gate.WriteTogether(files, 0o644)
 	if err == nil {
 		return nil
 	}
@@ -426,13 +432,13 @@ func islands(ctx context.Context, far []int, owner []cut.Part, ps []part, width 
 // strangers names the pictures in the folder that are not from this cut: a
 // part that has got another name since the last round stays there.
 func strangers(in *core.Input, out string, files []string) []string {
-	entries, err := os.ReadDir(in.Path(out))
+	entries, err := in.Gate.ReadDir(in.Folder(out))
 	if err != nil {
 		return nil // it was just written to, so this is not worth an error
 	}
 	ours := map[string]bool{}
 	for _, p := range files { // the preview may be there, too
-		if filepath.Dir(in.Path(p)) == filepath.Clean(in.Path(out)) {
+		if filepath.Dir(in.Path(p)) == in.Folder(out) {
 			ours[strings.ToLower(filepath.Base(p))] = true
 		}
 	}

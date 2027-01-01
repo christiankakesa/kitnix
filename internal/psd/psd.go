@@ -17,7 +17,7 @@ import (
 	"unicode"
 
 	"github.com/christiankakesa/kitnix/internal/core"
-	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/img"
 	"github.com/christiankakesa/kitnix/internal/psd/psdfile"
 )
@@ -46,8 +46,41 @@ func Command() *core.Command {
 			{Name: "timeout", Short: "t", Kind: core.Duration, Default: "1m", Usage: "stop after this long; 0 = never"},
 		},
 		Examples: []string{"kx psd export hero.psd --layers 12,14:20 -o head.png", "kx psd cut hero.psd --guide strokes.txt --preview look.png -o parts/", "kx psd write new.psd back.png front.png"},
+		Access:   access,
 		Run:      run,
 	}
+}
+
+// access is the files that a call reads, and those that it writes. The names of the parts
+// that a cut writes can be in the guide: so it is their folder, with all in it.
+func access(in *core.Input) []gate.Access {
+	src := in.Arg(1)
+	switch in.Arg(0) {
+	case "info":
+		return in.Access(gate.Read, false, src)
+	case "export":
+		return append(in.Access(gate.Read, false, src), in.Access(gate.Write, false, given(in.String("out"))...)...)
+	case "cut":
+		read := append([]string{src}, given(in.String("guide"))...)
+		for _, spec := range in.Strings("part") {
+			if _, value, ok := splitPart(spec); ok && !strings.HasPrefix(value, "#") {
+				read = append(read, value)
+			}
+		}
+		list := in.Access(gate.Read, false, read...)
+		if out := in.String("out"); out != "" {
+			list = append(list, gate.Access{Kind: gate.Write, Given: out, Path: in.Folder(out), Tree: true})
+		}
+		return append(list, in.Access(gate.Write, false, given(in.String("preview"))...)...)
+	case "write":
+		return append(in.Access(gate.Write, false, src), in.Access(gate.Read, false, in.Args[2:]...)...)
+	}
+	return nil
+}
+
+// given leaves out the names that a call does not have.
+func given(names ...string) []string {
+	return slices.DeleteFunc(names, func(s string) bool { return s == "" })
 }
 
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
@@ -98,7 +131,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 }
 
 func open(in *core.Input, src string) (*psdfile.File, error) {
-	data, err := fsx.ReadFile(in.Path(src), maxInput)
+	data, err := in.Gate.ReadFile(in.Path(src), maxInput)
 	if err != nil {
 		return nil, core.PathErr(src, err)
 	}

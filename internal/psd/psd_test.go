@@ -4,6 +4,7 @@ package psd_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/img"
 	"github.com/christiankakesa/kitnix/internal/psd/psdtest"
 	"github.com/christiankakesa/kitnix/internal/testutil"
@@ -503,7 +505,13 @@ func TestCutReplaces(t *testing.T) {
 	if err := errors.Join(os.Mkdir(filepath.Join(dir, "p"), 0o755), os.WriteFile(real, []byte("old"), 0o600), os.Symlink("../real.png", link)); err != nil {
 		t.Fatal(err)
 	}
-	if o := testutil.Exec(t, app.Registry(), dir, "psd", "cut", "rig.psd", "--guide", "guide.txt", "-o", "p", "--force"); o.Code != core.ExitOK {
+	args := []string{"psd", "cut", "rig.psd", "--guide", "guide.txt", "-o", "p", "--force"}
+	check := func(context.Context, *gate.Gate) error { return nil }
+	o := core.Exec(t.Context(), app.Registry(), args, core.Env{Dir: dir, Check: check})
+	if b, err := os.ReadFile(real); o.Code != core.ExitPrecondition || !strings.Contains(o.Stderr, "p/head.png: not among") || err != nil || string(b) != "old" {
+		t.Errorf("a call that is held to the folder: exit %d, %s; %q, %v", o.Code, o.Stderr, b, err)
+	}
+	if o := core.Exec(t.Context(), app.Registry(), args, core.Env{Dir: dir}); o.Code != core.ExitOK {
 		t.Fatalf("exit %d: %v", o.Code, o)
 	}
 	l, err1 := os.Lstat(link)
