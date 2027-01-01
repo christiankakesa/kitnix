@@ -4,12 +4,16 @@ package gate_test
 
 import (
 	"errors"
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/gate"
+	"github.com/christiankakesa/kitnix/internal/testutil/links"
 )
 
 // A junction is a link to a folder that needs no rights to make, and that Go does not
@@ -33,6 +37,44 @@ func TestJunction(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(link, "secret.txt")); err != nil {
 		t.Errorf("the junction does not lead there, so this tests nothing: %v", err)
+	}
+}
+
+// What a host is told is the file that Windows opens, by its real path: see the test of fsx with
+// this name.
+func TestLinksLikeWindows(t *testing.T) {
+	t.Parallel()
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	there, wrong := 0, 0
+	for seed := range uint64(4) {
+		root := filepath.Join(top, fmt.Sprint(seed))
+		for _, path := range links.Tree(t, root, rand.New(rand.NewPCG(seed, 1))) {
+			st, want := os.Stat(path)
+			g := gate.Hold(t.Context(), filepath.Join(root, "a"), []gate.Access{{Kind: gate.Read, Path: path}})
+			a := g.Accesses()[0]
+			_, err := g.Stat(path)
+			bad := (want == nil) != (err == nil)
+			if want == nil {
+				found, err := os.Stat(a.Target)
+				real, err2 := filepath.EvalSymlinks(a.Target) // which finds no way through a junction
+				in := strings.HasPrefix(real+`\`, filepath.Join(root, "a")+`\`)
+				bad = bad || err != nil || !os.SameFile(st, found) || err2 != nil || real != a.Target || in != a.Inside
+				if a.Target != path {
+					there++
+				}
+			}
+			if bad {
+				if wrong++; wrong < 5 {
+					t.Errorf("tree %d, %s: %s, inside %v, %v; Windows: %v", seed, path[len(top):], a.Target, a.Inside, err, want)
+				}
+			}
+		}
+	}
+	if there < 30 || wrong > 0 {
+		t.Errorf("%d paths through links that lead somewhere, %d wrong", there, wrong)
 	}
 }
 

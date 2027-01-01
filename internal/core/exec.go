@@ -177,6 +177,7 @@ func open(ctx context.Context, in *Input, env Env) (*gate.Gate, error) {
 	if refused != nil {
 		return nil, &Error{Code: ExitPrecondition, Msg: refused.Error(), Err: refused}
 	}
+	g.Agreed()
 	return g, nil
 }
 

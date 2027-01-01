@@ -125,6 +125,7 @@ func TestEveryMethodAsks(t *testing.T) {
 		"Open":         func(g *gate.Gate, p string) error { f, err := g.Open(p); f.Close(); return err },
 		"ReadFile":     func(g *gate.Gate, p string) error { _, err := g.ReadFile(p, 99); return err },
 		"Stat":         func(g *gate.Gate, p string) error { _, err := g.Stat(p); return err },
+		"StatFound":    func(g *gate.Gate, p string) error { _, err := g.StatFound(p); return err },
 		"Lstat":        func(g *gate.Gate, p string) error { _, err := g.Lstat(p); return err },
 		"Readlink":     func(g *gate.Gate, p string) error { _, err := g.Readlink(p); return err },
 		"EvalSymlinks": func(g *gate.Gate, p string) error { _, err := g.EvalSymlinks(p); return err },
@@ -166,7 +167,7 @@ func TestEveryMethodAsks(t *testing.T) {
 		"Chmod":       func(g *gate.Gate, p string) error { return g.Chmod(p, 0o600) },
 		"Remove":      func(g *gate.Gate, p string) error { return g.Remove(p) },
 	}
-	tested := []string{"Accesses", "Dir", "Links", "ReadOnly", "RemoveFolders", "Command", "Tool", "TempFolder", "TempLog", "Reach", "Held"} // below, in program_test.go and network_test.go
+	tested := []string{"Accesses", "Agreed", "Dir", "Links", "ReadOnly", "RemoveFolders", "Command", "Tool", "TempFolder", "TempLog", "Reach", "Held"} // below, in program_test.go and network_test.go
 	for name := range reads {
 		tested = append(tested, name)
 	}

@@ -150,19 +150,24 @@ func pair(ctx context.Context, dirs [2]folder, p fsx.Pair) (*Entry, error) {
 	if a.IsDir() {
 		return nil, nil //nolint:nilnil // its content is compared on its own
 	}
-	if a.Type()&fs.ModeSymlink != 0 {
+	if a.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 { // a junction of Windows is irregular
 		var to [2]string
+		var bad error
 		for i, d := range dirs {
 			var err error
-			if to[i], err = d.gate.Readlink(d.path(p.Rel)); err != nil {
+			if to[i], err = d.gate.Readlink(d.path(p.Rel)); err != nil && a.Type()&fs.ModeSymlink != 0 {
 				return e.unreadable(d, err), nil
 			}
+			bad = cmp.Or(bad, err)
 		}
-		if to[0] == to[1] {
+		switch {
+		case bad != nil: // it is a file of another kind
+		case to[0] == to[1]:
 			return nil, nil //nolint:nilnil // nothing differs
+		default:
+			e.Status, e.Detail = "differs", fmt.Sprintf("links to %s and %s", to[0], to[1])
+			return e, nil
 		}
-		e.Status, e.Detail = "differs", fmt.Sprintf("links to %s and %s", to[0], to[1])
-		return e, nil
 	}
 	same, bad, err := sameContent(ctx, dirs, p.Rel)
 	switch {

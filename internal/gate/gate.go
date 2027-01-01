@@ -61,7 +61,8 @@ type Access struct {
 	Target string
 	Inside bool // in the working folder of the call, and that is certain; links are followed
 
-	file string // of a program: Target without any link
+	file  string // of a program: Target without any link
+	other bool   // Target is on another computer, and has not been looked up: see Agreed
 }
 
 // ErrRefused is the reason why a held gate does not open something.
@@ -82,6 +83,7 @@ type Gate struct {
 	pipes   bool
 	given   string // the working folder
 	dir     string // the same, as Access.Target
+	volumes volumes
 	allowed []Access
 	infos   []fs.FileInfo // of allowed; nil for what does not exist
 
@@ -98,9 +100,10 @@ func Free(pipes bool) *Gate { return &Gate{free: true, pipes: pipes} }
 // is the working folder of the call, and empty for that of the process. If ctx ends before
 // all targets are known, the gate lets nothing through.
 func Hold(ctx context.Context, dir string, list []Access) *Gate {
-	g := &Gate{given: dir}
-	if at, err := target(cmp.Or(dir, ".")); err == nil { // nothing is inside of a folder that leads nowhere
-		g.dir = at
+	g := &Gate{given: dir, volumes: volumes{}}
+	// Nothing is inside of a folder that leads nowhere, or by a link to another computer.
+	if at, err := (volumes{filepath.VolumeName(dir)}).target(cmp.Or(dir, ".")); err == nil {
+		g.dir, g.volumes = at, volumes{filepath.VolumeName(at)}
 	}
 	for _, a := range list {
 		if ctx.Err() != nil {
@@ -113,35 +116,66 @@ func Hold(ctx context.Context, dir string, list []Access) *Gate {
 		}
 		if a.Kind == Run {
 			var err error
-			a.Target, a.file, err = program(a.Path)
+			a.Target, a.file, err = g.volumes.program(a.Path)
 			a.Inside = err == nil && within(g.dir, a.file)
 			a.Args = slices.Clone(a.Args) // the command has them, too
 			g.allowed, g.infos = append(g.allowed, a), append(g.infos, nil)
 			continue
 		}
-		at, nowhere := target(a.Path)
-		a.Target = at
-		var is fs.FileInfo  // of the target: that of the path could be of another file
-		if nowhere == nil { // else opening it gives the same error
-			if st, err := os.Stat(at); err == nil {
-				is, a.Tree = st, a.Tree && st.IsDir()
-			}
-		}
-		if slices.ContainsFunc(g.allowed, func(b Access) bool { return b.Kind == a.Kind && b.Target == a.Target && b.Tree == a.Tree }) {
-			continue
-		}
-		a.Inside = nowhere == nil && within(g.dir, a.Target)
-		g.allowed, g.infos = append(g.allowed, a), append(g.infos, is)
+		g.hold(a)
 	}
 	return g
 }
 
-// Folder is the real path of a folder, as Gate.Dir gives it.
-func Folder(dir string) (string, error) { return target(dir) }
+// Folder is the real path of a folder, as Gate.Dir gives it. It may ask another computer.
+func Folder(dir string) (string, error) { return volumes(nil).target(dir) }
 
 // Dir is the working folder of the call without links, as Inside compares it. It is empty for
 // one that leads nowhere, and for a gate that lets everything through.
 func (g *Gate) Dir() string { return g.dir }
+
+// Agreed is called when the call may begin. Now it looks up what is on other computers, and
+// Hold did not. What then leads to another place than the one that was told is not let through.
+func (g *Gate) Agreed() {
+	list := g.allowed
+	if !slices.ContainsFunc(list, func(a Access) bool { return a.other }) {
+		return
+	}
+	for _, a := range list {
+		if a.other {
+			g.volumes = append(g.volumes, filepath.VolumeName(a.Target))
+		}
+	}
+	infos := g.infos
+	g.allowed, g.infos = nil, nil
+	for i, a := range list {
+		if !a.other {
+			g.allowed, g.infos = append(g.allowed, a), append(g.infos, infos[i])
+			continue
+		}
+		if at, _ := g.volumes.target(a.Path); strings.EqualFold(at, a.Target) { //nolint:errcheck // hold finds it again
+			a.other = false
+			g.hold(a)
+		}
+	}
+}
+
+// hold adds an access to a file to what the gate lets through.
+func (g *Gate) hold(a Access) {
+	at, nowhere := g.volumes.target(a.Path)
+	a.Target, a.other = at, errors.Is(nowhere, fsx.ErrOtherComputer)
+	var is fs.FileInfo  // of the target: that of the path could be of another file
+	if nowhere == nil { // else opening it gives the same error
+		if st, err := os.Stat(at); err == nil {
+			is, a.Tree = st, a.Tree && st.IsDir()
+		}
+	}
+	if slices.ContainsFunc(g.allowed, func(b Access) bool { return b.Kind == a.Kind && b.Target == a.Target && b.Tree == a.Tree }) {
+		return
+	}
+	a.Inside = nowhere == nil && within(g.dir, a.Target)
+	g.allowed, g.infos = append(g.allowed, a), append(g.infos, is)
+}
 
 // Accesses is what the gate was given to let through, with the targets. It is empty for
 // a gate that lets everything through, and for one whose call ended too early, see Hold.
@@ -191,7 +225,7 @@ func reaches(st fs.FileInfo, path string, tree bool) bool {
 func (g *Gate) find(path string) (string, error) {
 	at, link, err := g.place(path)
 	if link {
-		return target(path)
+		return g.volumes.target(path)
 	}
 	return at, err
 }
@@ -200,17 +234,17 @@ func (g *Gate) find(path string) (string, error) {
 func (g *Gate) place(path string) (at string, link bool, err error) {
 	dir, base := fsx.Split(asRead(path))
 	if base == "" || base == ".." || asFolder(path) || fsx.TooLong(path) != nil {
-		at, err = target(path)
+		at, err = g.volumes.target(path)
 		return at, false, err
 	}
 	if at, err = g.folder(dir); err != nil {
-		at, err = target(path) // the same as Hold said
+		at, err = g.volumes.target(path) // the same as Hold said
 		return at, false, err
 	}
 	at = join(at, base)
 	st, err := os.Lstat(at)
 	if err != nil && !notThere(err) {
-		at, err = target(path)
+		at, err = g.volumes.target(path)
 		return at, false, err
 	}
 	return at, err == nil && isLink(st), nil
@@ -222,7 +256,7 @@ func (g *Gate) folder(dir string) (string, error) {
 	if at, ok := g.known(dir); ok {
 		return at, nil
 	}
-	at, err := target(dir)
+	at, err := g.volumes.target(dir)
 	if err != nil {
 		return "", err
 	}
@@ -265,6 +299,9 @@ func join(folder, name string) string {
 // To read, another name of the same file will do. To write, it is the name that counts:
 // a file is replaced, and its other names keep the old one.
 func (g *Gate) lets(k Kind, target string, all bool) bool {
+	if !g.volumes.have(filepath.VolumeName(target)) { // to compare it would ask that computer
+		return false
+	}
 	fits := func(a Access) bool { return (a.Kind == k || a.Kind == Write) && (a.Tree || !all) }
 	for _, a := range g.allowed {
 		if fits(a) && (a.Target == target || a.Tree && below(a.Target, target)) {
@@ -350,7 +387,7 @@ func (g *Gate) mayMake(dir string) (string, error) {
 		g.see(Write, at, false)
 	}
 	if ok && err == nil {
-		at, _, err = resolve(dir, false) // a link to nothing stays one: there is no folder to make
+		at, _, err = g.volumes.resolve(dir, false) // a link to nothing stays one: there is no folder to make
 	}
 	return g.answer("mkdir", dir, at, err, ok)
 }
@@ -366,7 +403,7 @@ func (g *Gate) mayWrite(path string) (string, error) {
 		return at, nil
 	}
 	dir, _ := fsx.Split(path)
-	if dir, _, err = resolve(cmp.Or(dir, "."), false); err == nil {
+	if dir, _, err = g.volumes.resolve(cmp.Or(dir, "."), false); err == nil {
 		_, err = fsx.MissingFolders(dir)
 	}
 	if err != nil {

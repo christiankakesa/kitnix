@@ -49,6 +49,9 @@ func TestUpFromFarLinks(t *testing.T) {
 // A link that goes a long way round is not resolved, which could take seconds. It is not
 // taken for a file of the folder, and a file is not changed through it.
 func TestFarLinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows takes the dots out of these links, and then the way is short")
+	}
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

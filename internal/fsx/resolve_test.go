@@ -9,6 +9,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/fsx"
@@ -17,6 +18,9 @@ import (
 
 // In random folders full of links, a path is resolved as filepath.EvalSymlinks does it.
 func TestEvalSymlinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Go goes up from where a link leads: TestLinksLikeWindows compares with the system")
+	}
 	rng := rand.New(rand.NewSource(1))
 	parts := []string{"d0", "d1", "e0", "f0", "l0", "l1", "l2", "l3", "l4", "nope", "..", "..", ".", ""}
 	some := func(n int) string {
@@ -89,6 +93,9 @@ func reason(err error) string {
 // Links can take a path a long way round, but not any way. To write to one that goes
 // too far is an error: it must not be replaced by a file.
 func TestFarLinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows takes the dots out of these links, and then the way is short")
+	}
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

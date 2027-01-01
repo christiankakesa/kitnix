@@ -95,9 +95,7 @@ type walker struct {
 func (w *walker) dir(ctx context.Context, osPath, rel string, depth int, m *gitignore.Matcher) error {
 	if !w.opt.NoIgnore {
 		base := strings.TrimSuffix(w.prefix+rel, "/")
-		ps := gitignore.ParseFile(filepath.Join(osPath, ".gitignore"), base)
-		ps = append(ps, gitignore.ParseFile(filepath.Join(osPath, ".ignore"), base)...)
-		m = m.With(ps)
+		m = m.With(append(ignoreFile(base, osPath, ".gitignore"), ignoreFile(base, osPath, ".ignore")...))
 	}
 	entries, err := os.ReadDir(osPath)
 	if err != nil {
@@ -148,6 +146,18 @@ func (w *walker) dir(ctx context.Context, osPath, rel string, depth int, m *giti
 	return nil
 }
 
+// ignoreFile is gitignore.ParseFile for a file in dir, which can be in folders there. If one of
+// these names is a link to another computer, there is no file: nobody has named that one.
+func ignoreFile(base, dir string, names ...string) []gitignore.Pattern {
+	for _, name := range names {
+		dir = filepath.Join(dir, name)
+		if _, yes := toOther(dir); yes {
+			return nil
+		}
+	}
+	return gitignore.ParseFile(dir, base)
+}
+
 // ancestorIgnores finds the enclosing repository (a parent holding .git) and
 // loads .git/info/exclude plus the ignore files of every directory from the
 // repository root down to, but excluding, root. It returns the matcher and
@@ -159,7 +169,13 @@ func ancestorIgnores(root string) (*gitignore.Matcher, string) {
 	}
 	repo := ""
 	for d := abs; ; {
-		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+		git := filepath.Join(d, ".git")
+		_, here := toOther(git) // it is a repository, and its exclude file is not read
+		if !here {
+			_, err := os.Stat(git)
+			here = err == nil
+		}
+		if here {
 			repo = d
 			break
 		}
@@ -173,7 +189,7 @@ func ancestorIgnores(root string) (*gitignore.Matcher, string) {
 	if repo == "" {
 		return m, ""
 	}
-	m.Add(gitignore.ParseFile(filepath.Join(repo, ".git", "info", "exclude"), "")...)
+	m.Add(ignoreFile("", repo, ".git", "info", "exclude")...)
 	relRoot, err := filepath.Rel(repo, abs)
 	if err != nil || relRoot == "." {
 		return m, ""
@@ -181,8 +197,8 @@ func ancestorIgnores(root string) (*gitignore.Matcher, string) {
 	relRoot = filepath.ToSlash(relRoot)
 	dir, base := repo, ""
 	for _, part := range strings.Split(relRoot, "/") {
-		m.Add(gitignore.ParseFile(filepath.Join(dir, ".gitignore"), base)...)
-		m.Add(gitignore.ParseFile(filepath.Join(dir, ".ignore"), base)...)
+		m.Add(ignoreFile(base, dir, ".gitignore")...)
+		m.Add(ignoreFile(base, dir, ".ignore")...)
 		dir = filepath.Join(dir, part)
 		if base == "" {
 			base = part

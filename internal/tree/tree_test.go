@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -222,7 +223,8 @@ func TestLinkedFolder(t *testing.T) {
 }
 
 // link/.. is the folder that holds the target of the link, not the one that holds
-// the link: files with the same names there are others.
+// the link: files with the same names there are others. On Windows it is the one that holds
+// the link, and has the same files.
 func TestFolderUpFromALink(t *testing.T) {
 	dir := t.TempDir()
 	for _, f := range []string{"ws/same.txt", "other/same.txt", "other/sub/x.md"} {
@@ -240,8 +242,12 @@ func TestFolderUpFromALink(t *testing.T) {
 	}
 	up := link + string(filepath.Separator) + ".."
 	o := testutil.Exec(t, app.Registry(), dir, "tree", "-g", "*.txt", "ws", up)
-	if !strings.HasPrefix(o.Stdout, "2 files") {
-		t.Errorf("exit %d, want both files:\n%s%s", o.Code, o.Stdout, o.Stderr)
+	want := "2 files"
+	if runtime.GOOS == "windows" {
+		want = "1 file"
+	}
+	if !strings.HasPrefix(o.Stdout, want) {
+		t.Errorf("exit %d, want %s:\n%s%s", o.Code, want, o.Stdout, o.Stderr)
 	}
 }
 
