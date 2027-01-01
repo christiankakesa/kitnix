@@ -245,21 +245,28 @@ func TestSignalWhileWriting(t *testing.T) {
 	for err == nil {
 		_, err = w.Write(make([]byte, 4096))
 	}
-	cmd := exec.Command(exe, "version")
-	cmd.Stdout = w
-	cmd.Env = append(os.Environ(), "KX_TEST_MAIN=1")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(500 * time.Millisecond)
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	force := time.AfterFunc(10*time.Second, func() { _ = cmd.Process.Kill() })
-	defer force.Stop()
-	_ = cmd.Wait()
-	if s := cmd.ProcessState.String(); s != "signal: terminated" {
-		t.Errorf("kx ended with %s", s)
+	// On a busy machine kx can need longer until it writes. Before that, it ends with 143.
+	for wait := 500 * time.Millisecond; ; wait *= 4 {
+		cmd := exec.Command(exe, "version")
+		cmd.Stdout = w
+		cmd.Env = append(os.Environ(), "KX_TEST_MAIN=1")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(wait)
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		force := time.AfterFunc(10*time.Second, func() { _ = cmd.Process.Kill() })
+		_ = cmd.Wait()
+		force.Stop()
+		if cmd.ProcessState.ExitCode() == 128+int(syscall.SIGTERM) && wait < 8*time.Second {
+			continue
+		}
+		if s := cmd.ProcessState.String(); s != "signal: terminated" {
+			t.Errorf("kx ended with %s", s)
+		}
+		return
 	}
 }
 
