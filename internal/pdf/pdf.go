@@ -114,7 +114,7 @@ func limited(ctx context.Context, in *core.Input, name, action, fewer string, wo
 		if fewer != "" {
 			next += ", or " + fewer
 		}
-		return nil, core.Errf(core.ExitTimeout, next, "%s: %s not done in %s", name, action, limit)
+		return nil, core.TimeErr(next, fewer, "%s: %s not done in %s", name, action, limit)
 	}
 	return nil, fileErr(name, err)
 }

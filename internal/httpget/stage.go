@@ -112,5 +112,13 @@ func timeoutErr(u string, timeout time.Duration, what, next string) error {
 	if what != "" {
 		what = ": " + what
 	}
-	return core.Errf(core.ExitTimeout, next, "%s: %s", u, fmt.Sprintf("no complete response after %s%s", timeout, what))
+	return core.TimeErr(next, "", "%s: %s", u, fmt.Sprintf("no complete response after %s%s", timeout, what))
+}
+
+// overErr is the error of a request to u whose call is over, before the time of the request is.
+func overErr(ctx context.Context, u, what string) error {
+	if what == "" || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return ctx.Err()
+	}
+	return &core.Error{Code: core.ExitTimeout, Msg: u + ": stopped before the end: " + what, Err: ctx.Err()}
 }

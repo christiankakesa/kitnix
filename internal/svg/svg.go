@@ -163,7 +163,8 @@ func renderOne(ctx context.Context, in *core.Input, src, dst string, opt Options
 	if err != nil {
 		switch {
 		case ctx.Err() != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
-			return nil, nil, core.Errf(core.ExitTimeout, "raise --timeout, or render smaller with --width", "%s: not rendered in %s", src, in.Duration("timeout"))
+			const less = "render smaller with --width"
+			return nil, nil, core.TimeErr("raise --timeout, or "+less, less, "%s: not rendered in %s", src, in.Duration("timeout"))
 		case IsLimit(err):
 			hint := "render smaller with --width"
 			return nil, nil, core.Errf(core.ExitLimit, hint, "%s: %v", src, err)

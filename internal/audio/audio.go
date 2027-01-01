@@ -125,7 +125,8 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 
 func runErr(in *core.Input, src string, err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return core.Errf(core.ExitTimeout, "raise --timeout, or analyse a part with --from/--to", "stopped after %s", in.Duration("timeout"))
+		const less = "analyse a part with --from/--to"
+		return core.TimeErr("raise --timeout, or "+less, less, "stopped after %s", in.Duration("timeout"))
 	}
 	var ke *core.Error
 	if errors.As(err, &ke) {

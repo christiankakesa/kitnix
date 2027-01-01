@@ -82,7 +82,7 @@ func TestTalkCrash(t *testing.T) {
 				defer cancel()
 				tt.conn.PipeReader, _ = io.Pipe()
 				start := time.Now()
-				s, err := talk(ctx, newConn(&tt.conn, 1000), options{send: []string{"hi"}, count: 1})
+				s, err := talk(ctx, ctx, newConn(&tt.conn, 1000), options{send: []string{"hi"}, count: 1})
 				if took := time.Since(start); took > tt.most {
 					t.Errorf("it took %s, want %s at most", took, tt.most)
 				}
@@ -113,7 +113,7 @@ func TestTalkOwnCrash(t *testing.T) {
 		}
 		r, w := io.Pipe()
 		err = core.Guard("kx ws", func() {
-			_, _ = talk(t.Context(), newConn(&brokenConn{PipeReader: r, answer: w}, 1000),
+			_, _ = talk(t.Context(), t.Context(), newConn(&brokenConn{PipeReader: r, answer: w}, 1000),
 				options{send: send, turns: turns, until: func(context.Context, any) bool { panic("asking") }})
 		})
 		if err == nil {
@@ -151,7 +151,7 @@ func TestWaitFailedWrite(t *testing.T) {
 				t.Fatal(err)
 			}
 			r, w := io.Pipe()
-			s, err := talk(context.Background(), newConn(&brokenConn{PipeReader: r, answer: w}, 1000), o)
+			s, err := talk(context.Background(), context.Background(), newConn(&brokenConn{PipeReader: r, answer: w}, 1000), o)
 			if err != nil {
 				t.Fatal(err)
 			}

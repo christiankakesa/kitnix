@@ -103,7 +103,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if len(more) > 0 && slices.Contains([]string{"info", "export", "cut"}, action) {
 		return nil, core.UsageErr("one call for each file; only write takes more", "%s takes one PSD file, not %d", action, len(more)+1)
 	}
-	limit, next := in.Duration("timeout"), "raise --timeout, or choose fewer --layers"
+	limit, less := in.Duration("timeout"), "choose fewer --layers"
 	if limit > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, limit)
@@ -119,13 +119,17 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	case "cut":
 		res, err = cutParts(ctx, in, src)
 	case "write":
-		next = "raise --timeout"
+		less = ""
 		res, err = writePSD(ctx, in, src, more)
 	default:
 		return nil, core.UsageErr("actions: info, export, cut, write", "unknown action %q", action)
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return nil, core.Errf(core.ExitTimeout, next, "%s: %s not done in %s", filepath.ToSlash(src), action, limit)
+		next := "raise --timeout"
+		if less != "" {
+			next += ", or " + less
+		}
+		return nil, core.TimeErr(next, less, "%s: %s not done in %s", filepath.ToSlash(src), action, limit)
 	}
 	return res, err
 }

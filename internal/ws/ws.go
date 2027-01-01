@@ -29,8 +29,11 @@ import (
 	"github.com/christiankakesa/kitnix/internal/query"
 )
 
-// closeWait is how long the server gets to answer the close handshake.
-const closeWait = time.Second
+// closeWait is how long the server gets to answer the close handshake, and lateWait if the call is over.
+const (
+	closeWait = time.Second
+	lateWait  = closeWait / 10
+)
 
 // Command returns `kx ws`.
 func Command() *core.Command {
@@ -97,6 +100,7 @@ type session struct {
 	stop    string
 	err     error // for stopClosed and stopError
 	took    time.Duration
+	over    bool // the call itself has ended, before the time of the session
 }
 
 // access is the server, and the files of --rawfile and -o. It is nothing for a call that run
@@ -174,9 +178,12 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	start := time.Now()
 	c, err := dial(session, in.Gate, u, in.Strings("header"), o.timeout, maxSize)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, err
 	}
-	s, err := talk(session, c, o)
+	s, err := talk(ctx, session, c, o)
 	if err != nil {
 		return nil, err
 	}
@@ -219,9 +226,9 @@ func parseURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// talk sends the messages while it collects the answers, then closes c. The error
-// is a crash: a bug in kx.
-func talk(ctx context.Context, c *conn, o options) (*session, error) {
+// talk sends the messages while it collects the answers, then closes c. ctx ends with the
+// session, and call with the whole call. The error is a crash: a bug in kx.
+func talk(call, ctx context.Context, c *conn, o options) (*session, error) {
 	s := &session{matched: -1}
 	type item struct {
 		m   message
@@ -346,10 +353,14 @@ func talk(ctx context.Context, c *conn, o options) (*session, error) {
 		}
 	}
 	noMore()
+	s.over = call.Err() != nil
 	force := time.AfterFunc(closeWait, func() { // no guard: it only closes the connection
 		_ = c.rwc.Close()
 	})
 	defer force.Stop()
+	defer context.AfterFunc(call, func() { // no guard: the call is over, or ends during the wait
+		force.Reset(lateWait)
+	})()
 	closing := make(chan struct{})
 	go func() {
 		defer close(closing)
@@ -469,7 +480,11 @@ func present(ctx context.Context, in *core.Input, o options, s *session) (*core.
 				msgs = s.msgs[s.matched : s.matched+1]
 			}
 		}
-		out, footer := runJQ(ctx, query.Options{Query: q, Raw: in.Bool("raw") && !in.Bool("base64"), Timeout: jqTime(o.timeout), All: in.Whole, Environ: in.Environ}, msgs)
+		limit := jqTime(o.timeout)
+		if ctx.Err() != nil { // what has arrived is shown all the same
+			ctx, limit = context.WithoutCancel(ctx), lateWait
+		}
+		out, footer := runJQ(ctx, query.Options{Query: q, Raw: in.Bool("raw") && !in.Bool("base64"), Timeout: limit, All: in.Whole, Environ: in.Environ}, msgs)
 		if out.Err != nil {
 			res.Partial = fmt.Sprintf("query error after %s: %v", plural(out.Count, "result"), out.Err)
 		}
@@ -611,6 +626,9 @@ func verdict(o options, s *session) (int, []string) {
 			return core.ExitNoMatch, append(notes, fmt.Sprintf("none of the %s matched --until", plural(len(s.msgs), "message")))
 		}
 	case stopTimeout:
+		if !listening && s.over {
+			return core.ExitTimeout, append(notes, "stopped before the end, still waiting for "+waiting)
+		}
 		if !listening {
 			return core.ExitTimeout, append(notes, fmt.Sprintf("timeout after %s, still waiting for %s. next: check what was sent, or raise --timeout", o.timeout, waiting))
 		}

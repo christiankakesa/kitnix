@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -143,6 +144,33 @@ func TestGoroutinesAreGuarded(t *testing.T) {
 	}
 	if found < 10 {
 		t.Errorf("only %d goroutines found", found)
+	}
+}
+
+// A command that names --timeout in an error about it uses core.TimeErr. A host can end a call sooner,
+// and a model that is told to raise --timeout then only waits for longer.
+func TestTimeoutsSayWhatElseHelps(t *testing.T) {
+	root, found := filepath.Join(testutil.RepoRoot(), "internal"), 0
+	wrong := regexp.MustCompile(`core\.Errf\(core\.ExitTimeout,[^\n]*--timeout`)
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		found += strings.Count(string(b), "core.TimeErr(")
+		if line := wrong.Find(b); line != nil {
+			t.Errorf("%s: use core.TimeErr for %s", p, line)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found < 9 {
+		t.Errorf("only %d uses of core.TimeErr found", found)
 	}
 }
 

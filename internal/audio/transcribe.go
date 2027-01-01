@@ -225,7 +225,8 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 	cmd.Stdout = io.Discard
 	if err := cmd.Run(); err != nil {
 		if errors.Is(tctx.Err(), context.DeadlineExceeded) {
-			return nil, core.Errf(core.ExitTimeout, "raise --timeout, or transcribe a part with --from/--to", "whisper did not finish in %s", in.Duration("timeout"))
+			const less = "transcribe a part with --from/--to"
+			return nil, core.TimeErr("raise --timeout, or "+less, less, "whisper did not finish in %s", in.Duration("timeout"))
 		}
 		return nil, core.Errf(core.ExitFailed, "", "whisper-cli failed: %s", lastLine(stderr.String()))
 	}

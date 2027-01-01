@@ -45,6 +45,8 @@ type Env struct {
 	// gate has the list of what the call will touch, and lets nothing else through.
 	// Without Check, which is kx itself, it lets everything through.
 	Check func(ctx context.Context, g *gate.Gate) error
+	// Later is asked when a server sends the call on to another one: see gate.Gate.Later.
+	Later func(ctx context.Context, list []gate.Access) error
 	// Settings are for a call with a Check: kx itself has none.
 	gate.Settings
 }
@@ -158,6 +160,8 @@ func safeRun(ctx context.Context, in *Input, env Env) (res *Result, err error) {
 		return nil, &Error{Code: ExitFailed, Msg: "stopped before the end", Err: ctx.Err()}
 	case errors.Is(err, context.DeadlineExceeded) && !errors.As(err, &said):
 		return nil, Errf(ExitTimeout, "", "stopped before the end: %v", err)
+	case errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.As(err, &said) && said.less != nil:
+		return nil, &Error{Code: ExitTimeout, Msg: "stopped before the end: the time for this call was over", Next: *said.less, Err: ctx.Err()}
 	case err == nil && res == nil:
 		res = &Result{}
 	}
@@ -174,6 +178,7 @@ func open(ctx context.Context, in *Input, env Env) (*gate.Gate, error) {
 	}
 	env.Environ = in.Environ
 	g := env.Hold(ctx, in.Dir, in.Cmd.Access(in))
+	g.Later = env.Later
 	if err := ctx.Err(); err != nil {
 		return nil, Errf(ExitTimeout, "", "stopped before the start: %v", err)
 	}

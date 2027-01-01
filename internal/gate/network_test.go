@@ -3,8 +3,10 @@
 package gate_test
 
 import (
+	"context"
 	"errors"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/gate"
@@ -85,5 +87,93 @@ func TestReachIsOnlyForServers(t *testing.T) {
 	}
 	if err := (*gate.Gate)(nil).Reach(u); !errors.Is(err, gate.ErrRefused) {
 		t.Errorf("no gate: %v, want ErrRefused", err)
+	}
+}
+
+// Where a server sends the call on to, the host is asked, once for each server. Nobody is asked
+// for what the call declared.
+func TestGoOn(t *testing.T) {
+	u := func(s string) *url.URL {
+		v, err := url.Parse(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	no := errors.New("not there")
+	var asked []string
+	hold := func() *gate.Gate {
+		g := gate.Hold(t.Context(), t.TempDir(), []gate.Access{{Kind: gate.Network, Path: "http://a.example/"}})
+		g.Later = func(_ context.Context, list []gate.Access) error {
+			for _, a := range list {
+				if a.Kind != gate.Network || a.Given != a.Target || a.Path != a.Target {
+					t.Errorf("asked about %+v", a)
+				}
+				asked = append(asked, a.Target)
+				if strings.HasPrefix(a.Target, "http://no.") {
+					return no
+				}
+			}
+			return nil
+		}
+		return g
+	}
+	g := hold()
+	for _, tt := range []struct {
+		to    string // several, with a space between them
+		asked string
+		err   error
+	}{
+		{"http://a.example/x", "", nil},
+		{"https://a.example/x", "", nil},
+		{"http://b.example/x", "http://b.example/x", nil},
+		{"http://b.example/y", "", nil},
+		{"https://b.example/y", "", nil},
+		{"https://c.example/x http://a.example/", "https://c.example/x", nil},
+		{"http://c.example/x", "http://c.example/x", nil}, // without TLS, it is another
+		{"http://b.example:81/", "http://b.example:81/", nil},
+		{"http://d.example/ http://e.example/", "http://d.example/ http://e.example/", nil},
+		{"http://f.example/ http://no.example/", "http://f.example/ http://no.example/", no},
+		{"http://no.example/", "http://no.example/", no},
+		{"http://f.example/", "http://f.example/", nil}, // it was not agreed with the other
+	} {
+		asked = nil
+		var list []*url.URL
+		for s := range strings.FieldsSeq(tt.to) {
+			list = append(list, u(s))
+		}
+		err := g.GoOn(t.Context(), list...)
+		if !errors.Is(err, tt.err) || strings.Join(asked, " ") != tt.asked {
+			t.Errorf("%s: %v, asked about %q; want %v, %q", tt.to, err, asked, tt.err, tt.asked)
+		}
+		if tt.err == nil && g.Reach(list...) != nil {
+			t.Errorf("%s: agreed, and not let through", tt.to)
+		}
+	}
+	if err := g.Reach(u("http://no.example/")); !errors.Is(err, gate.ErrRefused) {
+		t.Errorf("not agreed: %v", err)
+	}
+
+	asked = nil
+	b := u("http://b.example/")
+	if err := hold().Reach(b); !errors.Is(err, gate.ErrRefused) || asked != nil {
+		t.Errorf("Reach: %v, asked about %q; what another call may, this one may not", err, asked)
+	}
+	nobody := hold()
+	nobody.Later = nil
+	for name, g := range map[string]*gate.Gate{"nobody to ask": nobody, "no gate": nil} {
+		if err := g.GoOn(t.Context(), b); !errors.Is(err, gate.ErrRefused) {
+			t.Errorf("%s: %v, want ErrRefused", name, err)
+		}
+	}
+	if err := gate.Free(false).GoOn(t.Context(), b); err != nil {
+		t.Errorf("free: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	late := hold()
+	late.Later = func(context.Context, []gate.Access) error { cancel(); return nil }
+	var not *gate.NotAgreed
+	if err := late.GoOn(ctx, b); !errors.As(err, &not) || not.URL != b.String() || !errors.Is(err, context.Canceled) || late.Reach(b) == nil {
+		t.Errorf("an answer after the end: %v", err)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 
 	"github.com/christiankakesa/kitnix/kap"
+	"github.com/christiankakesa/kitnix/kap/data"
 	"github.com/christiankakesa/kitnix/kap/files"
 	tool "github.com/christiankakesa/kitnix/kap/run"
 	"github.com/christiankakesa/kitnix/kap/symbols"
@@ -33,7 +34,7 @@ func run(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	box, err := kap.New(kap.Options{Dir: dir, Check: insideOnly}, files.All(), symbols.All(), tool.All())
+	box, err := kap.New(kap.Options{Dir: dir, Check: insideOnly}, files.All(), symbols.All(), tool.All(), data.All())
 	if err != nil {
 		return err
 	}
@@ -44,6 +45,9 @@ func run(ctx context.Context, dir string) error {
 	fmt.Print(box.Do(ctx, "edit", []byte(`{"file": "a.go", "old": "TODO", "new": "DONE"}`)).Text)
 	fmt.Print(box.Do(ctx, "edit", []byte(`{"file": "../b.txt", "create": true, "new": "x"}`)).Text)
 	fmt.Print(box.Do(ctx, "symbols", nil).Text)
+	fmt.Print(box.Do(ctx, "edit", []byte(`{"file": "a.json", "create": true, "new": "{\"a\": 42}"}`)).Text)
+	fmt.Print(box.Do(ctx, "json", []byte(`{"file": "a.json", "query": ".a"}`)).Text)
+	fmt.Print(box.Do(ctx, "http", []byte(`{"method": "get", "url": "http://127.0.0.1:1/"}`)).Text)
 	left, err := kap.DataAs[struct{ Total int }](ctx, box, "search", []byte(`{"pattern": "TODO"}`))
 	fmt.Println(left.Total, "left")
 	if err != nil {

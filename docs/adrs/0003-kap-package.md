@@ -1,6 +1,6 @@
 # ADR 0003: the commands as a Go package
 
-- **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 to 3, and `kap/run` of step 4.
+- **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 to 3, and `kap/run` and `kap/data` of step 4.
   The maintainer's answers are in [Questions answered](#questions-answered).
 - **In short:** `github.com/christiankakesa/kitnix/kap` lets another Go program call the
   commands in its own process. It is a thin layer over `internal/`, and the host is asked
@@ -62,8 +62,8 @@ Looking for these, we found six more:
 
 ### The API
 
-This is the shape at the end of step 4. What has no use yet is not there: `MaxMemory`, `Call.Later`,
-`Access.Tool` and the kind `Network` come with the packages that need them. The
+This is the shape at the end of step 4. What has no use yet is not there: `Access.Tool` comes with the
+package that needs it. The
 public names of today are in [a golden file](https://github.com/christiankakesa/kitnix/blob/main/kap/testdata/api.golden).
 
 ```go
@@ -210,8 +210,16 @@ type Access struct {
   several sites goes by it. The call can then go there, too. If it is no host name, nothing is sent.
 - **A password in the URL of a call is in the target, too**: a host should not show or log it.
 - **A held call goes to other pages of the server it named**, as redirects within a site do, and from
-  `http` to `https` on the same name, with the usual ports. Until step 4 any other redirect is
-  refused, with exit code 4 and the address, so that the model can name it in a call of its own.
+  `http` to `https` on the same name, with the usual ports. Before any other redirect
+  the host is asked again. If it does not agree, the call ends with exit code 4, its text and the address.
+- **The address of a redirect comes from a server**: `Given` is the same as `Target`. The model can still have
+  chosen it, since some servers send a client on to any address that is in the first one.
+- **The headers of a call go along**, as Go does it: cookies and `Authorization` only to the same name,
+  whatever the port and also without TLS, or to one below it, and others to every server that the host agrees
+  to. Two do not: `Host`, which the question would not name, and the `Referer` that Go adds, which has the
+  whole address of the page before, with a key that is in its query *(measured)*.
+- **An address with a zone** is only for the local network, as `fe80::1%eth0`, and there is no dot in the zone.
+  Nothing is sent to `::1%.example.com`, which is this machine and looks like a name in `example.com`.
 - **On Windows, a path on another computer is told as it is given**, such as `\\server\share\a.txt`. To
   look at it, Windows logs in to the server with the name and a hash of the password of the user, so
   kap does this only when the host has agreed. If the path then leads somewhere else, it is not opened.
@@ -286,9 +294,13 @@ It is a permission check, not a sandbox. The documentation will say so first.
 - **A file system can show each process something else**, as one made with FUSE can. The check knows
   this of `/proc` and `/dev/fd` only.
 - **Host names are not resolved.** The check sees `example.com`, not the address behind it. The
-  rule of `kx http` stays: a public server cannot redirect to a private address.
+  rule of `kx http` stays: if the first server is public, no redirect leads to a private address. If the first
+  one is private, the rule does not hold, also after a public one in between.
 - **A proxy is not told.** The check sees the server that a request is for, also when a proxy of the
-  environment gets it.
+  environment gets it. The proxy looks up the names, so `kx` cannot see there that one is a private address.
+- **Certificates, the time zone and the way to look up names** are those of the host's process, also when
+  `Env` has `SSL_CERT_FILE`, `SSL_CERT_DIR` or `TZ`. Go reads them once for the whole program. A query
+  can show the time zone, with `strflocaltime` *(measured)*.
 - **The parser of `symbols` reads variables of the host's process.** One of them,
   `GOTREESITTER_GRAMMARGEN_BLOB_DIR`, names a folder whose grammars it opens past the gate
   *(measured)*. No call can set it.
@@ -490,7 +502,7 @@ it can be added there without a change in the API. Opening a file takes 5 µs wi
 **2. How are redirects and WebSocket hosts checked?** **`Check` is called again before each redirect
 to another host or port**, with only the new address and `Later` set. From `http` to `https` on
 the same name it is not. The time limit of the call stands still meanwhile. `ws` follows no
-redirect, so its first check is enough. *Price:* a person can be asked twice for one call, and `http`
+redirect, so its first check is enough. *Price:* a person can be asked up to six times for one call, and `http`
 needs a clock of its own. The simpler way, to refuse and let the model call the new address, costs a
 turn for every download that redirects to a file server, as those of GitHub do.
 

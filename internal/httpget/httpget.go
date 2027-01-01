@@ -240,13 +240,27 @@ func SetHeaders(req *http.Request, headers []string) error {
 }
 
 func fetch(ctx context.Context, may *gate.Gate, req *http.Request, timeout time.Duration, maxSize int64, g *guard) (*response, error) {
-	client := web.New(may, g.options(timeout))
-	defer client.CloseIdleConnections()
-	start := time.Now()
 	var p progress
+	o := g.options(timeout)
+	o.Watch = func(ctx context.Context) context.Context { return p.watch(g.watch(ctx, req)) }
+	client := web.New(may, o)
+	defer client.Close()
+	start := time.Now()
 	g.last = req
-	resp, err := client.Do(req.WithContext(p.watch(g.watch(ctx, req))))
+	resp, err := client.Do(req.WithContext(ctx))
 	if err != nil {
+		var no *gate.NotAgreed
+		asked := errors.As(err, &no)
+		if ctx.Err() != nil { // the call itself is over, and not only the time of this request
+			what := ""
+			if !asked {
+				what, _ = p.explain(g.proxied(g.last))
+			}
+			return nil, overErr(ctx, hop(req, g.last), what)
+		}
+		if asked {
+			return nil, &core.Error{Code: core.ExitPrecondition, Msg: fmt.Sprintf("%s: not followed: it redirects to %s: %v", req.URL, no.URL, no.Err), Err: no.Err}
+		}
 		var ue *url.Error
 		var pe *privateError
 		if errors.As(err, &ue) && errors.As(err, &pe) {
@@ -260,16 +274,22 @@ func fetch(ctx context.Context, may *gate.Gate, req *http.Request, timeout time.
 		return nil, NetErr(req.URL.String(), timeout, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusSwitchingProtocols { // the body is the bare connection, and no context ends that
+		return nil, core.Errf(core.ExitFailed, "for a WebSocket, use kx ws", "%s: the server goes on with another protocol than HTTP (status 101)", hop(req, g.last))
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
+	arrived := fmt.Sprintf("%d %s and %s of the body arrived", resp.StatusCode, http.StatusText(resp.StatusCode), fsx.HumanSize(int64(len(body))))
+	if err != nil && ctx.Err() != nil {
+		return nil, overErr(ctx, hop(req, g.last), arrived)
+	}
 	if isTimeout(err) {
-		return nil, timeoutErr(hop(req, g.last), timeout, fmt.Sprintf("%d %s and %s of the body arrived", resp.StatusCode,
-			http.StatusText(resp.StatusCode), fsx.HumanSize(int64(len(body)))), "raise --timeout: the server is slow, or the body has no end")
+		return nil, timeoutErr(hop(req, g.last), timeout, arrived, "raise --timeout: the server is slow, or the body has no end")
 	}
 	if err != nil {
 		return nil, NetErr(req.URL.String(), timeout, err)
 	}
 	r := &response{status: resp.StatusCode, statusTxt: http.StatusText(resp.StatusCode), final: resp.Request.URL.String(), page: resp.Request.URL,
-		header: resp.Header, body: body, took: time.Since(start)}
+		header: resp.Header, body: body, took: time.Since(start) - client.Waited()}
 	if int64(len(body)) > maxSize {
 		r.body, r.cut = body[:maxSize], true
 	}

@@ -85,6 +85,14 @@ func TestToldIsWhatIsSent(t *testing.T) {
 		{"[::1]", "", "[::1]"},
 		{"[fe80::1%lo]:81", "", "[fe80::1%lo]:81"},
 		{"[fe80::1%lo]:81", "[fe80::1%lo]:81", "[fe80::1%lo]:81"},
+		{"[::1%lo]", "", ""},
+		{"[::1%.example.com]", "", ""},
+		{"[fe80::1%.example.com]", "", ""},
+		{"[::ffff:169.254.169.254%.example.com]", "", ""},
+		{"[::ffff:169.254.169.254%lo]", "", ""},
+		{"[fe80::1%\"00]", "", ""},
+		{"[fe80::1%a b]", "", ""},
+		{"a.test", "[::1%lo]", ""},
 		{"a%2eb.test", "", ""},
 		{"%EF%BD%85vil.test", "a.test", ""},
 		{"a<b", "", ""},
@@ -126,7 +134,7 @@ func TestToldIsWhatIsSent(t *testing.T) {
 					o.Proxy = func(*http.Request) (*url.URL, error) { return url.Parse(srv.URL) }
 				}
 				c := New(gate.Hold(t.Context(), t.TempDir(), list), o)
-				defer c.CloseIdleConnections()
+				defer c.Close()
 				dialed := ""
 				c.http.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 					dialed = addr
@@ -172,7 +180,7 @@ func FuzzAccess(f *testing.F) {
 		}
 		list := Access("", u, header)
 		req := &http.Request{URL: u, Host: header}
-		if reach(gate.Hold(t.Context(), "", list), req) != nil {
+		if reach(gate.Hold(t.Context(), "", list), req, gate.Hold(t.Context(), "", list).Reach) != nil {
 			return
 		}
 		told := map[string]bool{}
@@ -247,7 +255,7 @@ func TestClientAsksTheGate(t *testing.T) {
 				list = Access(tt.declared, parse(t, tt.declared), "")
 			}
 			c := New(gate.Hold(t.Context(), t.TempDir(), list), Options{Proxy: tt.proxy, Redirect: follow, Timeout: 10 * time.Second})
-			defer c.CloseIdleConnections()
+			defer c.Close()
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tt.url, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -267,6 +275,39 @@ func TestClientAsksTheGate(t *testing.T) {
 				t.Errorf("%q, %v, want %q", b, err, tt.body)
 			}
 		})
+	}
+}
+
+// A call that is over holds on to nothing: neither its time limit, nor its context, which can be that
+// of a program that runs for days.
+func TestCloseEndsTheClock(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "x") }))
+	defer srv.Close()
+	c := New(gate.Free(false), Options{Redirect: follow, Timeout: time.Hour})
+	var clocks []*clock
+	for range 2 {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.clock.Err() != nil {
+			t.Error("the body is still to be read, and the clock has ended:", c.clock.Err())
+		}
+		clocks = append(clocks, c.clock)
+		resp.Body.Close()
+	}
+	if clocks[0].Err() == nil {
+		t.Error("the next request has not ended the one before")
+	}
+	c.Close()
+	for i, clock := range clocks {
+		if clock.Err() == nil || clock.timer.Stop() || clock.leave() {
+			t.Errorf("request %d still has its timer, or waits for the end of the call", i)
+		}
 	}
 }
 
@@ -318,7 +359,7 @@ func TestNoConnectionStaysOpen(t *testing.T) {
 			resp.Body.Close()
 			t.Fatal("the server answered")
 		}
-		client.CloseIdleConnections()
+		client.Close()
 		cancel()
 	}
 	for end := time.Now().Add(10 * time.Second); open.Load() > 0; time.Sleep(20 * time.Millisecond) {
@@ -346,6 +387,16 @@ func TestProxy(t *testing.T) {
 		{name: "Proxy_not_for_this_name", url: "http://a.example/", e: gate.Environ{"HTTP_PROXY=http://p.example", "no_proxy=b.example,a.example"}},
 		{name: "Proxy_not_for_this_computer", url: "http://127.0.0.1:8080/", e: gate.Environ{"HTTP_PROXY=http://p.example"}},
 		{name: "Proxy_in_a_web_server_fails", url: "http://a.example/", e: gate.Environ{"HTTP_PROXY=http://p.example", "REQUEST_METHOD=GET"}, fails: true},
+		{name: "Proxy_unreadable_fails", url: "http://a.example/", e: gate.Environ{"HTTP_PROXY=http://me:sec%ret@p.example"}, fails: true},
+		{name: "Proxy_unreadable_for_https_fails", url: "https://a.example/", e: gate.Environ{"https_proxy=me:sec%ret@p.example"}, fails: true},
+		{name: "Proxy_with_a_space_fails", url: "http://a.example/", e: gate.Environ{"HTTP_PROXY=http://me:sec ret@p.example"}, fails: true},
+		{name: "Proxy_with_one_slash_fails", url: "http://a.example/", e: gate.Environ{"HTTP_PROXY=http:/p.example:3128"}, fails: true},
+		{name: "Proxy_without_a_name_fails", url: "http://a.example/", e: gate.Environ{"HTTP_PROXY=http://me:secret@"}, fails: true},
+		{name: "Proxy_name_alone", url: "http://a.example/", e: gate.Environ{"HTTP_PROXY=me:secret@p.example:3128"}, want: "http://me:secret@p.example:3128"},
+		{name: "Proxy_with_an_empty_port", url: "http://a.example/", e: gate.Environ{"HTTP_PROXY=http://p.example:/"}, want: "http://p.example:/"},
+		{name: "Proxy_number_alone", url: "http://a.example/", e: gate.Environ{"HTTP_PROXY=192.0.2.1:3128"}, want: "http://192.0.2.1:3128"},
+		{name: "Proxy_unreadable_for_others", url: "http://a.example/", e: gate.Environ{"HTTPS_PROXY=http://me:sec%ret@p.example"}},
+		{name: "Proxy_unreadable_not_for_this_name", url: "http://a.example/", e: gate.Environ{"HTTP_PROXY=http://me:sec%ret@p.example", "NO_PROXY=a.example"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if runtime.GOOS == "windows" && tt.name == "Proxy_large_letters_first" {
@@ -358,6 +409,9 @@ func TestProxy(t *testing.T) {
 			}
 			if text != tt.want || (err != nil) != tt.fails {
 				t.Errorf("%q, error %v, want %q", text, err, tt.want)
+			}
+			if err != nil && strings.Contains(err.Error(), "sec") {
+				t.Errorf("the error shows the password: %v", err)
 			}
 		})
 	}

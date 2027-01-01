@@ -65,16 +65,6 @@ func TestHostEndsTheTime(t *testing.T) {
 	}
 }
 
-// untilStarted makes a call with more and more time, until a program could start in it: that can take
-// long on a busy computer.
-func untilStarted(call func(limit time.Duration) kap.Result) kap.Result {
-	for limit := 300 * time.Millisecond; ; limit *= 4 {
-		if res := call(limit); limit > time.Minute || !strings.Contains(res.Text, " before ") {
-			return res
-		}
-	}
-}
-
 // The limit of the program ended it, also if the time of the host is over before all output is there.
 func TestProgramLimitComesFirst(t *testing.T) {
 	t.Parallel()

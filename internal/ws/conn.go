@@ -276,10 +276,11 @@ func dial(ctx context.Context, g *gate.Gate, u *url.URL, headers []string, timeo
 	client := web.New(g, web.Options{Proxy: web.Proxy(g.Environ()), Redirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
 	resp, err := client.Do(req)
 	if err != nil {
+		client.Close() // or a handshake that hangs goes on without the request
 		return nil, httpget.NetErr(u.String(), timeout, err)
 	}
 	if resp.StatusCode != http.StatusSwitchingProtocols {
-		defer client.CloseIdleConnections()
+		defer client.Close()
 		defer func() { _ = resp.Body.Close() }()
 		return nil, refused(u, req, resp)
 	}
