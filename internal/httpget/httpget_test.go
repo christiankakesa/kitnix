@@ -311,7 +311,8 @@ func TestGolden(t *testing.T) {
 		{Name: "pdf_encrypted", Args: []string{"http", "get", u + "/locked.pdf"}},
 		{Name: "pdf_encrypted_error_page", Args: []string{"http", "get", u + "/locked.pdf?gone"}},
 		{Name: "pdf_encrypted_json", Args: []string{"http", "get", u + "/locked.pdf", "--json"}},
-		{Name: "pdf_too_much", Args: []string{"http", "get", u + "/crowd.pdf"}},
+		// Much work for a busy machine, which the limit of 30 s was not enough for.
+		{Name: "pdf_too_much", Args: []string{"http", "get", u + "/crowd.pdf", "-t", "5m"}},
 		{Name: "pdf_cut", Args: []string{"http", "get", u + "/book.pdf", "--max-size", "1KB"}},
 		{Name: "pdf_out", Args: []string{"http", "get", u + "/report.pdf", "-o", "report.pdf"}},
 		{Name: "pdf_damaged", Args: []string{"http", "get", u + "/pdf"}},

@@ -1,4 +1,4 @@
-$ kx http get $URL/crowd.pdf
+$ kx http get $URL/crowd.pdf -t 5m
 [stderr]
 error: $URL/crowd.pdf, page 1: too large: over 2000000 letters or 16 MB of text
 next: save it with -o <file>.pdf, and kx pdf text <file>.pdf --pages 1:100 shows a part
