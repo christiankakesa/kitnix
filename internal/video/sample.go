@@ -301,7 +301,8 @@ func runSample(ctx context.Context, may *gate.Gate, ffmpeg string, input []strin
 	werr := cmd.Wait()
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return nil, core.Errf(core.ExitTimeout, "raise --timeout, or sample a part with --from and --to", "ffmpeg did not finish in %s", timeout)
+		const less = "sample a part with --from and --to"
+		return nil, core.TimeErr("raise --timeout, or "+less, less, "ffmpeg did not finish in %s", timeout)
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
 	case werr != nil:

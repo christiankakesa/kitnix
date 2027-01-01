@@ -67,6 +67,7 @@ func TestNewErrors(t *testing.T) {
 		"missing folder": {kap.Options{Dir: ws + "/nope"}, []kap.Aspect{files.All()}, "nope"},
 		"a file":         {kap.Options{Dir: ws + "/a.go"}, []kap.Aspect{files.All()}, "is not a folder"},
 		"limit":          {kap.Options{Dir: ws, Limit: -1}, []kap.Aspect{files.All()}, "Limit is negative"},
+		"memory":         {kap.Options{Dir: ws, MaxMemory: -1}, []kap.Aspect{files.All()}, "MaxMemory is negative"},
 		"no aspect":      {kap.Options{Dir: ws}, nil, "no tools"},
 		"empty aspect":   {kap.Options{Dir: ws}, []kap.Aspect{{}}, "no tools"},
 		"zero byte":      {kap.Options{Dir: ws, Env: []string{"A=1", "B=2\x003"}}, []kap.Aspect{files.All()}, "Env: number 1 has a zero byte"},

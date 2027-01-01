@@ -35,6 +35,7 @@ type Call struct {
 	Name   string
 	Args   json.RawMessage
 	Access []Access
+	Later  bool
 }
 
 type Error struct {
@@ -51,9 +52,10 @@ func (e *Error) Unwrap() error
 type Kind string
 
 const (
-	Read  Kind = "read"
-	Write Kind = "write"
-	Run   Kind = "run"
+	Read    Kind = "read"
+	Write   Kind = "write"
+	Run     Kind = "run"
+	Network Kind = "network"
 )
 
 type Next struct {
@@ -62,11 +64,12 @@ type Next struct {
 }
 
 type Options struct {
-	Dir    string
-	Check  func(ctx context.Context, c Call) error
-	Limit  int
-	Env    []string
-	LogDir string
+	Dir       string
+	Check     func(ctx context.Context, c Call) error
+	Limit     int
+	Env       []string
+	LogDir    string
+	MaxMemory int64
 }
 
 type Result struct {
@@ -84,6 +87,10 @@ type Tool struct {
 	Schema      json.RawMessage
 	Description string
 }
+
+package kap/data
+
+func All() kap.Aspect
 
 package kap/files
 

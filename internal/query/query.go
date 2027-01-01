@@ -308,7 +308,7 @@ loop:
 		return nil, memoryErr(ctx, most)
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return nil, core.Errf(core.ExitTimeout, "narrow the query, or raise --timeout",
+		return nil, core.TimeErr("narrow the query, or raise --timeout", "narrow the query",
 			"query timed out after %s (%s so far)", o.Timeout, plural(out.Count, "result"))
 	}
 	out.Lines = em.finish()

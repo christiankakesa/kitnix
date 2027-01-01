@@ -20,6 +20,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/symbols"
 	"github.com/christiankakesa/kitnix/internal/tree"
 	"github.com/christiankakesa/kitnix/kap"
+	"github.com/christiankakesa/kitnix/kap/data"
 	"github.com/christiankakesa/kitnix/kap/files"
 	"github.com/christiankakesa/kitnix/kap/run"
 	kapsymbols "github.com/christiankakesa/kitnix/kap/symbols"
@@ -68,7 +69,7 @@ func repo(t *testing.T, links map[string]string) (root, ws string) {
 
 func box(t *testing.T, ws string, check func(context.Context, kap.Call) error) *kap.Box {
 	t.Helper()
-	b, err := kap.New(kap.Options{Dir: ws, Check: check, Env: []string{"PATH=" + filepath.Join(ws, "path")}}, files.All(), kapsymbols.All(), run.All())
+	b, err := kap.New(kap.Options{Dir: ws, Check: check, Env: []string{"PATH=" + filepath.Join(ws, "path")}}, files.All(), kapsymbols.All(), run.All(), data.All())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +140,9 @@ func TestNamed(t *testing.T) {
 			{"edit", `{"file": "a.go", "old": "TODO", "new_file": "P"}`}, {"edit", `{"edits": "@@@ create P\nx\n"}`}, {"edit", `{"edits": "@@@ create P/../q\nx\n"}`},
 			{"run", `{"cmd": ["P"]}`}, {"run", `{"cmd": ["./P", "x"]}`}, {"run", `{"cmd": ["P x"]}`}, {"run", `{"cmd": ["./a.go"], "cwd": "P"}`},
 			{"run", `{"cmd": ["tool"], "cwd": "P"}`}, {"run", `{"cmd": ["a.go"], "save": "P"}`}, {"run", `{"cmd": "P", "shell": true}`},
+			{"json", `{"file": "P", "query": "."}`}, {"yaml", `{"file": "P"}`}, {"csv", `{"file": "a.go", "query": "$p", "with": ["p=P"]}`},
+			{"pdf", `{"action": "text", "path": "P"}`}, {"http", `{"method": "get", "url": "http://127.0.0.1:1/", "out": "P"}`},
+			{"ws", `{"url": "ws://127.0.0.1:1/", "send": ["$f"], "rawfile": ["f=P"], "out": "P"}`},
 		} {
 			_, ws := repo(t, tt.links)
 			spy.Asked()

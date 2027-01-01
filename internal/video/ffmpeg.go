@@ -112,7 +112,7 @@ func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Durati
 		return stdout.Bytes(), nil
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return nil, core.Errf(core.ExitTimeout, "raise --timeout", "%s did not finish in %s", filepath.Base(path), timeout)
+		return nil, core.TimeErr("raise --timeout", "", "%s did not finish in %s", filepath.Base(path), timeout)
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()

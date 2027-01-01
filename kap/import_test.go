@@ -14,6 +14,7 @@ import (
 	"go/token"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,8 +24,12 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/net/websocket"
+
+	"github.com/christiankakesa/kitnix/internal/pdf/pdftest"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 	"github.com/christiankakesa/kitnix/kap"
+	"github.com/christiankakesa/kitnix/kap/data"
 	"github.com/christiankakesa/kitnix/kap/files"
 	"github.com/christiankakesa/kitnix/kap/run"
 	"github.com/christiankakesa/kitnix/kap/symbols"
@@ -86,11 +91,15 @@ func TestImports(t *testing.T) {
 		"kap/files":   "github.com/bmatcuk/doublestar/v4",
 		"kap/symbols": "github.com/bmatcuk/doublestar/v4 github.com/odvcencio/gotreesitter",
 		"kap/run":     "github.com/bmatcuk/doublestar/v4",
+		"kap/data": "github.com/bmatcuk/doublestar/v4 github.com/itchyny/gojq github.com/itchyny/timefmt-go" +
+			" go.yaml.in/yaml/v4 golang.org/x/net golang.org/x/text",
 	} {
 		for _, system := range systems {
 			want := want
 			if system == "windows" { // job objects, for the programs that are started
-				want += " golang.org/x/sys"
+				list := append(strings.Fields(want), "golang.org/x/sys")
+				slices.Sort(list)
+				want = strings.Join(list, " ")
 			}
 			var got []string
 			for _, d := range deps(t, system, pkg) {
@@ -113,13 +122,16 @@ func TestImports(t *testing.T) {
 // systems are those that the releases of kx are for.
 var systems = []string{"linux", "darwin", "windows"}
 
-type dep struct{ ImportPath, Module, Dir string }
+type dep struct {
+	ImportPath, Module, Dir string
+	Files                   []string
+}
 
 // deps lists the packages that pkg needs on a system, without those of Go.
 func deps(t *testing.T, system, pkg string) (list []dep) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "go", "list", "-deps",
-		"-f", `{{if not .Standard}}{{.ImportPath}}|{{with .Module}}{{.Path}}{{end}}|{{.Dir}}{{end}}`, "./"+pkg)
+		"-f", `{{if not .Standard}}{{.ImportPath}}|{{with .Module}}{{.Path}}{{end}}|{{.Dir}}|{{join .GoFiles " "}}{{end}}`, "./"+pkg)
 	cmd.Dir, cmd.Env = testutil.RepoRoot(), append(os.Environ(), "GOOS="+system, "CGO_ENABLED=0")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -128,8 +140,8 @@ func deps(t *testing.T, system, pkg string) (list []dep) {
 		t.Fatalf("go list: %v\n%s", err, stderr.String())
 	}
 	for line := range strings.Lines(string(out)) {
-		if f := strings.Split(strings.TrimSpace(line), "|"); len(f) == 3 {
-			list = append(list, dep{f[0], f[1], f[2]})
+		if f := strings.Split(strings.TrimSpace(line), "|"); len(f) == 4 {
+			list = append(list, dep{f[0], f[1], f[2], strings.Fields(f[3])})
 		}
 	}
 	if len(list) == 0 {
@@ -155,23 +167,17 @@ var ofTheProcess = map[string][]string{
 // TestLeavesTheHostAlone.
 func TestNothingChangesTheProcess(t *testing.T) {
 	t.Parallel()
-	seen := 0
-	dirs := map[string]bool{}
-	for _, pkg := range []string{"kap/files", "kap/symbols", "kap/run"} {
+	seen := map[string]bool{}
+	for _, pkg := range []string{"kap/files", "kap/symbols", "kap/run", "kap/data"} {
 		for _, d := range append(deps(t, "linux", pkg), deps(t, "windows", pkg)...) {
-			if d.Module == "golang.org/x/sys" || dirs[d.Dir] { // it is a list of what Windows has
+			if d.Module == "golang.org/x/sys" { // it is a list of what Windows has
 				continue
 			}
-			dirs[d.Dir] = true
-			names, err := filepath.Glob(filepath.Join(d.Dir, "*.go"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, name := range names {
-				if strings.HasSuffix(name, "_test.go") {
+			for _, name := range d.Files {
+				if name = filepath.Join(d.Dir, name); seen[name] {
 					continue
 				}
-				seen++
+				seen[name] = true
 				set := token.NewFileSet()
 				f, err := parser.ParseFile(set, name, nil, parser.SkipObjectResolution)
 				if err != nil {
@@ -201,15 +207,15 @@ func TestNothingChangesTheProcess(t *testing.T) {
 			}
 		}
 	}
-	if seen < 100 {
-		t.Errorf("only %d files read", seen)
+	if len(seen) < 100 {
+		t.Errorf("only %d files read", len(seen))
 	}
 }
 
 // A call of each tool leaves the logger, the folder and the environment as they are.
 func TestLeavesTheHostAlone(t *testing.T) {
 	_, ws := workspace(t)
-	b, err := kap.New(kap.Options{Dir: ws, Check: all}, files.All(), symbols.All(), run.All())
+	b, err := kap.New(kap.Options{Dir: ws, Check: all}, files.All(), symbols.All(), run.All(), data.All())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,10 +226,26 @@ func TestLeavesTheHostAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for name, text := range map[string]string{"a.json": `{"a": 1}`, "a.yaml": "a: 1\n", "a.csv": "a,b\n1,2\n"} {
+		if err := os.WriteFile(filepath.Join(ws, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, trailer := pdftest.Document([]pdftest.Page{{Content: pdftest.Text("Hello")}}, "")
+	if err := os.WriteFile(filepath.Join(ws, "a.pdf"), page.Classic(trailer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", goesTo("the server"))
+	mux.Handle("/ws", websocket.Server{Handler: func(c *websocket.Conn) { _, _ = io.Copy(c, c) }})
+	s := newSite(t, mux.ServeHTTP)
 	env, flags := os.Environ(), log.Flags()
 	calls := map[string]string{"read": `{"file": "a.go"}`, "search": `{"pattern": "TODO"}`, "tree": "", "symbols": "",
 		"edit": `{"file": "a.go", "old": "TODO", "new": "DONE"}`, "diff": `{"a": "a.go", "b": "sub/b.txt"}`,
-		"run": `{"cmd": "echo a", "shell": true, "cwd": "sub"}`}
+		"run":  `{"cmd": "echo a", "shell": true, "cwd": "sub"}`,
+		"json": `{"file": "a.json", "query": ".a"}`, "yaml": `{"file": "a.yaml", "query": ".a"}`, "csv": `{"file": "a.csv"}`,
+		"pdf": `{"action": "text", "path": "a.pdf"}`, "http": `{"method": "get", "url": "` + s.URL + `/to?u=/x"}`,
+		"ws": `{"url": "ws` + strings.TrimPrefix(s.URL, "http") + `/ws", "send": ["a"]}`}
 	for _, tool := range b.Tools() {
 		args, ok := calls[tool.Name]
 		if res := b.Do(t.Context(), tool.Name, []byte(args)); !ok || res.Exit > 1 {
@@ -241,7 +263,7 @@ func TestLeavesTheHostAlone(t *testing.T) {
 func TestAPI(t *testing.T) {
 	t.Parallel()
 	var api strings.Builder
-	for _, pkg := range []string{"kap", "kap/files", "kap/run", "kap/symbols"} {
+	for _, pkg := range []string{"kap", "kap/data", "kap/files", "kap/run", "kap/symbols"} {
 		names, err := filepath.Glob(filepath.Join(testutil.RepoRoot(), filepath.FromSlash(pkg), "*.go"))
 		if err != nil {
 			t.Fatal(err)

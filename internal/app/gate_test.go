@@ -57,7 +57,7 @@ var harmless = map[string][]string{
 	// No Version, which starts the tool.
 	"github.com/christiankakesa/kitnix/internal/exttool": strings.Fields("Access ErrBatch ErrNotFound FFmpeg FFprobe Find InOwnFolder Next Tool Whisper"),
 	// No Free and no Hold: a command uses the gate that it is given.
-	"github.com/christiankakesa/kitnix/internal/gate": strings.Fields("Access Environ ErrRefused Gate Kind Missing Network Read Run Write"),
+	"github.com/christiankakesa/kitnix/internal/gate": strings.Fields("Access Environ ErrRefused Gate Kind Missing Network NotAgreed Read Run Write"),
 }
 
 // closed are the other packages that a command with a gate may import. They open

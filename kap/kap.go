@@ -52,11 +52,31 @@
 //     Windows would log in there to look for it. But a folder on another computer can be in the
 //     PATH, and Options.Dir can be there.
 //
+// For a server, the Check sees the URL of the request, and no more:
+//
+//   - The name is not looked up before the Check has agreed, and its address is not told. It can be that
+//     of this computer or of one beside it.
+//   - To decide by the server, take the URL apart with net/url, and compare Scheme, Hostname() and
+//     Port(). The text of https://good.example.evil.example/ begins with https://good.example, too, and
+//     so does that of https://good.example@evil.example/. Hostname() can also be an address, and one of
+//     the local network can have a zone after it, as fe80::1%eth0, in which there is no dot.
+//   - If the server sends the call on to another one, the Check is asked again, with Call.Later. If the
+//     first server is on the internet, no other one can be at an address in the network of the user.
+//   - The headers that the call sets go to that other server, too. Cookies and Authorization do so only
+//     if it has the same name, whatever the port and also without TLS, or a name below it. Host does
+//     not, nor does the address that the call comes from.
+//   - A proxy in Options.Env gets the requests and looks up the names. It is not told, and that other
+//     server can then be in the network of the user if its URL has a name, and not an address.
+//
 // # The program that imports kap
 //
 // kap does not change the state of the process: its working folder, environment, signals or
 // logger. No panic leaves a call. On Windows, some processors do not let Go recover from the use
 // of a nil pointer: such a bug in a tool then ends the process.
+//
+// Some things are those of the process, whatever Options.Env says: the certificates that servers are
+// checked with, also by SSL_CERT_FILE and SSL_CERT_DIR, how names are looked up, and the time zone,
+// which a query can show with strflocaltime.
 //
 // The API can change in a minor version until 1.0, and not in a patch.
 package kap
@@ -67,6 +87,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/christiankakesa/kitnix/internal/aspect"
@@ -93,7 +114,8 @@ type Options struct {
 	// call: the model sees its text, with exit code 4, and does not learn whether a file exists. A
 	// call with wrong arguments fails before that. Calls that run at the same time ask at the
 	// same time. The call waits for the answer, also when its ctx ends: a Check that asks a
-	// person has to look at ctx itself.
+	// person has to look at ctx itself. A call is asked about again if a server sends it on to
+	// another one, which can be up to five times: see Call.Later.
 	//
 	// Without Check, a call can only read, and only inside of Dir.
 	Check func(ctx context.Context, c Call) error
@@ -103,26 +125,35 @@ type Options struct {
 	Limit int
 
 	// Env is the environment of the calls, in the form of os.Environ: what programs get, and
-	// where kap looks for them, in PATH, and for the temporary folder. nil is for DefaultEnv(), and
+	// where kap looks for them, in PATH, for the temporary folder, and for a proxy, in HTTPS_PROXY,
+	// HTTP_PROXY and NO_PROXY. If its address cannot be read, the calls that need it fail, and do not
+	// go past it. nil is for DefaultEnv(), which has no proxy, and
 	// an empty list that is not nil has nothing in it. Programs see all of it, and can show it to the
 	// model; what they can find out besides is in the documentation of the package. A path in it has to
 	// be absolute, or kap does not take it: also each one in PATH. The change of a variable in the
 	// process after New has no effect.
 	Env []string
 
-	// LogDir is the folder for the whole output of a program, if that is more than the model
-	// sees. A later call of the same Box can read it: that file is Inside. Logs of more than a week
+	// LogDir is the folder for the whole output of a program, and for all messages of ws, if that is
+	// more than the model sees. A later call of the same Box can read it: that file is Inside. Logs of more than a week
 	// are removed when another one is made. The folder has to exist. If LogDir is empty, they are in
 	// a folder kx-runs, among the temporary files of Env, or of the process if Env names no folder for
 	// them. The model sees the path. On Windows, a log in a folder on another computer is not Inside,
 	// unless Dir is there, too.
 	LogDir string
+
+	// MaxMemory is how many bytes a query or a PDF may take. 0 is for as many as in kx: 3 GB for a query, or
+	// what KX_MAX_MEMORY in Env says, and 1.5 GB for a PDF. Go cannot tell whose
+	// memory it is, so what the program itself takes in the meantime counts, too: one that
+	// takes much needs a higher limit, or its calls end with exit code 8.
+	MaxMemory int64
 }
 
 // Box is a set of tools with its settings. All its methods can be called at the same time.
 type Box struct {
 	dir      string
 	settings gate.Settings
+	memory   uint64
 	check    func(context.Context, Call) error
 	limit    int
 	tools    []Tool
@@ -131,7 +162,7 @@ type Box struct {
 
 // New makes a Box with the tools of the aspects.
 func New(o Options, aspects ...Aspect) (*Box, error) {
-	b := &Box{check: o.Check, limit: o.Limit, commands: map[string]*core.Command{}}
+	b := &Box{check: o.Check, limit: o.Limit, memory: uint64(max(0, o.MaxMemory)), commands: map[string]*core.Command{}}
 	if b.check == nil {
 		b.check = inside
 	}
@@ -140,6 +171,8 @@ func New(o Options, aspects ...Aspect) (*Box, error) {
 		return nil, errors.New("kap: Options.Dir is empty")
 	case o.Limit < 0:
 		return nil, errors.New("kap: Options.Limit is negative")
+	case o.MaxMemory < 0:
+		return nil, errors.New("kap: Options.MaxMemory is negative")
 	case o.Limit == 0:
 		b.limit = core.DefaultLimit
 	}
@@ -314,9 +347,13 @@ func (b *Box) run(ctx context.Context, name string, args []byte, whole bool) (o 
 		}
 		return core.Outcome{Stderr: core.RenderError(false, err), Code: err.Code}, nil
 	}
-	o = core.RunJSON(ctx, c, args, b.limit, core.Env{Dir: b.dir, Mode: core.ModeMCP, Whole: whole, Settings: b.settings,
+	o = core.RunJSON(ctx, c, args, b.limit, core.Env{Dir: b.dir, Mode: core.ModeMCP, Whole: whole, Settings: b.settings, MaxMemory: b.memory,
 		Check: func(ctx context.Context, g *gate.Gate) error {
 			cause = b.ask(ctx, name, args, g)
+			return cause
+		},
+		Later: func(ctx context.Context, list []gate.Access) error {
+			cause = b.tell(ctx, Call{Name: name, Args: slices.Clone(args), Later: true}, list)
 			return cause
 		}})
 	if o.Code == core.ExitTimeout || o.Code == core.ExitFailed {

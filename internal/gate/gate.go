@@ -82,6 +82,11 @@ type Gate struct {
 	// links, and whether it was let through. It is set before the first use.
 	Seen func(k Kind, target string, ok bool)
 
+	// Later, if set, asks the host about servers that another one sends the call to, while the
+	// call is under way: see GoOn. Without it, the call does not go there. It is set before the
+	// first use.
+	Later func(ctx context.Context, list []Access) error
+
 	free    bool
 	pipes   bool
 	given   string // the working folder
@@ -92,6 +97,10 @@ type Gate struct {
 	logs    *Logs
 	allowed []Access
 	infos   []fs.FileInfo // of allowed; nil for what does not exist
+	agreed  struct {
+		sync.Mutex
+		list []Access // by Later
+	}
 
 	folders sync.Map // targets of the folders met so far, by path
 	staged  sync.Map // the names of the temporary files that this gate made

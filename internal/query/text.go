@@ -78,7 +78,7 @@ func Text(ctx context.Context, e gate.Environ, src string, vars []Binding, next 
 		return "", memoryErr(ctx, most)
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return "", core.Errf(core.ExitTimeout, "narrow the expression, or raise --timeout", "%s: timed out", core.Quote(src))
+		return "", core.TimeErr("narrow the expression, or raise --timeout", "narrow the expression", "%s: timed out", core.Quote(src))
 	}
 	if err, failed := v.(error); failed {
 		return "", core.Errf(core.ExitFailed, next, "%s: %v", core.Quote(src), err)

@@ -5,6 +5,12 @@ tool edit
 tool diff
 tool symbols
 tool run
+tool json
+tool yaml
+tool csv
+tool pdf
+tool http
+tool ws
 a.go
 3: // TODO: more
 sub/b.txt
@@ -16,6 +22,10 @@ error: not outside of the folder
 a.go go, 4 lines
 4 func A() {}
 1 symbol in 1 file
+ok a.json: new file, 1 line
+in WORKSPACE
+42
+error: not outside of the folder
 1 left
 error: not outside of the folder
 [the key is ""]

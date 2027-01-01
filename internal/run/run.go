@@ -210,7 +210,7 @@ func Run(ctx context.Context, o Options) (*Outcome, error) {
 		case over && call.Err() != nil:
 			return nil, call.Err()
 		case over:
-			return nil, core.Errf(core.ExitTimeout, "raise --timeout", "the time was over before %s started", name)
+			return nil, core.TimeErr("raise --timeout", "", "the time was over before %s started", name)
 		}
 		var pe *fs.PathError
 		if errors.As(err, &pe) && pe.Path == cmd.Path { // which has no links if the call is held

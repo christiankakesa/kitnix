@@ -8,15 +8,18 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/christiankakesa/kitnix/internal/gate"
+	"github.com/christiankakesa/kitnix/internal/gate/web"
 )
 
 // The example of RFC 6455, section 1.3.
@@ -116,6 +119,57 @@ func TestEmptyMessages(t *testing.T) {
 	}
 	if _, err := c.next(); !errors.Is(err, errTooBig) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// A server that does not finish the handshake of TLS, or a proxy that hangs, leaves nothing behind.
+func TestHangingHandshakeLeavesNothing(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var open atomic.Int32
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			open.Add(1)
+			go func() {
+				defer open.Add(-1)
+				defer c.Close()
+				_, _ = io.Copy(io.Discard, c) // until the client ends it
+			}()
+		}
+	}()
+	dials := func() int {
+		b := make([]byte, 4<<20)
+		return strings.Count(string(b[:runtime.Stack(b, true)]), "net/http.(*Transport).dialConn(")
+	}
+	dir, own := t.TempDir(), gate.Environ{"HTTP_PROXY=socks5://" + ln.Addr().String()}
+	for _, tt := range []struct {
+		raw string
+		env gate.Environ
+	}{{"wss://" + ln.Addr().String(), gate.Environ{}}, {"ws://a.example", own}} {
+		u, err := url.Parse(tt.raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			g := gate.Settings{Environ: tt.env}.Hold(ctx, dir, web.Access(tt.raw, u, ""))
+			if _, err := dial(ctx, g, u, nil, time.Second, 1000); err == nil {
+				t.Errorf("%s: a connection", tt.raw)
+			}
+			cancel()
+		}
+	}
+	for end := time.Now().Add(10 * time.Second); open.Load() > 0 || dials() > 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d connections and %d dials are left", open.Load(), dials())
+		}
 	}
 }
 
