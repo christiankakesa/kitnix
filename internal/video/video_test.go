@@ -248,6 +248,19 @@ func TestTimeout(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(dir, ".kx-*")); len(left) > 0 {
 		t.Errorf("temporary files left: %v", left)
 	}
+
+	// sample reads what ffmpeg writes while it runs. With 1ns the time is over before it starts.
+	t.Setenv("KX_FFPROBE", write("ffprobe", `#!/bin/sh
+echo '{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":16,"height":16,"r_frame_rate":"25/1","avg_frame_rate":"25/1"}],"format":{"format_long_name":"fake","duration":"9"}}'
+`))
+	write("in.mp4", "x")
+	for _, limit := range []string{"1ns", "300ms"} {
+		o := testutil.Exec(t, app.Registry(), dir, "video", "sample", "in.mp4", "--rect", "0,0,8,8", "-t", limit)
+		want := "error: ffmpeg did not finish in " + limit + "\nnext: raise --timeout, or sample a part with --from and --to\n"
+		if o.Code != core.ExitTimeout || o.Stdout != "" || o.Stderr != want {
+			t.Errorf("sample -t %s: exit %d\n%s%s\nwant exit %d\n%s", limit, o.Code, o.Stdout, o.Stderr, core.ExitTimeout, want)
+		}
+	}
 }
 
 // flip makes flip.mkv: red for 1 s then blue for 1 s on its left half, white on

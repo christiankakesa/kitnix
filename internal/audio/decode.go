@@ -81,7 +81,8 @@ func (s *Source) Seconds() float64 {
 	return float64(s.Frames) / float64(s.Rate)
 }
 
-// Open opens an audio file. display names it in messages.
+// Open opens an audio file. display names it in messages. If the time of ctx is over, the error is
+// context.DeadlineExceeded: the caller knows the limit.
 func Open(ctx context.Context, g *gate.Gate, path, display string) (src *Source, err error) {
 	f, err := g.Open(path)
 	if err != nil {
@@ -103,7 +104,7 @@ func Open(ctx context.Context, g *gate.Gate, path, display string) (src *Source,
 		if err != nil {
 			_ = f.Close()
 			var ke *core.Error
-			if !errors.As(err, &ke) {
+			if !errors.As(err, &ke) && !errors.Is(err, context.DeadlineExceeded) {
 				err = core.Errf(core.ExitPrecondition, "", "%s: %v", display, err)
 			}
 		}
@@ -398,6 +399,9 @@ func openFFmpeg(ctx context.Context, g *gate.Gate, path, display, why string) (*
 	}
 	info, err := video.Probe(ctx, g, path, display)
 	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, ctx.Err() // err has the limit of ffprobe itself
+		}
 		return nil, err
 	}
 	var a *video.Stream
@@ -429,6 +433,9 @@ func openFFmpeg(ctx context.Context, g *gate.Gate, path, display, why string) (*
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, ctx.Err()
+		}
 		return nil, core.Errf(core.ExitFailed, "", "starting ffmpeg: %v", err)
 	}
 	br := bufio.NewReaderSize(out, 256<<10)

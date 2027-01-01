@@ -90,7 +90,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	src := paths[0]
 	s, err := Open(ctx, in.Gate, in.Path(src), src)
 	if err != nil {
-		return nil, err
+		return nil, runErr(in, src, err)
 	}
 	defer func() { _ = s.Close() }()
 	if s, err = measure(ctx, in.Gate, s, in.Path(src), src); err != nil {
@@ -125,6 +125,9 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 
 func runErr(in *core.Input, src string, err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
+		if in.Arg(0) == "info" { // it has no part
+			return core.TimeErr("raise --timeout", "", "stopped after %s", in.Duration("timeout"))
+		}
 		const less = "analyse a part with --from/--to"
 		return core.TimeErr("raise --timeout, or "+less, less, "stopped after %s", in.Duration("timeout"))
 	}
@@ -236,7 +239,9 @@ func info(call, ctx context.Context, in *core.Input, given []string) (*core.Resu
 	for _, f := range paths {
 		p := f.name
 		s, err := Open(ctx, in.Gate, f.path, p)
-		if err == nil {
+		if err != nil {
+			err = runErr(in, p, err)
+		} else {
 			m, merr := measure(ctx, in.Gate, s, f.path, p)
 			if merr == nil {
 				s = m

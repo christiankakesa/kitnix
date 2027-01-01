@@ -61,4 +61,15 @@ func TestInfoTimeoutKeepsTheRest(t *testing.T) {
 		!strings.Contains(o.Stderr, "error: stopped after 1s") {
 		t.Errorf("one file: exit %d\n%s%s", o.Code, o.Stdout, o.Stderr)
 	}
+	// The time is over before ffprobe ends, which has a limit of its own: 30 s.
+	for action, next := range map[string]string{"info": "raise --timeout\n", "silence": "raise --timeout, or analyse a part with --from/--to\n"} {
+		o := testutil.Exec(t, app.Registry(), dir, "audio", action, "slow.aac", "-t", "1ns")
+		if want := "error: stopped after 1ns\nnext: " + next; o.Code != core.ExitTimeout || o.Stdout != "" || o.Stderr != want {
+			t.Errorf("%s, no time: exit %d\n%s%s\nwant exit %d\n%s", action, o.Code, o.Stdout, o.Stderr, core.ExitTimeout, want)
+		}
+	}
+	o := testutil.Exec(t, app.Registry(), dir, "audio", "info", "tone.wav", "slow.aac", "-t", "1ns")
+	if o.Code != core.ExitTimeout || !strings.Contains(o.Stdout, "tone.wav: WAV") || !strings.Contains(o.Stdout, "slow.aac: stopped after 1ns\n") {
+		t.Errorf("two files, no time: exit %d\n%s%s", o.Code, o.Stdout, o.Stderr)
+	}
 }
