@@ -14,6 +14,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
@@ -216,7 +217,7 @@ func TestBatchTools(t *testing.T) {
 
 // Formats kx does not decode go through ffmpeg, and the output says so.
 func TestFFmpegFallback(t *testing.T) {
-	ff, err := exttool.Find(nil, exttool.FFmpeg)
+	ff, err := exttool.Find(gate.Free(false), exttool.FFmpeg)
 	if err != nil {
 		if os.Getenv("KX_REQUIRE_FFMPEG") == "1" {
 			t.Fatal("ffmpeg required here")

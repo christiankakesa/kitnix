@@ -68,6 +68,10 @@ type Access struct {
 	Inside bool
 	// Args are what the program gets, for Run.
 	Args []string
+	// Tool says that the program is ffmpeg, ffprobe or whisper.cpp, which kap itself starts for
+	// video and audio. Given is that name. Args is empty then, but the program does get arguments:
+	// kap writes them, and the files in them are those of the other Access.
+	Tool bool
 }
 
 // Call is a call that has not touched anything yet or, with Later, nothing of what it asks about.
@@ -121,7 +125,7 @@ func (b *Box) tell(ctx context.Context, c Call, list []gate.Access) error {
 		if !ok {
 			return fmt.Errorf("%s touches something that kap has no name for: %s", c.Name, a.Given)
 		}
-		c.Access = append(c.Access, Access{Kind: kind, Target: a.Target, Given: a.Given, Tree: a.Tree, Inside: a.Inside, Args: a.Args})
+		c.Access = append(c.Access, Access{Kind: kind, Target: a.Target, Given: a.Given, Tree: a.Tree, Inside: a.Inside, Args: a.Args, Tool: a.Tool})
 	}
 	return b.answer(ctx, c)
 }

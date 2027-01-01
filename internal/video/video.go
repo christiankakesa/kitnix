@@ -51,8 +51,8 @@ func Command() *core.Command {
 	}
 }
 
-// access is the media files, what is written, and the programs that do it. What a playlist
-// among the files names is not known before ffmpeg reads it.
+// access is the media files, what is written, and the programs that do it. For a call that is held,
+// ffmpeg opens no others: see oneFileFormats.
 func access(in *core.Input) []gate.Access {
 	action, paths, out := in.Arg(0), in.Args[1:], in.String("out")
 	list := in.Access(gate.Read, false, paths...)
@@ -218,7 +218,7 @@ func same(in *core.Input, a, b string) bool {
 }
 
 func transcode(ctx context.Context, in *core.Input, action, src string) (*core.Result, error) {
-	ffmpeg, err := findTool(in.Environ, exttool.FFmpeg)
+	ffmpeg, err := findTool(in.Gate, exttool.FFmpeg)
 	if err != nil {
 		return nil, err
 	}

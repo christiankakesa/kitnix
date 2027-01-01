@@ -25,6 +25,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/pdf/pdftest"
 	"github.com/christiankakesa/kitnix/internal/psd/psdtest"
 	"github.com/christiankakesa/kitnix/internal/testutil"
@@ -81,7 +82,7 @@ func TestHostIsLeftAlone(t *testing.T) {
 		}
 		// The call must get to the work of the command.
 		want := core.ExitOK
-		if _, err := exttool.Find(nil, exttool.FFprobe); c.Name == "video" && err != nil {
+		if _, err := exttool.Find(gate.Free(false), exttool.FFprobe); c.Name == "video" && err != nil {
 			want = core.ExitToolMissing
 		}
 		if o := testutil.Exec(t, app.Registry(), "", append([]string{c.Name}, args...)...); o.Code != want {

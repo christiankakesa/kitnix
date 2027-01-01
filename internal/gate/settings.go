@@ -105,26 +105,51 @@ func (g *Gate) FindProgram(dir, name string) (string, error) {
 	case g.free || runtime.GOOS != "windows": // elsewhere no path leads to another computer by itself
 		return g.environ.FindProgram(dir, name)
 	}
-	return g.environ.find(dir, name, func(path string) error {
-		if !g.starts.have(filepath.VolumeName(path)) {
-			return fsx.ErrOtherComputer
+	return g.environ.find(dir, name, g.near)
+}
+
+// IsProgram returns nil if the file at path can be started. It has this very name, also on Windows.
+// As with FindProgram, a gate that holds asks no other computer.
+func (g *Gate) IsProgram(path string) error {
+	if g == nil {
+		return refused("find", path)
+	}
+	if !g.free && runtime.GOOS == "windows" {
+		if err := g.near(path); err != nil {
+			return err
 		}
-		at, link, err := g.place(path)
-		if link || err != nil {
-			at, err = g.volumes.target(path)
-		}
-		if err == nil && !g.starts.have(filepath.VolumeName(at)) {
-			err = fsx.ErrOtherComputer
-		}
-		return err
-	})
+	}
+	st, err := os.Stat(path)
+	if err == nil && (st.IsDir() || runtime.GOOS != "windows" && st.Mode()&0o111 == 0) {
+		err = &fs.PathError{Op: "start", Path: path, Err: fs.ErrPermission}
+	}
+	return err
+}
+
+// near returns fsx.ErrOtherComputer if path leads to another computer than those that a program
+// can be on, and other errors if it leads nowhere.
+func (g *Gate) near(path string) error {
+	if !g.starts.have(filepath.VolumeName(path)) {
+		return fsx.ErrOtherComputer
+	}
+	at, link, err := g.place(path)
+	if link || err != nil {
+		at, err = g.volumes.target(path)
+	}
+	if err == nil && !g.starts.have(filepath.VolumeName(at)) {
+		err = fsx.ErrOtherComputer
+	}
+	return err
 }
 
 // pathVolumes are the folders of other computers in the PATH. The program that set it has
 // chosen them, as a person does for a shell, so they can be looked at.
-func (e Environ) pathVolumes() (list volumes) {
-	for _, dir := range filepath.SplitList(e.Get("PATH")) {
-		if v := filepath.VolumeName(dir); fsx.OtherComputer(v) {
+func (e Environ) pathVolumes() volumes { return others(filepath.SplitList(e.Get("PATH"))) }
+
+// others are the folders of other computers that the paths are in.
+func others(paths []string) (list volumes) {
+	for _, path := range paths {
+		if v := filepath.VolumeName(path); fsx.OtherComputer(v) {
 			list = append(list, v)
 		}
 	}

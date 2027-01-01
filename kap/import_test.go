@@ -12,6 +12,8 @@ import (
 	"go/parser"
 	"go/printer"
 	"go/token"
+	"image"
+	"image/color"
 	"io"
 	"log"
 	"net/http"
@@ -27,10 +29,12 @@ import (
 	"golang.org/x/net/websocket"
 
 	"github.com/christiankakesa/kitnix/internal/pdf/pdftest"
+	"github.com/christiankakesa/kitnix/internal/psd/psdtest"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 	"github.com/christiankakesa/kitnix/kap"
 	"github.com/christiankakesa/kitnix/kap/data"
 	"github.com/christiankakesa/kitnix/kap/files"
+	"github.com/christiankakesa/kitnix/kap/media"
 	"github.com/christiankakesa/kitnix/kap/run"
 	"github.com/christiankakesa/kitnix/kap/symbols"
 )
@@ -42,17 +46,13 @@ func TestHost(t *testing.T) {
 	t.Parallel()
 	dir, root := t.TempDir(), testutil.RepoRoot()
 	_, ws := workspace(t)
-	var goLine string
+	// As after go mod tidy, it names all modules. Otherwise go asks the network for some that nobody needs.
 	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	for line := range strings.Lines(string(mod)) {
-		if strings.HasPrefix(line, "go ") {
-			goLine = strings.TrimSpace(line)
-		}
-	}
+	_, rest, _ := strings.Cut(string(mod), "\n")
 	sum, err2 := os.ReadFile(filepath.Join(root, "go.sum"))
 	host, err3 := os.ReadFile(filepath.Join("testdata", "host", "main.go"))
 	if err := errors.Join(err, err2, err3,
-		os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/host\n\n"+goLine+"\n\nrequire "+strings.TrimSuffix(module, "/")+" v0.0.0\n\nreplace "+
+		os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/host\n"+rest+"\nrequire "+strings.TrimSuffix(module, "/")+" v0.0.0\n\nreplace "+
 			strings.TrimSuffix(module, "/")+" => "+strings.TrimSpace(quote(root))+"\n"), 0o600),
 		os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o600), os.WriteFile(filepath.Join(dir, "main.go"), host, 0o600)); err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestHost(t *testing.T) {
 		program += ".exe"
 	}
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", program, ".")
-	build.Dir, build.Env = dir, append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off", "CGO_ENABLED=0")
+	build.Dir, build.Env = dir, append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "GOWORK=off", "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -93,18 +93,21 @@ func TestImports(t *testing.T) {
 		"kap/run":     "github.com/bmatcuk/doublestar/v4",
 		"kap/data": "github.com/bmatcuk/doublestar/v4 github.com/itchyny/gojq github.com/itchyny/timefmt-go" +
 			" go.yaml.in/yaml/v4 golang.org/x/net golang.org/x/text",
+		"kap/media": "github.com/HugoSmits86/nativewebp github.com/bmatcuk/doublestar/v4 github.com/icza/bitio github.com/jfreymuth/oggvorbis" +
+			" github.com/kolesa-team/go-webp/v2 github.com/mewkiz/flac github.com/mewkiz/pkg github.com/mewpkg/term github.com/tphakala/go-mp3" +
+			" github.com/tphakala/go-opus github.com/tphakala/simd golang.org/x/image golang.org/x/sys golang.org/x/text",
 	} {
 		for _, system := range systems {
 			want := want
 			if system == "windows" { // job objects, for the programs that are started
 				list := append(strings.Fields(want), "golang.org/x/sys")
 				slices.Sort(list)
-				want = strings.Join(list, " ")
+				want = strings.Join(slices.Compact(list), " ")
 			}
 			var got []string
 			for _, d := range deps(t, system, pkg) {
 				name := d.ImportPath
-				if name == module+"internal/app" || name == module+"internal/mcpserver" || name == module+"internal/script" {
+				if slices.Contains(strings.Fields("app mcpserver script doctor"), strings.TrimPrefix(name, module+"internal/")) {
 					t.Errorf("%s needs %s", pkg, name)
 				}
 				if d.Module != "" && !strings.HasPrefix(name, module) {
@@ -168,7 +171,7 @@ var ofTheProcess = map[string][]string{
 func TestNothingChangesTheProcess(t *testing.T) {
 	t.Parallel()
 	seen := map[string]bool{}
-	for _, pkg := range []string{"kap/files", "kap/symbols", "kap/run", "kap/data"} {
+	for _, pkg := range []string{"kap/files", "kap/symbols", "kap/run", "kap/data", "kap/media"} {
 		for _, d := range append(deps(t, "linux", pkg), deps(t, "windows", pkg)...) {
 			if d.Module == "golang.org/x/sys" { // it is a list of what Windows has
 				continue
@@ -198,6 +201,12 @@ func TestNothingChangesTheProcess(t *testing.T) {
 						if d.Module == "github.com/odvcencio/gotreesitter" && s.Sel.Name == "Stderr" {
 							return true // it writes there if a variable for its own tests says so, GOT_DEBUG_EXTERNAL_BINDING
 						}
+						if d.Module == "github.com/mewkiz/flac" && s.Sel.Name == "Printf" {
+							return true // for some sample rates, which the documentation of kap/media says
+						}
+						if d.Module == "github.com/kolesa-team/go-webp/v2" && s.Sel.Name == "SetMemoryLimit" {
+							return true // with -1, which only asks
+						}
 						if ok && slices.Contains(from[x.Name], s.Sel.Name) {
 							t.Errorf("%s: %s.%s", set.Position(s.Pos()), x.Name, s.Sel.Name)
 						}
@@ -215,7 +224,7 @@ func TestNothingChangesTheProcess(t *testing.T) {
 // A call of each tool leaves the logger, the folder and the environment as they are.
 func TestLeavesTheHostAlone(t *testing.T) {
 	_, ws := workspace(t)
-	b, err := kap.New(kap.Options{Dir: ws, Check: all}, files.All(), symbols.All(), run.All(), data.All())
+	b, err := kap.New(kap.Options{Dir: ws, Check: all}, files.All(), symbols.All(), run.All(), data.All(), media.All())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,29 +235,34 @@ func TestLeavesTheHostAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, text := range map[string]string{"a.json": `{"a": 1}`, "a.yaml": "a: 1\n", "a.csv": "a,b\n1,2\n"} {
+	for name, text := range map[string]string{"a.json": `{"a": 1}`, "a.yaml": "a: 1\n", "a.csv": "a,b\n1,2\n", "a.wav": string(wav()),
+		"a.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"/>`} {
 		if err := os.WriteFile(filepath.Join(ws, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	page, trailer := pdftest.Document([]pdftest.Page{{Content: pdftest.Text("Hello")}}, "")
-	if err := os.WriteFile(filepath.Join(ws, "a.pdf"), page.Classic(trailer), 0o600); err != nil {
+	red := psdtest.Fill(image.Rect(0, 0, 4, 4), color.NRGBA{R: 255, A: 255})
+	if err := errors.Join(os.WriteFile(filepath.Join(ws, "a.pdf"), page.Classic(trailer), 0o600), os.WriteFile(filepath.Join(ws, "a.psd"), psdtest.File(4, 4, []psdtest.Layer{{Name: "red", Image: red}}, red), 0o600)); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", goesTo("the server"))
 	mux.Handle("/ws", websocket.Server{Handler: func(c *websocket.Conn) { _, _ = io.Copy(c, c) }})
 	s := newSite(t, mux.ServeHTTP)
+	programs := media.Programs(t.Context(), nil)
 	env, flags := os.Environ(), log.Flags()
 	calls := map[string]string{"read": `{"file": "a.go"}`, "search": `{"pattern": "TODO"}`, "tree": "", "symbols": "",
 		"edit": `{"file": "a.go", "old": "TODO", "new": "DONE"}`, "diff": `{"a": "a.go", "b": "sub/b.txt"}`,
 		"run":  `{"cmd": "echo a", "shell": true, "cwd": "sub"}`,
 		"json": `{"file": "a.json", "query": ".a"}`, "yaml": `{"file": "a.yaml", "query": ".a"}`, "csv": `{"file": "a.csv"}`,
 		"pdf": `{"action": "text", "path": "a.pdf"}`, "http": `{"method": "get", "url": "` + s.URL + `/to?u=/x"}`,
-		"ws": `{"url": "ws` + strings.TrimPrefix(s.URL, "http") + `/ws", "send": ["a"]}`}
+		"ws":  `{"url": "ws` + strings.TrimPrefix(s.URL, "http") + `/ws", "send": ["a"]}`,
+		"img": `{"action": "info", "path": ["."]}`, "psd": `{"action": "export", "path": "a.psd", "out": "a.png"}`, "audio": `{"action": "info", "path": ["a.wav"]}`,
+		"svg": `{"action": "render", "path": "a.svg", "out": "b.png"}`, "video": `{"action": "probe", "path": "a.wav"}`}
 	for _, tool := range b.Tools() {
 		args, ok := calls[tool.Name]
-		if res := b.Do(t.Context(), tool.Name, []byte(args)); !ok || res.Exit > 1 {
+		if res := b.Do(t.Context(), tool.Name, []byte(args)); !ok || res.Exit > 1 && (tool.Name != "video" || programs[1].Err == nil) {
 			t.Errorf("%s: exit %d, %s", tool.Name, res.Exit, res.Text)
 		}
 		now, err := os.Getwd()
@@ -263,7 +277,7 @@ func TestLeavesTheHostAlone(t *testing.T) {
 func TestAPI(t *testing.T) {
 	t.Parallel()
 	var api strings.Builder
-	for _, pkg := range []string{"kap", "kap/data", "kap/files", "kap/run", "kap/symbols"} {
+	for _, pkg := range []string{"kap", "kap/data", "kap/files", "kap/media", "kap/run", "kap/symbols"} {
 		names, err := filepath.Glob(filepath.Join(testutil.RepoRoot(), filepath.FromSlash(pkg), "*.go"))
 		if err != nil {
 			t.Fatal(err)

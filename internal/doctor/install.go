@@ -23,6 +23,7 @@ import (
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // asset is one pinned download. Kind "gz" is a single gzipped executable
@@ -129,8 +130,8 @@ func install(ctx context.Context, in *core.Input) (*core.Result, error) {
 		plan = append(plan, fmt.Sprintf("  %s  %s  sha256 %s", a.URL, fsx.HumanSize(a.Size), a.SHA256[:16]+"…"))
 	}
 	for _, t := range []exttool.Tool{exttool.FFmpeg, exttool.FFprobe} {
-		if p, err := exttool.Find(nil, t); err == nil && !strings.HasPrefix(p, dir) {
-			plan = append(plan, fmt.Sprintf("note: kx now uses %s %s; after this it uses the %s in %s", p, exttool.Version(ctx, nil, t, p), src.Version, dir))
+		if p, err := exttool.Find(gate.Free(false), t); err == nil && !strings.HasPrefix(p, dir) {
+			plan = append(plan, fmt.Sprintf("note: kx now uses %s %s; after this it uses the %s in %s", p, exttool.Version(ctx, gate.Free(false), t, p), src.Version, dir))
 		}
 	}
 	if !in.Bool("yes") {

@@ -11,6 +11,7 @@ type Access struct {
 	Tree   bool
 	Inside bool
 	Args   []string
+	Tool   bool
 }
 
 type Aspect struct {
@@ -95,6 +96,19 @@ func All() kap.Aspect
 package kap/files
 
 func All() kap.Aspect
+
+package kap/media
+
+func All() kap.Aspect
+
+type Program struct {
+	Name    string
+	Path    string
+	Version string
+	Err     error
+}
+
+func Programs(ctx context.Context, env []string) []Program
 
 package kap/run
 

@@ -58,6 +58,10 @@ func (g *Gate) Command(ctx context.Context, dir, name string, args ...string) (*
 // exttool found. The arguments are not compared, since they are kx's own and depend on what
 // is in the files: see Access.Tool. Every file among them must come from PathFor, Output or
 // TempFolder.
+//
+// If the gate holds, the program starts in its own folder, and not in that of the call: some load code
+// from there, as whisper.cpp does, and the call can have written it. It is started by the file behind the
+// links, since on Windows and macOS a program takes the folder of the link for its own.
 func (g *Gate) Tool(ctx context.Context, path string, args ...string) (*Cmd, error) {
 	dir := ""
 	if g != nil && !g.free {
@@ -81,6 +85,9 @@ func (g *Gate) command(ctx context.Context, dir, name string, args []string, too
 		var err error
 		if at, in, uncertain, err = g.started(dir, name, args, tool); err != nil {
 			return nil, err
+		}
+		if tool {
+			dir = in
 		}
 	}
 	cmd := &Cmd{Cmd: exec.CommandContext(ctx, name, args...)} // it looks for the program itself
@@ -125,18 +132,24 @@ func (g *Gate) command(ctx context.Context, dir, name string, args []string, too
 // started looks for a program that a gate which holds is to start. at is its target, and in that
 // of its folder. uncertain says why it cannot be started, if the system may find something there
 // all the same that nobody was told. err is for one that was not declared, and for one on
-// another computer, where nobody looks.
+// another computer, where nobody looks. For a tool, at is the file behind the links, and in its folder.
 func (g *Gate) started(dir, name string, args []string, tool bool) (at, in string, uncertain, err error) {
 	path, missing := g.FindProgram(dir, name)
 	at, file, nowhere := g.volumes.program(path)
 	ok := slices.ContainsFunc(g.allowed, func(a Access) bool {
 		return a.Kind == Run && a.Target == at && a.file == file && a.Tool == tool && (tool || slices.Equal(a.Args, args))
 	})
+	if tool && (IsBatch(at) || IsBatch(file)) {
+		ok = false
+	}
 	if g.see(Run, at, ok); !ok {
 		return "", "", nil, refused("start", name)
 	}
+	if tool {
+		at, dir = file, filepath.Dir(file)
+	}
 	in, astray := g.volumes.target(cmp.Or(dir, "."))
-	if dir != g.given || in != g.dir { // else it is where every call starts its programs
+	if !tool && (dir != g.given || in != g.dir) { // else it is where every call starts its programs
 		if ok := g.lets(Read, in, false); !ok {
 			g.see(Read, in, false)
 			return "", "", nil, refused("chdir", dir)
@@ -171,7 +184,8 @@ func misread(name string) bool {
 }
 
 // IsBatch reports whether Windows has cmd run the file. That takes an argument for a part of a command
-// line, and not always for one argument. Elsewhere there are none.
+// line, and not always for one argument. So no gate that holds starts one as a Tool, of which the host
+// does not see the arguments. Elsewhere there are none.
 func IsBatch(file string) bool {
 	ext := filepath.Ext(strings.TrimRight(file, ". ")) // Windows leaves these out
 	return runtime.GOOS == "windows" && (strings.EqualFold(ext, ".bat") || strings.EqualFold(ext, ".cmd"))
