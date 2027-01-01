@@ -5,10 +5,8 @@
 package mcpserver
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -259,22 +257,7 @@ func stillRunning(ctx context.Context, req *mcp.CallToolRequest, every time.Dura
 func handler(c *core.Command, limit int, every time.Duration) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		defer stillRunning(ctx, req, every)()
-		params := map[string]any{}
-		if len(req.Params.Arguments) > 0 {
-			dec := json.NewDecoder(bytes.NewReader(req.Params.Arguments))
-			dec.UseNumber()
-			if err := dec.Decode(&params); err != nil {
-				return errResult(core.UsageErr("pass the arguments as a JSON object", "bad arguments: %v", err)), nil
-			}
-		}
-		in, err := core.ParseParams(c, params)
-		if err != nil {
-			return errResult(err), nil
-		}
-		if params["limit"] == nil {
-			in.Limit = limit
-		}
-		out := core.RunInput(ctx, in, core.Env{Mode: core.ModeMCP})
+		out := core.RunJSON(ctx, c, req.Params.Arguments, limit, core.Env{Mode: core.ModeMCP})
 		text := out.Stdout + out.Stderr
 		// Text only, never structuredContent: Claude Code gives the model
 		// the structured part instead of the text when both are present,
@@ -284,9 +267,4 @@ func handler(c *core.Command, limit int, every time.Duration) mcp.ToolHandler {
 		res.IsError = out.Code > core.ExitNoMatch
 		return res, nil
 	}
-}
-
-func errResult(err error) *mcp.CallToolResult {
-	return &mcp.CallToolResult{IsError: true,
-		Content: []mcp.Content{&mcp.TextContent{Text: core.RenderError(false, err)}}}
 }

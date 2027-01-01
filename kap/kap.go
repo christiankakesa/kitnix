@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package kap gives the tools of kx, the Kitnix Aspect Primitives, to a Go program that
+// works with a language model: the same tools, texts and limits as kx mcp has, without a second
+// program to start.
+//
+//	box, err := kap.New(kap.Options{Dir: workspace, Check: ask}, files.All(), symbols.All())
+//	res := box.Do(ctx, "search", []byte(`{"pattern": "TODO"}`))
+//
+// The tools are in packages of their own, such as kap/files: a program pays only for those
+// that it imports.
+//
+// # The check
+//
+// Before a call touches anything, Options.Check is told what it will touch, and can refuse
+// it. The call is then held to that list. This is a check of what a model asks for, and
+// not a sandbox:
+//
+//   - A program that runs at the same time can put something else in the place of a file, between
+//     the check and the opening.
+//   - A hard link to a file outside looks like any other file.
+//   - Ignore files such as .gitignore are read without a question, also those above the folder of
+//     a call, and those that are links to another place. They decide which names are shown, and
+//     nothing of them is shown.
+//   - If a file is missing, the answer can have the names of others in its folder that are like
+//     it: if the folder is in Options.Dir, or was allowed with all that is in it.
+//
+// # The program that imports kap
+//
+// kap does not change the state of the process: its working folder, environment, signals or
+// logger. No panic leaves a call. On Windows, some processors do not let Go recover from the use
+// of a nil pointer: such a bug in a tool then ends the process.
+//
+// The API can change in a minor version until 1.0, and not in a patch.
+package kap
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/christiankakesa/kitnix/internal/aspect"
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/gate"
+)
+
+// Aspect is a group of tools, from a package such as kap/files.
+type Aspect struct{ commands []*core.Command }
+
+func init() {
+	aspect.New = func(commands ...*core.Command) any { return Aspect{commands} }
+}
+
+// Options are the settings of a Box.
+type Options struct {
+	// Dir is the folder of the calls: relative paths start there. It is required, and has to
+	// exist. New looks once where it leads, so later changes of the working folder of the
+	// process, or of a link in Dir, do not matter. If a link takes the place of the folder itself,
+	// or of one above it, all calls are refused.
+	Dir string
+
+	// Check is asked once for each call, before it touches anything. An error refuses the
+	// call: the model sees its text, with exit code 4, and does not learn whether a file exists. A
+	// call with wrong arguments fails before that. Calls that run at the same time ask at the
+	// same time. The call waits for the answer, also when its ctx ends: a Check that asks a
+	// person has to look at ctx itself.
+	//
+	// Without Check, a call can only read, and only inside of Dir.
+	Check func(ctx context.Context, c Call) error
+
+	// Limit is how many lines or items a call shows that does not say it itself.
+	// 0 is for 200, as in kx. Text has no more than about 32 KiB, whatever the limit is.
+	Limit int
+}
+
+// Box is a set of tools with its settings. All its methods can be called at the same time.
+type Box struct {
+	dir      string
+	check    func(context.Context, Call) error
+	limit    int
+	tools    []Tool
+	commands map[string]*core.Command
+}
+
+// New makes a Box with the tools of the aspects.
+func New(o Options, aspects ...Aspect) (*Box, error) {
+	b := &Box{check: o.Check, limit: o.Limit, commands: map[string]*core.Command{}}
+	if b.check == nil {
+		b.check = inside
+	}
+	switch {
+	case o.Dir == "":
+		return nil, errors.New("kap: Options.Dir is empty")
+	case o.Limit < 0:
+		return nil, errors.New("kap: Options.Limit is negative")
+	case o.Limit == 0:
+		b.limit = core.DefaultLimit
+	}
+	var err error
+	if b.dir, err = gate.Folder(o.Dir); err != nil {
+		return nil, fmt.Errorf("kap: Options.Dir: %w", err)
+	}
+	if st, err := os.Stat(b.dir); err != nil {
+		return nil, fmt.Errorf("kap: Options.Dir: %w", err)
+	} else if !st.IsDir() {
+		return nil, fmt.Errorf("kap: Options.Dir: %s is not a folder", b.dir)
+	}
+	for _, a := range aspects {
+		for _, c := range a.commands {
+			if b.commands[c.Name] != nil {
+				return nil, fmt.Errorf("kap: two aspects have the tool %s", c.Name)
+			}
+			t, err := describe(c, b.limit)
+			if err != nil {
+				return nil, err
+			}
+			b.commands[c.Name], b.tools = c, append(b.tools, t)
+		}
+	}
+	if len(b.tools) == 0 {
+		return nil, errors.New("kap: no tools: New needs an aspect, such as files.All()")
+	}
+	return b, nil
+}
+
+// Result is what a call gives a model.
+type Result struct {
+	// Text is for the model, also if the call failed. It is what kx mcp sends, and can change
+	// with each version: a program takes Data.
+	Text string
+	// Exit is the exit code of kx: 0, or 1 if nothing was found or what diff compares is not the
+	// same, and more if the call failed.
+	Exit int
+	// Cut says that lines or items are left out of Text. For a long line that is shown in part
+	// it is false: Text says that by itself.
+	Cut bool
+	// Next is the call for the next page, or nil. It can be nil when Cut is true, as for a folder
+	// of tree with too many entries: then Text says how to see more.
+	Next *Next
+}
+
+// Next is a call that continues another one.
+type Next struct {
+	Name string
+	Args json.RawMessage
+}
+
+// Do calls a tool for a model. args is a JSON object, or empty. There is no error beside
+// the Result: what went wrong is in Text, for the model to see. If ctx ends, the call stops
+// what it started and returns; the encoding of a large image, for example, comes to its end first.
+// A ctx that is nil never ends.
+func (b *Box) Do(ctx context.Context, name string, args []byte) Result {
+	o, _ := b.run(ctx, name, args, false)
+	r := Result{Text: o.Stdout + o.Stderr, Exit: o.Code, Cut: o.Cut}
+	if o.Next != nil {
+		r.Next = &Next{Name: o.Next.Name, Args: o.Next.Args}
+	}
+	return r
+}
+
+// Error is what went wrong in a call for Data.
+type Error struct {
+	Exit    int    // the exit code of kx, or 0 if only a part of the data is missing
+	Message string // what went wrong
+	Next    string // what to do next, in words for a model; can be empty
+	err     error
+}
+
+func (e *Error) Error() string { return e.Message }
+
+// Unwrap is the error of the Check that refused the call, or that of the context that ended it.
+func (e *Error) Unwrap() error { return e.err }
+
+// Data calls a tool for the program itself, and returns the data that kx has with --json:
+// all of it, unless args has a limit or an offset. An *Error says that the call failed or that
+// the data is not complete, and data can come with it. That nothing was found is no error.
+//
+// Some tools leave things out all the same, and the data says it: tree has a depth and a number
+// of entries for each folder, and search leaves out files that are too large. Paths of a call for
+// search or symbols that are missing or cannot be read are in the data, too, under skipped: there
+// is no error as long as one of the others can be read.
+func (b *Box) Data(ctx context.Context, name string, args []byte) ([]byte, error) {
+	o, cause := b.run(ctx, name, args, true)
+	var r struct {
+		Exit    int             `json:"exit"`
+		Data    json.RawMessage `json:"data"`
+		Partial string          `json:"partial"`
+		Notes   []string        `json:"notes"`
+		Error   *struct {
+			Message string `json:"message"`
+			Next    string `json:"next"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(o.Stdout), &r); err != nil {
+		return nil, &Error{Exit: core.ExitUsage, Message: name + " has no data for these arguments", err: err}
+	}
+	switch e := (&Error{Exit: o.Code, err: cause}); {
+	case r.Error != nil:
+		e.Message, e.Next = r.Error.Message, r.Error.Next
+		return nil, e
+	case r.Partial != "":
+		e.Message = "the data is not complete: " + r.Partial
+		return r.Data, e
+	case o.Code > core.ExitNoMatch:
+		e.Message = fmt.Sprintf("%s ended with exit code %d", name, o.Code)
+		if len(r.Notes) > 0 {
+			e.Message += ": " + strings.Join(r.Notes, "; ")
+		}
+		return r.Data, e
+	}
+	return r.Data, nil
+}
+
+// DataAs is Data, decoded into a T as json.Unmarshal does.
+func DataAs[T any](ctx context.Context, b *Box, name string, args []byte) (T, error) {
+	var v T
+	data, err := b.Data(ctx, name, args)
+	if len(data) > 0 {
+		if bad := json.Unmarshal(data, &v); bad != nil {
+			return v, errors.Join(err, fmt.Errorf("kap: the data of %s: %w", name, bad))
+		}
+	}
+	return v, err
+}
+
+// run runs one call. cause is the error of the host behind the outcome, if there is one.
+//
+//nolint:contextcheck // a nil one has nothing to inherit from
+func (b *Box) run(ctx context.Context, name string, args []byte, whole bool) (o core.Outcome, cause error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	c := b.commands[name]
+	if c == nil {
+		err := core.UsageErr("use one of these: "+strings.Join(b.names(), ", "), "there is no tool named %q", name)
+		if whole {
+			return core.Outcome{Stdout: core.RenderError(true, err), Code: err.Code}, nil
+		}
+		return core.Outcome{Stderr: core.RenderError(false, err), Code: err.Code}, nil
+	}
+	o = core.RunJSON(ctx, c, args, b.limit, core.Env{Dir: b.dir, Mode: core.ModeMCP, Whole: whole,
+		Check: func(ctx context.Context, g *gate.Gate) error {
+			cause = b.ask(ctx, name, args, g)
+			return cause
+		}})
+	if o.Code == core.ExitTimeout || o.Code == core.ExitFailed {
+		cause = ctx.Err()
+	}
+	return o, cause
+}

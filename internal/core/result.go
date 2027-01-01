@@ -162,7 +162,7 @@ func (r *Result) incomplete() bool {
 // --max-per-file in search: it is what the pages show. Not for a script: it can
 // read pages until one is empty. Without any item the command says so itself.
 func pastEnd(in *Input, p *Page) []string {
-	if p == nil || in.Offset <= 0 || p.Total == 0 || p.Start < p.Total || in.Mode == ModeScript {
+	if p == nil || in.Offset <= 0 || p.Total == 0 || p.Start < p.Total || in.Unbounded() {
 		return nil
 	}
 	return []string{fmt.Sprintf("--offset %d is past the end; %s to show: %d", in.Offset, p.Unit, p.Total)}
@@ -231,7 +231,7 @@ func renderJSON(in *Input, r *Result) Outcome {
 	if _, err := json.Marshal(data); err != nil {
 		data = finite(data)
 	}
-	if in.Mode != ModeScript {
+	if !in.Unbounded() {
 		data, cut = boundJSON(data, r.width())
 	}
 	out := jsonOK{OK: true, Truncated: r.incomplete() || cut != "", Exit: r.Exit, Data: data}

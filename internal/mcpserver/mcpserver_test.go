@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -28,6 +29,9 @@ import (
 	"github.com/christiankakesa/kitnix/internal/mcpserver"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 	"github.com/christiankakesa/kitnix/internal/tooldesc"
+	"github.com/christiankakesa/kitnix/kap"
+	"github.com/christiankakesa/kitnix/kap/files"
+	"github.com/christiankakesa/kitnix/kap/symbols"
 )
 
 func connect(t *testing.T) *mcp.ClientSession {
@@ -182,7 +186,10 @@ var durations = regexp.MustCompile(`\b\d+(\.\d+)?(ns|µs|ms|s)\b`)
 // error status, for every command. A new command fails here until it has a
 // case.
 func TestSameOutputAsCLI(t *testing.T) {
-	dir := testutil.Sample(t)
+	dir, err := filepath.EvalSymlinks(testutil.Sample(t))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, f := range []string{"data/package.json", "data/ci.yml", "data/sales.csv", "img/plain.png", "audio/tone.wav", "svg/badge.svg"} {
 		b, err := os.ReadFile(filepath.Join(testutil.RepoRoot(), "testdata", f))
 		if err != nil {
@@ -251,7 +258,12 @@ func TestSameOutputAsCLI(t *testing.T) {
 		{"eval", map[string]any{"code": "fmt.Println(40 + 2)"}, []string{"eval", "fmt.Println(40 + 2)"}},
 	}
 	covered := map[string]bool{"mcp": true}
-	for _, c := range cases {
+	type answer struct {
+		text   string
+		failed bool
+	}
+	answers := make([]answer, len(cases))
+	for i, c := range cases {
 		covered[c.tool] = true
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: c.tool, Arguments: c.args})
 		if err != nil {
@@ -265,10 +277,54 @@ func TestSameOutputAsCLI(t *testing.T) {
 		if res.IsError != (want.Code > core.ExitNoMatch) {
 			t.Errorf("kx %s: MCP error %v, CLI exit %d", strings.Join(c.cli, " "), res.IsError, want.Code)
 		}
+		answers[i] = answer{text(res), res.IsError}
 	}
 	for _, n := range app.Registry().Names() {
 		if !covered[n] {
 			t.Errorf("command %s has no CLI/MCP parity case", n)
+		}
+	}
+	// Package kap gives the same, wherever the program that imports it is.
+	t.Chdir(t.TempDir())
+	box, err := kap.New(kap.Options{Dir: dir, Check: func(context.Context, kap.Call) error { return nil }}, files.All(), symbols.All())
+	if err != nil {
+		t.Fatal(err)
+	}
+	same := map[string]bool{}
+	for i, c := range cases {
+		if !slices.ContainsFunc(box.Tools(), func(tool kap.Tool) bool { return tool.Name == c.tool }) {
+			continue
+		}
+		same[c.tool] = true
+		args, err := json.Marshal(c.args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := box.Do(ctx, c.tool, args)
+		if got, want := durations.ReplaceAllString(res.Text, "D"), durations.ReplaceAllString(answers[i].text, "D"); got != want || res.Exit > 1 != answers[i].failed {
+			t.Errorf("%s %s: kap differs from MCP, exit %d\n--- mcp\n%s--- kap\n%s", c.tool, args, res.Exit, want, got)
+		}
+	}
+	tools, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range box.Tools() {
+		if !same[tool.Name] {
+			t.Errorf("no case for %s", tool.Name)
+		}
+		i := slices.IndexFunc(tools.Tools, func(m *mcp.Tool) bool { return m.Name == tool.Name })
+		if i < 0 || tools.Tools[i].Description != tool.Description {
+			t.Errorf("%s: another description than in MCP: %s", tool.Name, tool.Description)
+			continue
+		}
+		var got any
+		schema, err := json.Marshal(tools.Tools[i].InputSchema)
+		if err := errors.Join(err, json.Unmarshal(tool.Schema, &got)); err != nil {
+			t.Fatal(err)
+		}
+		if again, err := json.Marshal(got); err != nil || string(again) != string(schema) {
+			t.Errorf("%s: another schema than in MCP, %v:\n%s\n%s", tool.Name, err, again, schema)
 		}
 	}
 }

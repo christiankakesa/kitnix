@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package kap_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"go/ast"
+	"go/doc"
+	"go/format"
+	"go/parser"
+	"go/printer"
+	"go/token"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/christiankakesa/kitnix/internal/testutil"
+)
+
+const module = "github.com/christiankakesa/kitnix/"
+
+// A program in a module of its own builds with kap, without the build tags of kx, and works.
+func TestHost(t *testing.T) {
+	t.Parallel()
+	dir, root := t.TempDir(), testutil.RepoRoot()
+	_, ws := workspace(t)
+	var goLine string
+	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	for line := range strings.Lines(string(mod)) {
+		if strings.HasPrefix(line, "go ") {
+			goLine = strings.TrimSpace(line)
+		}
+	}
+	sum, err2 := os.ReadFile(filepath.Join(root, "go.sum"))
+	host, err3 := os.ReadFile(filepath.Join("testdata", "host", "main.go"))
+	if err := errors.Join(err, err2, err3,
+		os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/host\n\n"+goLine+"\n\nrequire "+strings.TrimSuffix(module, "/")+" v0.0.0\n\nreplace "+
+			strings.TrimSuffix(module, "/")+" => "+strings.TrimSpace(quote(root))+"\n"), 0o600),
+		os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o600), os.WriteFile(filepath.Join(dir, "main.go"), host, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(dir, "host")
+	if runtime.GOOS == "windows" {
+		program += ".exe"
+	}
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", program, ".")
+	build.Dir, build.Env = dir, append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off", "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	out, err := exec.CommandContext(t.Context(), program, ws).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	testutil.Golden(t, "host", strings.ReplaceAll(testutil.Mask(string(out)), filepath.ToSlash(ws), "WORKSPACE"))
+	if text, err := os.ReadFile(filepath.Join(ws, "a.go")); err != nil || !strings.Contains(string(text), "// DONE: more") {
+		t.Errorf("the file has %q, %v", text, err)
+	}
+}
+
+func quote(s string) string {
+	b, _ := json.Marshal(filepath.ToSlash(s)) //nolint:errchkjson // a string
+	return string(b)
+}
+
+// What a program pays for: with the tools for files, one small library.
+func TestImports(t *testing.T) {
+	t.Parallel()
+	for pkg, want := range map[string]string{
+		"kap":         "github.com/bmatcuk/doublestar/v4",
+		"kap/files":   "github.com/bmatcuk/doublestar/v4",
+		"kap/symbols": "github.com/bmatcuk/doublestar/v4 github.com/odvcencio/gotreesitter",
+	} {
+		var got []string
+		for _, d := range deps(t, pkg) {
+			name := d.ImportPath
+			if name == module+"internal/app" || name == module+"internal/mcpserver" || name == module+"internal/script" {
+				t.Errorf("%s needs %s", pkg, name)
+			}
+			if d.Module != "" && !strings.HasPrefix(name, module) {
+				got = append(got, d.Module)
+			}
+		}
+		slices.Sort(got)
+		if s := strings.Join(slices.Compact(got), " "); s != want {
+			t.Errorf("%s needs %s, want %s", pkg, s, want)
+		}
+	}
+}
+
+type dep struct{ ImportPath, Module, Dir string }
+
+// deps lists the packages that pkg needs, without those of Go.
+func deps(t *testing.T, pkg string) (list []dep) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "go", "list", "-deps",
+		"-f", `{{if not .Standard}}{{.ImportPath}}|{{with .Module}}{{.Path}}{{end}}|{{.Dir}}{{end}}`, "./"+pkg)
+	cmd.Dir = testutil.RepoRoot()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list: %v\n%s", err, stderr.String())
+	}
+	for line := range strings.Lines(string(out)) {
+		if f := strings.Split(strings.TrimSpace(line), "|"); len(f) == 3 {
+			list = append(list, dep{f[0], f[1], f[2]})
+		}
+	}
+	if len(list) == 0 {
+		t.Fatalf("no packages for %s", pkg)
+	}
+	return list
+}
+
+// ofTheProcess are the functions that change what belongs to the whole program.
+var ofTheProcess = map[string][]string{
+	"os":            strings.Fields("Setenv Unsetenv Clearenv Chdir Exit Stdin Stdout Stderr"),
+	"os/signal":     strings.Fields("Notify NotifyContext Ignore Reset"),
+	"log":           strings.Fields("SetOutput SetFlags SetPrefix Default Fatal Fatalf Fatalln Print Printf Println Panic Panicf Panicln"),
+	"log/slog":      strings.Fields("SetDefault"),
+	"runtime/debug": strings.Fields("SetGCPercent SetMemoryLimit SetMaxStack SetMaxThreads SetPanicOnFault SetTraceback SetCrashOutput"),
+	"syscall":       strings.Fields("Setenv Unsetenv Clearenv Chdir Exit Umask Setrlimit Setpriority"),
+	"net/http":      strings.Fields("DefaultClient DefaultTransport DefaultServeMux Handle HandleFunc"),
+}
+
+// No tool names one of these, and neither does a library. What the calls do is in
+// TestLeavesTheHostAlone.
+func TestNothingChangesTheProcess(t *testing.T) {
+	t.Parallel()
+	seen := 0
+	for _, pkg := range []string{"kap/files", "kap/symbols"} {
+		for _, d := range deps(t, pkg) {
+			names, err := filepath.Glob(filepath.Join(d.Dir, "*.go"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range names {
+				if strings.HasSuffix(name, "_test.go") {
+					continue
+				}
+				seen++
+				set := token.NewFileSet()
+				f, err := parser.ParseFile(set, name, nil, parser.SkipObjectResolution)
+				if err != nil {
+					t.Fatal(err)
+				}
+				from := map[string][]string{}
+				for _, i := range f.Imports {
+					p := strings.Trim(i.Path.Value, `"`)
+					as := p[strings.LastIndex(p, "/")+1:]
+					if i.Name != nil {
+						as = i.Name.Name
+					}
+					from[as] = ofTheProcess[p]
+				}
+				ast.Inspect(f, func(n ast.Node) bool {
+					if s, ok := n.(*ast.SelectorExpr); ok {
+						x, ok := s.X.(*ast.Ident)
+						if d.Module == "github.com/odvcencio/gotreesitter" && s.Sel.Name == "Stderr" {
+							return true // it writes there if a variable for its own tests says so, GOT_DEBUG_EXTERNAL_BINDING
+						}
+						if ok && slices.Contains(from[x.Name], s.Sel.Name) {
+							t.Errorf("%s: %s.%s", set.Position(s.Pos()), x.Name, s.Sel.Name)
+						}
+					}
+					return true
+				})
+			}
+		}
+	}
+	if seen < 100 {
+		t.Errorf("only %d files read", seen)
+	}
+}
+
+// A call of each tool leaves the logger, the folder and the environment as they are.
+func TestLeavesTheHostAlone(t *testing.T) {
+	_, ws := workspace(t)
+	b := box(t, ws, all)
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, flags := os.Environ(), log.Flags()
+	calls := map[string]string{"read": `{"file": "a.go"}`, "search": `{"pattern": "TODO"}`, "tree": "", "symbols": "",
+		"edit": `{"file": "a.go", "old": "TODO", "new": "DONE"}`, "diff": `{"a": "a.go", "b": "sub/b.txt"}`}
+	for _, tool := range b.Tools() {
+		args, ok := calls[tool.Name]
+		if res := b.Do(t.Context(), tool.Name, []byte(args)); !ok || res.Exit > 1 {
+			t.Errorf("%s: exit %d, %s", tool.Name, res.Exit, res.Text)
+		}
+		now, err := os.Getwd()
+		if err != nil || now != dir || !slices.Equal(os.Environ(), env) || log.Writer() != io.Writer(&logged) || log.Flags() != flags || logged.Len() > 0 {
+			t.Errorf("%s changed the process: folder %s, %v; log %q", tool.Name, now, err, logged.String())
+		}
+	}
+}
+
+// The public names are a promise: the golden file shows each change of them. None may have an
+// internal type, which no other program could name.
+func TestAPI(t *testing.T) {
+	t.Parallel()
+	var api strings.Builder
+	for _, pkg := range []string{"kap", "kap/files", "kap/symbols"} {
+		names, err := filepath.Glob(filepath.Join(testutil.RepoRoot(), filepath.FromSlash(pkg), "*.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		set := token.NewFileSet()
+		var parsed []*ast.File
+		internal := map[string]bool{} // the names of the imports that other programs cannot have
+		for _, name := range names {
+			if strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			f, err := parser.ParseFile(set, name, nil, parser.ParseComments)
+			if err != nil {
+				t.Fatal(err)
+			}
+			parsed = append(parsed, f)
+			for _, i := range f.Imports {
+				if p := strings.Trim(i.Path.Value, `"`); strings.Contains(p, "/internal/") {
+					internal[p[strings.LastIndex(p, "/")+1:]] = true
+				}
+			}
+		}
+		p, err := doc.NewFromFiles(set, parsed, module+pkg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		api.WriteString("package " + pkg + "\n")
+		show := func(d ast.Decl) {
+			ast.Inspect(d, func(n ast.Node) bool {
+				if s, ok := n.(*ast.SelectorExpr); ok {
+					if x, ok := s.X.(*ast.Ident); ok && internal[x.Name] {
+						t.Errorf("%s: public, with the internal type %s.%s", set.Position(s.Pos()), x.Name, s.Sel.Name)
+					}
+				}
+				return true
+			})
+			var b bytes.Buffer
+			if err := printer.Fprint(&b, set, d); err != nil {
+				t.Fatal(err)
+			}
+			text, err := format.Source(regexp.MustCompile(`\n\s*\n`).ReplaceAll(b.Bytes(), []byte("\n")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			api.WriteString("\n" + string(text) + "\n")
+		}
+		consts := func(list []*doc.Value) {
+			for _, v := range list {
+				show(bare(v.Decl))
+			}
+		}
+		funcs := func(list []*doc.Func) {
+			for _, f := range list {
+				f.Decl.Body, f.Decl.Doc = nil, nil
+				show(f.Decl)
+			}
+		}
+		consts(slices.Concat(p.Consts, p.Vars))
+		funcs(p.Funcs)
+		for _, typ := range p.Types {
+			show(bare(typ.Decl))
+			consts(slices.Concat(typ.Consts, typ.Vars))
+			funcs(slices.Concat(typ.Funcs, typ.Methods))
+		}
+		api.WriteString("\n")
+	}
+	testutil.Golden(t, "api", api.String())
+}
+
+// bare is a declaration without its comments.
+func bare(d *ast.GenDecl) *ast.GenDecl {
+	ast.Inspect(d, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.GenDecl:
+			n.Doc = nil
+		case *ast.TypeSpec:
+			n.Doc, n.Comment = nil, nil
+		case *ast.ValueSpec:
+			n.Doc, n.Comment = nil, nil
+		case *ast.Field:
+			n.Doc, n.Comment = nil, nil
+		}
+		return true
+	})
+	return d
+}

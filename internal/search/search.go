@@ -206,7 +206,7 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		go func() {
 			defer wg.Done()
 			for j := range work {
-				if err := core.Guard("kx search", func() { results[j.idx] = scanFile(j, o, pre) }); err != nil {
+				if err := core.Guard("kx search", func() { results[j.idx] = scanFile(ctx, j, o, pre) }); err != nil {
 					results[j.idx] = scanResult{status: scanError, err: err}
 				}
 			}
@@ -358,7 +358,8 @@ func (j job) content(g *gate.Gate) (data []byte, status scanStatus, err error) {
 	return data, scanOK, nil
 }
 
-func scanFile(j job, o Options, pre *regexp.Regexp) scanResult {
+// When ctx ends it stops with what it has: the caller looks, too.
+func scanFile(ctx context.Context, j job, o Options, pre *regexp.Regexp) scanResult {
 	data, status, err := j.content(o.Gate)
 	if status != scanOK {
 		return scanResult{status: status, err: err}
@@ -366,7 +367,7 @@ func scanFile(j job, o Options, pre *regexp.Regexp) scanResult {
 	if fsx.IsBinary(data) {
 		return scanResult{status: scanBinary}
 	}
-	if pre != nil && !pre.Match(withoutCR(data)) {
+	if pre != nil && !anyMatch(ctx, pre, withoutCR(data), 1<<20) {
 		return scanResult{}
 	}
 	lines := bytes.Split(data, []byte("\n"))
@@ -375,6 +376,9 @@ func scanFile(j job, o Options, pre *regexp.Regexp) scanResult {
 	}
 	r := &FileResult{Path: j.display}
 	for i, l := range lines {
+		if i%256 == 0 && ctx.Err() != nil { // not for each line: all workers ask the same one
+			break
+		}
 		l = bytes.TrimSuffix(l, []byte("\r"))
 		if o.Only {
 			r.addEach(l, i+1, o)
@@ -408,6 +412,22 @@ func scanFile(j job, o Options, pre *regexp.Regexp) scanResult {
 		return scanResult{}
 	}
 	return scanResult{file: r}
+}
+
+// anyMatch is pre.Match in parts of whole lines with size bytes or more, since nothing can
+// stop a match that has begun. A match of the pattern is in one line, and so in one part.
+func anyMatch(ctx context.Context, pre *regexp.Regexp, data []byte, size int) bool {
+	for len(data) > size && ctx.Err() == nil {
+		end := bytes.IndexByte(data[size:], '\n')
+		if end < 0 {
+			break
+		}
+		if pre.Match(data[:size+end+1]) {
+			return true
+		}
+		data = data[size+end+1:]
+	}
+	return ctx.Err() == nil && pre.Match(data)
 }
 
 // addEach adds each match in a line, without the empty ones that a pattern such

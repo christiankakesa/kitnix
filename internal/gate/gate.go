@@ -136,6 +136,13 @@ func Hold(ctx context.Context, dir string, list []Access) *Gate {
 	return g
 }
 
+// Folder is the real path of a folder, as Gate.Dir gives it.
+func Folder(dir string) (string, error) { return target(dir) }
+
+// Dir is the working folder of the call without links, as Inside compares it. It is empty for
+// one that leads nowhere, and for a gate that lets everything through.
+func (g *Gate) Dir() string { return g.dir }
+
 // Accesses is what the gate was given to let through, with the targets. It is empty for
 // a gate that lets everything through, and for one whose call ended too early, see Hold.
 func (g *Gate) Accesses() []Access {

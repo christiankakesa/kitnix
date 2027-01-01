@@ -3,7 +3,9 @@
 package core
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,7 +32,7 @@ type Env struct {
 	Stdin io.Reader
 	Dir   string
 	Mode  Mode
-	Whole bool // the caller wants all the data, see Input.WholeData
+	Whole bool // the caller is a program and wants all the data, see Input.WholeData
 	// MaxMemory is how many bytes a query or a PDF may take, see MaxMemory;
 	// 0: what the command allows by itself. The conditions of kx ws (--until,
 	// --wait-for) have no limit but its --timeout.
@@ -71,6 +73,49 @@ func Exec(ctx context.Context, reg *Registry, argv []string, env Env) Outcome {
 		return errOutcome(jsonOut, err)
 	}
 	return RunInput(ctx, in, env)
+}
+
+// RunJSON runs a command with the arguments that a model sent, a JSON object with
+// the flags by name and _ for -, or nothing. limit is for a call without one of its
+// own. With env.Whole the outcome is JSON, errors included.
+// It never panics: a panic becomes exit 10.
+func RunJSON(ctx context.Context, cmd *Command, args []byte, limit int, env Env) (out Outcome) {
+	crash := Guard("kx "+cmd.Name, func() {
+		params := map[string]any{}
+		if len(args) > 0 {
+			dec := json.NewDecoder(bytes.NewReader(args))
+			dec.UseNumber()
+			err := dec.Decode(&params)
+			if err == nil {
+				if _, end := dec.Token(); !errors.Is(end, io.EOF) {
+					err = errors.New("there is more after the object")
+				}
+			}
+			if err != nil {
+				out = errOutcome(env.Whole, UsageErr("pass the arguments as a JSON object", "bad arguments: %v", err))
+				return
+			}
+		}
+		if env.Whole {
+			if params == nil { // the arguments were null
+				params = map[string]any{}
+			}
+			params["json"] = true
+		}
+		in, err := ParseParams(cmd, params)
+		if err != nil {
+			out = errOutcome(env.Whole, err)
+			return
+		}
+		if params["limit"] == nil {
+			in.Limit = limit
+		}
+		out = RunInput(ctx, in, env)
+	})
+	if crash != nil {
+		return errOutcome(env.Whole, crash)
+	}
+	return out
 }
 
 // RunInput runs a parsed input and renders the outcome.
@@ -125,8 +170,12 @@ func open(ctx context.Context, in *Input, env Env) (*gate.Gate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, Errf(ExitTimeout, "", "stopped before the start: %v", err)
 	}
-	if err := env.Check(ctx, g); err != nil {
-		return nil, &Error{Code: ExitPrecondition, Msg: err.Error(), Err: err}
+	refused := env.Check(ctx, g)
+	if err := ctx.Err(); err != nil { // the check can have waited for a person, and ended with ctx
+		return nil, Errf(ExitTimeout, "", "stopped before the start: %v", err)
+	}
+	if refused != nil {
+		return nil, &Error{Code: ExitPrecondition, Msg: refused.Error(), Err: refused}
 	}
 	return g, nil
 }

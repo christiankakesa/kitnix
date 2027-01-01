@@ -452,7 +452,7 @@ func render(in *core.Input, files []*File, problems []string, links *fsx.LinksOu
 		start, end = 0, len(items)
 	}
 	res := &core.Result{}
-	if in.JSON && in.Mode != core.ModeScript { // a script gets it all
+	if in.JSON && !in.Unbounded() { // a script gets it all
 		// Symbols are lists inside a list of files: only a page that fits has
 		// an end that can be told.
 		size, limit := 4096, end
