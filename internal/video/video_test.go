@@ -33,8 +33,8 @@ import (
 // means these tests ran.
 func needFFmpeg(t *testing.T) string {
 	t.Helper()
-	ff, err1 := exttool.Find(nil, exttool.FFmpeg)
-	_, err2 := exttool.Find(nil, exttool.FFprobe)
+	ff, err1 := exttool.Find(gate.Free(false), exttool.FFmpeg)
+	_, err2 := exttool.Find(gate.Free(false), exttool.FFprobe)
 	if err1 != nil || err2 != nil {
 		if os.Getenv("KX_REQUIRE_FFMPEG") == "1" {
 			t.Fatal("ffmpeg and ffprobe are required here (KX_REQUIRE_FFMPEG=1)")
@@ -485,7 +485,7 @@ func TestToolsAtHome(t *testing.T) {
 		t.Skip("uses shell scripts")
 	}
 	ff := needFFmpeg(t)
-	probe, err := exttool.Find(nil, exttool.FFprobe)
+	probe, err := exttool.Find(gate.Free(false), exttool.FFprobe)
 	if err != nil {
 		t.Fatal(err)
 	}

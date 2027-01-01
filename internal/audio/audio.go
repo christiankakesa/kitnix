@@ -71,7 +71,7 @@ func access(in *core.Input) []gate.Access {
 }
 
 func run(ctx context.Context, in *core.Input) (*core.Result, error) {
-	action, paths := in.Arg(0), in.Args[1:]
+	action, paths, call := in.Arg(0), in.Args[1:], ctx
 	if d := in.Duration("timeout"); d > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, d)
@@ -79,7 +79,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	}
 	switch action {
 	case "info":
-		return info(ctx, in, paths)
+		return info(call, ctx, in, paths)
 	case "silence", "wave", "spectro", "transcribe":
 	default:
 		return nil, core.UsageErr("actions: info, silence, wave, spectro, transcribe", "unknown action %q", action)
@@ -212,7 +212,8 @@ func expand(ctx context.Context, in *core.Input, paths []string, links *fsx.Link
 	return files, skipped, folders, err
 }
 
-func info(ctx context.Context, in *core.Input, given []string) (*core.Result, error) {
+// info tells of each file. ctx ends with the time limit, and call with the whole call.
+func info(call, ctx context.Context, in *core.Input, given []string) (*core.Result, error) {
 	links := in.LinksOut(given)
 	paths, skipped, folders, err := expand(ctx, in, given, links)
 	if err != nil {
@@ -253,7 +254,9 @@ func info(ctx context.Context, in *core.Input, given []string) (*core.Result, er
 			if errors.As(err, &ke) && ke.Code == core.ExitTimeout {
 				late++
 				msg = p + ": " + msg
-				if ctx.Err() != nil { // not the limit of ffprobe itself
+				if call.Err() != nil {
+					msg = p + ": stopped before the end"
+				} else if ctx.Err() != nil { // not the limit of ffprobe itself
 					msg = p + ": stopped after " + in.Duration("timeout").String()
 				}
 			}
@@ -298,7 +301,10 @@ func info(ctx context.Context, in *core.Input, given []string) (*core.Result, er
 		if folders {
 			fewer = "lower --limit"
 		}
-		res.Notes = append(res.Notes, fmt.Sprintf("the time was up for %d of %d files. next: raise --timeout, or %s", late, len(paths), fewer))
+		if call.Err() == nil { // else the call has less time than the limit says
+			fewer = "raise --timeout, or " + fewer
+		}
+		res.Notes = append(res.Notes, fmt.Sprintf("the time was up for %d of %d files. next: %s", late, len(paths), fewer))
 	}
 	for _, s := range skipped {
 		res.Footer = append(res.Footer, "skipped: "+s)

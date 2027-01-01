@@ -52,6 +52,20 @@
 //     Windows would log in there to look for it. But a folder on another computer can be in the
 //     PATH, and Options.Dir can be there.
 //
+// The tools video and audio start ffmpeg, ffprobe and whisper.cpp. The Check sees each of these that is
+// there and may be needed, with Access.Tool:
+//
+//   - kap gives them only files that the Check was told of, and a temporary folder of its own. Some files make
+//     ffmpeg open others, such as playlists, whatever their name is. These are refused: the model can name
+//     the files in them. This goes by the source of ffmpeg and by tests, and ffmpeg itself keeps to it.
+//   - They read files that the model has chosen, with all the mistakes that they may have. Keep them up to date.
+//   - A whisper.cpp that is built for Core ML, OpenVINO or Vitis AI also opens files beside the model, whose
+//     names begin with the same word. For OpenVINO, it can make a folder there.
+//   - They start in their own folder, and not in Options.Dir, where the model can put a library for them
+//     to load. If a link leads to one, the file behind it is started, so a script does not see the name
+//     of the link. A batch file in the place of one of them is not started.
+//   - What is said above of Options.Env, and of the end of a call, is true of them, too.
+//
 // For a server, the Check sees the URL of the request, and no more:
 //
 //   - The name is not looked up before the Check has agreed, and its address is not told. It can be that
@@ -145,7 +159,8 @@ type Options struct {
 	// MaxMemory is how many bytes a query or a PDF may take. 0 is for as many as in kx: 3 GB for a query, or
 	// what KX_MAX_MEMORY in Env says, and 1.5 GB for a PDF. Go cannot tell whose
 	// memory it is, so what the program itself takes in the meantime counts, too: one that
-	// takes much needs a higher limit, or its calls end with exit code 8.
+	// takes much needs a higher limit, or its calls end with exit code 8. Pictures have limits of their
+	// own, which are not changed by this: 100 megapixels, for which a call can take more than 400 MB.
 	MaxMemory int64
 }
 

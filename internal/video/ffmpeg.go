@@ -23,8 +23,8 @@ import (
 )
 
 // findTool returns a tool's path, or exit 5 with how to get it.
-func findTool(e gate.Environ, t exttool.Tool) (string, error) {
-	p, err := exttool.Find(e, t)
+func findTool(g *gate.Gate, t exttool.Tool) (string, error) {
+	p, err := exttool.Find(g, t)
 	if err == nil {
 		return p, nil
 	}
@@ -79,6 +79,13 @@ func probeArgs(p string) []string {
 // opens that file and no other. ffmpeg knows the option for pictures only, and refuses it
 // for the others: so it reads the file as what ffprobe has found, and does not decide itself.
 func (in *Info) InputArgs(p string) []string {
+	if in.held {
+		return onlyThis(in.inputArgs(p))
+	}
+	return in.inputArgs(p)
+}
+
+func (in *Info) inputArgs(p string) []string {
 	arg := fileArg(p)
 	if !aPattern.MatchString(arg) {
 		return []string{"-i", arg}
@@ -105,7 +112,7 @@ func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Durati
 	if err != nil {
 		return nil, core.PathErr(filepath.Base(path), err)
 	}
-	exttool.InOwnFolder(g.Environ(), exttool.FFmpeg, cmd.Cmd)
+	exttool.InOwnFolder(g.Environ(), exttool.FFmpeg, cmd)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind
 	if err = cmd.Run(); err == nil {
@@ -118,6 +125,9 @@ func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Durati
 		return nil, ctx.Err()
 	}
 	msg := strings.TrimSpace(stderr.String())
+	if err := Refusal(g, "", msg); err != nil {
+		return nil, err
+	}
 	if i := strings.LastIndex(msg, "\n"); i >= 0 && len(msg) > 300 {
 		msg = msg[i+1:] // the last line says what failed
 	}
@@ -134,7 +144,7 @@ var encoders sync.Map // path -> string
 
 // hasEncoder reports whether ffmpeg was built with an encoder.
 func hasEncoder(ctx context.Context, in *core.Input, name string) (bool, error) {
-	p, err := findTool(in.Environ, exttool.FFmpeg)
+	p, err := findTool(in.Gate, exttool.FFmpeg)
 	if err != nil {
 		return false, err
 	}

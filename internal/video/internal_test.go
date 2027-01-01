@@ -3,10 +3,17 @@
 package video
 
 import (
+	"errors"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 func TestParseTime(t *testing.T) {
@@ -103,6 +110,61 @@ func TestInputArgs(t *testing.T) {
 			if want := slices.Concat(c.want, file); !slices.Equal(c.got, want) {
 				t.Errorf("%s, %s: %q, want %q", tt.path, name, c.got, want)
 			}
+		}
+	}
+	if got := (&Info{demuxer: "mov", held: true}).InputArgs("a%d.mp4"); got[0] != "-format_whitelist" || !slices.Equal(got[2:], (&Info{demuxer: "mov"}).InputArgs("a%d.mp4")) {
+		t.Errorf("for a call that is held: %q", got)
+	}
+}
+
+// What ffmpeg has here is either in the list or left out on purpose. A name that is new is only
+// shown, since it is then not used for a held call.
+func TestOneFileFormats(t *testing.T) {
+	known := strings.Split(oneFileFormats, ",")
+	for _, name := range strings.Fields("hls dash concat imf vobsub mlv avisynth vapoursynth rtp rtsp sap sdp dvdvideo lavfi webm_dash_manifest") {
+		if slices.Contains(known, name) {
+			t.Errorf("%s is in the list", name)
+		}
+	}
+	ffmpeg, err := findTool(gate.Free(false), exttool.FFmpeg)
+	if err != nil {
+		t.Skip(err)
+	}
+	out, err := runTool(t.Context(), gate.Free(false), ffmpeg, time.Minute, "-v", "error", "-demuxers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, n := regexp.MustCompile(`(?m)^ D[d ]* +(\S+)`).FindAllStringSubmatch(string(out), -1), 0
+	for _, m := range list {
+		if name, _, _ := strings.Cut(m[1], ","); slices.Contains(known, name) {
+			n++
+		} else {
+			t.Log("not used for a held call:", name)
+		}
+	}
+	if n < 100 {
+		t.Errorf("only %d of %d are in the list", n, len(list))
+	}
+}
+
+// The name of a file is in what ffmpeg says, too, and kx itself never holds it to one file.
+func TestRefusal(t *testing.T) {
+	held := gate.Settings{}.Hold(t.Context(), t.TempDir(), nil)
+	said := "[in#0 @ 0x1] Format not on whitelist '" + oneFileFormats + "'\nError opening input file a.mp4."
+	for _, tt := range []struct {
+		name string
+		g    *gate.Gate
+		said string
+		want bool
+	}{
+		{"Refusal_held_returns_error", held, said, true},
+		{"Refusal_name_of_a_file_returns_nil", held, "Error opening input file Format not on whitelist 'a.mp4.", false},
+		{"Refusal_free_returns_nil", gate.Free(false), said, false},
+	} {
+		err := Refusal(tt.g, "a.mp4", tt.said)
+		var ke *core.Error
+		if (err != nil) != tt.want || tt.want && (!errors.As(err, &ke) || ke.Code != core.ExitPrecondition || !errors.Is(err, errNotOneFile)) {
+			t.Errorf("%s: %v", tt.name, err)
 		}
 	}
 }

@@ -164,7 +164,7 @@ type held struct {
 // of all frames, since the length of a file and its frame rate do not tell:
 // the sound may last longer, and frames may last unequally long.
 func (g grabber) lastExact(ctx context.Context) (float64, error) {
-	ffprobe, err := findTool(g.gate.Environ(), exttool.FFprobe)
+	ffprobe, err := findTool(g.gate, exttool.FFprobe)
 	if err != nil {
 		return 0, err
 	}
@@ -364,7 +364,7 @@ func frames(ctx context.Context, in *core.Input, src string) (*core.Result, erro
 			return nil, core.UsageErr("", "--max must be 16 to 8192")
 		}
 	}
-	ffmpeg, err := findTool(in.Environ, exttool.FFmpeg)
+	ffmpeg, err := findTool(in.Gate, exttool.FFmpeg)
 	if err != nil {
 		return nil, err
 	}
@@ -470,7 +470,7 @@ func sheet(ctx context.Context, in *core.Input, src string) (*core.Result, error
 			return nil, core.UsageErr("", "--max (the sheet width) must be 160 to 8192")
 		}
 	}
-	ffmpeg, err := findTool(in.Environ, exttool.FFmpeg)
+	ffmpeg, err := findTool(in.Gate, exttool.FFmpeg)
 	if err != nil {
 		return nil, err
 	}

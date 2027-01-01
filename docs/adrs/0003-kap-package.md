@@ -1,6 +1,6 @@
 # ADR 0003: the commands as a Go package
 
-- **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 to 3, and `kap/run` and `kap/data` of step 4.
+- **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 to 4.
   The maintainer's answers are in [Questions answered](#questions-answered).
 - **In short:** `github.com/christiankakesa/kitnix/kap` lets another Go program call the
   commands in its own process. It is a thin layer over `internal/`, and the host is asked
@@ -42,7 +42,7 @@ Looking for these, we found six more:
 | 13 | `search`, `symbols`, `img info` and `audio info` on a folder followed a link in it to a file outside *(measured)* | [Links](#the-check), fixed in `kx`, too, as [step 0](#steps) |
 | 14 | A program is looked up in the host's `PATH`, whatever environment it is given *(measured)* | It is looked up in the chosen one |
 | 15 | kx reads the environment for itself, too: proxies, `KX_FFMPEG`, `KX_WHISPER_MODEL`, `KX_MAX_MEMORY`, the home and temporary folders | [The environment](#the-environment) |
-| 16 | ffmpeg opens what a playlist names: `video probe` on a `.m3u8` read a file outside *(measured)* | A [limit](#what-the-check-cannot-do) we document |
+| 16 | ffmpeg opens what a playlist names: `video probe` on a `.m3u8` read a file outside *(measured)* | For a call that is held, ffmpeg gets a [list of the formats](#the-check) that stay in one file |
 | 17 | A panic in one of four goroutines (three in `ws`, one in `run`) would end the host | They get a guard, as the others have |
 | 18 | On Windows, stopping `run` stops the program but not what it started | A job object, see [question 8](#questions-answered) |
 
@@ -62,8 +62,7 @@ Looking for these, we found six more:
 
 ### The API
 
-This is the shape at the end of step 4. What has no use yet is not there: `Access.Tool` comes with the
-package that needs it. The
+This is the shape at the end of step 4. The
 public names of today are in [a golden file](https://github.com/christiankakesa/kitnix/blob/main/kap/testdata/api.golden).
 
 ```go
@@ -238,6 +237,20 @@ type Access struct {
   is in the file, which nothing opens before the host has agreed. It gives them only files that were
   told, by their real paths. So `video cut` refuses formats of many files, such as `.m3u8` and `.mpd`,
   and a `%d` in a path is no pattern. A program for `run` still gets exactly the arguments that were told.
+- **ffmpeg opens no other file for a held call.** It goes by what is in a file: a text with the name `a.mp4`
+  can be a list of others. On Windows, such a list can name `\\server\share`, and ffmpeg then logs in there
+  with a hash of the user's password *(measured, with a playlist)*. So kap gives it a list of 363 formats that
+  open nothing else, from its source. The others are refused: playlists, DASH, `ffconcat`, IMF, MLV, VobSub,
+  scripts, and a picture `.y`, which has more files beside it. *Price:* a format that is newer than the list does not
+  work with kap until somebody adds it. `kx` opens all of them, as before.
+- **These programs start in their own folder**, and not in `Dir`. whisper.cpp loads each library with the name of a
+  backend that is in the folder where it starts, and runs the code in it *(measured)*: the model could
+  have put it there. A link is followed first: the folder of the link does not count.
+- **A batch file is not taken for one of them.** On Windows, `cmd` takes `a&b.mp4` for a file and a command
+  *(measured)*, and the host does not see the arguments. `kx` refuses it, too.
+- **They are looked for by the rules of `run`.** The places are `KX_FFMPEG` and the like, `.kx/bin` in the home
+  folder and the `PATH`. The host has chosen these, so they can be on another computer, but a
+  link in them cannot lead to one that it has not named.
 - **The list is the most that a call does.** What is in a file decides whether `audio` needs ffmpeg.
   `video audio-extract` without `-o` tells the seven names that its output can have, and writes one.
 
@@ -257,7 +270,7 @@ Two things work together. [Question 1](#questions-answered) has the reasons.
 | `edit` | every file that `--edits` names, `--old-file`, `--new-file` | |
 | `http`, `ws` | the URL, `--rawfile`, `-o` | redirects of `http`; `ws` follows none |
 | `run` | the program, its arguments, `--cwd`, `--save` | all that the program does |
-| `video`, `audio` | the files, `-o`, ffmpeg, ffprobe and whisper.cpp, the model | files that a playlist names, or that belong to the first, as `a.sub` to `a.idx`; for `audio info`, links that lead out |
+| `video`, `audio` | the files, `-o`, ffmpeg, ffprobe and whisper.cpp, the model | for `audio info`, links that lead out |
 | `video frames` | also the folder of `-o`, as a tree: the length of the film decides how many files | links in it that lead out |
 
 **Links.** A link found in a folder, whose target is outside of what the call names, is left out,
@@ -281,8 +294,7 @@ once for each link.
 It is a permission check, not a sandbox. The documentation will say so first.
 
 - **What a program does is unknown.** The check sees `go test ./...`, not what the tests open.
-  This is also true of ffmpeg: it opens what a playlist names, and for a few formats a second file
-  beside the first, such as `a.sub` for `a.idx`.
+  Of ffmpeg we know it only as far as its source and our tests go.
 - **It is not proof against a program that runs at the same time** and replaces a file or a folder
   between the check and the opening or the start.
 - **On Windows, an argument of a batch file can start another program.** `cmd` runs the file, and
@@ -382,6 +394,8 @@ func With(e Engine) kap.Aspect
 - **A new public contract**, see [question 7](#questions-answered).
 - **Importing `kap/media` registers image formats** with Go's `image` package, as the import of
   any decoder does. `image.Decode` of the host then knows them, too.
+- **The library for FLAC writes to the standard logger** of the process, one line for each part of a file with 24 or
+  176.4 kHz. `kx` turns that logger off; kap must not.
 - **`kx` changes on Windows:** a timeout of `run` also ends what the program started. And a link in a
   folder to another computer is left out without a look at that computer, also when it is an ignore
   file. `edit`, and others that write by a link with `..` in its text, now change the file that Windows
@@ -573,6 +587,9 @@ repository.
   itself refused the same in a `ffconcat` file, and a playlist with the name `.mp4`. It followed a link
   that a `ffconcat` file named, and opened what a DASH manifest named, both with the name `.mp4`. For
   `a.idx`, it opened `a.sub`, too, and `a.U` and `a.V` for `a.y`.
+- **Playlist, on 2027-01-01:** no connection was made for HLS, DASH, `ffconcat` and SDP with the address of a
+  server, as ffmpeg allows only local files in a local file. On Windows, with ffmpeg 6.1, a playlist led to
+  `\\localhost\C$`. The formats are from the source of libavformat at c6fb622: each place that opens a file.
 - **Links:** a folder with a link to a file outside, searched with kx v0.9.0, GNU grep 3.11, ripgrep and
   `git grep`. Only kx found the text behind the link. kx does not follow a link to a folder.
 - **Hints and calls** were counted by regular expression, so the numbers are close, not exact.

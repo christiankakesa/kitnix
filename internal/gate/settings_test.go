@@ -3,12 +3,15 @@
 package gate_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
+	"github.com/christiankakesa/kitnix/internal/fsx"
 	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
@@ -148,6 +151,53 @@ func TestLogIsReplaced(t *testing.T) {
 		if a := s.Hold(t.Context(), filepath.Join(root, "ws"), []gate.Access{{Kind: gate.Read, Path: log}}).Accesses()[0]; a.Inside != (name == "nothing") {
 			t.Errorf("%s: inside %v", name, a.Inside)
 		}
+	}
+}
+
+// A file is a program if it can be started. Without a gate nobody looks.
+func TestIsProgram(t *testing.T) {
+	dir := t.TempDir()
+	tool, text := filepath.Join(dir, "tool"), filepath.Join(dir, "text")
+	if err := errors.Join(os.WriteFile(tool, nil, 0o755), os.WriteFile(text, nil, 0o600)); err != nil { //nolint:gosec // as a program
+		t.Fatal(err)
+	}
+	for name, g := range map[string]*gate.Gate{"free": gate.Free(false), "held": gate.Settings{Environ: gate.Environ{}}.Hold(t.Context(), dir, nil)} {
+		for path, want := range map[string]bool{tool: true, text: runtime.GOOS == "windows", dir: false, tool + "2": false} {
+			if err := g.IsProgram(path); (err == nil) != want {
+				t.Errorf("%s, %s: %v", name, path, err)
+			}
+		}
+	}
+	var none *gate.Gate
+	if err := none.IsProgram(tool); !errors.Is(err, gate.ErrRefused) {
+		t.Errorf("without a gate: %v", err)
+	}
+}
+
+// If the call ends before anybody is asked, its gate is as strict, and has the environment of the call.
+func TestHoldTooLate(t *testing.T) {
+	t.Setenv("KX_TEST_MARK", "process")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	g := gate.Settings{Environ: gate.Environ{}}.Hold(ctx, t.TempDir(), []gate.Access{{Kind: gate.Read, Path: t.TempDir()}})
+	if got := g.Environ().Get("KX_TEST_MARK"); got != "" || !g.Held() {
+		t.Errorf("it has %q of the process", got)
+	}
+	if err := g.IsProgram(`\\server\share\tool.exe`); runtime.GOOS == "windows" && !errors.Is(err, fsx.ErrOtherComputer) {
+		t.Errorf("another computer: %v", err)
+	}
+}
+
+// Find is asked with the gate of the call. If it finds nothing, nothing is told.
+func TestHoldFinds(t *testing.T) {
+	root := place(t)
+	tool := filepath.Join(root, "ws", "tool")
+	list := gate.Settings{Environ: gate.Environ{"A=1"}}.Hold(t.Context(), filepath.Join(root, "ws"), []gate.Access{
+		{Kind: gate.Run, Given: "one", Tool: true, Find: func(g *gate.Gate) string { return tool + g.Environ().Get("A") }},
+		{Kind: gate.Run, Given: "two", Tool: true, Find: func(*gate.Gate) string { return "" }},
+	}).Accesses()
+	if len(list) != 1 || list[0].Given != "one" || list[0].Path != tool+"1" {
+		t.Errorf("told %+v", list)
 	}
 }
 

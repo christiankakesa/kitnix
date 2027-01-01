@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
-	"sync"
 
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/exttool"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // Command returns the `kx doctor` command.
@@ -44,33 +44,20 @@ type Status struct {
 
 // Check inspects tools concurrently, keeping their order.
 func Check(ctx context.Context, tools []exttool.Tool) []Status {
-	out := make([]Status, len(tools))
-	var wg sync.WaitGroup
-	for i, t := range tools {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			s := Status{Name: t.Name, UsedBy: t.UsedBy}
-			if crash := core.Guard("kx doctor", func() {
-				p, err := exttool.Find(nil, t)
-				if err != nil {
-					s.Install = installHint(t)
-					if !errors.Is(err, exttool.ErrNotFound) {
-						s.Problem = err.Error()
-					}
-					if errors.Is(err, exttool.ErrBatch) {
-						s.Install = exttool.Next(t, err)
-					}
-				} else {
-					s.Found, s.Path, s.Version = true, p, exttool.Version(ctx, nil, t, p)
-				}
-			}); crash != nil {
-				s.Problem = crash.Error()
+	var out []Status
+	for _, f := range exttool.Look(ctx, gate.Free(false), tools...) {
+		s := Status{Name: f.Name, UsedBy: f.UsedBy, Found: f.Err == nil, Path: f.Path, Version: f.Version}
+		if f.Err != nil {
+			s.Install = installHint(f.Tool)
+			if !errors.Is(f.Err, exttool.ErrNotFound) {
+				s.Problem = f.Err.Error()
 			}
-			out[i] = s
-		}()
+			if errors.Is(f.Err, exttool.ErrBatch) {
+				s.Install = exttool.Next(f.Tool, f.Err)
+			}
+		}
+		out = append(out, s)
 	}
-	wg.Wait()
 	return out
 }
 

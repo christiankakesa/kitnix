@@ -9,11 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/fsx"
 	"github.com/christiankakesa/kitnix/internal/gate"
+	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 // tool makes a program that can be started, and returns its name without an extension.
@@ -30,6 +32,33 @@ func tool(t *testing.T, dir, name string) string {
 		t.Fatal(err)
 	}
 	return name
+}
+
+// own makes a program for a Tool: a batch file is none. It says in which folder it is.
+func own(t *testing.T, dir, name string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return testutil.SelfAs(t, filepath.Join(dir, name))
+	}
+	path := filepath.Join(dir, tool(t, dir, name))
+	if err := os.WriteFile(path, []byte("#!/bin/sh\npwd -P\necho \"$PWD\"\n"), 0o755); err != nil { //nolint:gosec // it has to be started
+		t.Fatal(err)
+	}
+	return path
+}
+
+// The copies that own makes run this, too.
+func TestMain(m *testing.M) {
+	if testutil.Name() == "tool" {
+		dir, err := os.Getwd()
+		fmt.Println(dir)
+		fmt.Println(dir) // PWD is for other systems
+		if err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	os.Exit(m.Run())
 }
 
 func TestCommand(t *testing.T) {
@@ -103,16 +132,7 @@ func TestCommand(t *testing.T) {
 func TestTool(t *testing.T) {
 	root := place(t)
 	ws, ctx := filepath.Join(root, "ws"), t.Context()
-	tool(t, ws, "tool")
-	tool(t, filepath.Join(root, "out"), "tool")
-	path, err := gate.Environ(nil).FindProgram(ws, "./tool")
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := gate.Environ(nil).FindProgram(filepath.Join(root, "out"), "./tool")
-	if err != nil {
-		t.Fatal(err)
-	}
+	path, other := own(t, ws, "tool"), own(t, filepath.Join(root, "out"), "tool")
 	own := gate.Hold(ctx, ws, []gate.Access{{Kind: gate.Run, Given: "tool", Path: path, Tool: true}})
 	plain := gate.Hold(ctx, ws, []gate.Access{{Kind: gate.Run, Given: "tool", Path: path, Args: []string{"a"}}})
 	start := func(cmd *gate.Cmd, err error) error {
@@ -143,15 +163,81 @@ func TestTool(t *testing.T) {
 	}
 }
 
+// A tool can load code from the folder that it starts in, and from its own. Neither is the one of the call,
+// where a model can have put it, nor one with a link to the program. Without a gate, it starts in the folder
+// of the process.
+func TestToolStartsInItsOwnFolder(t *testing.T) {
+	root := place(t)
+	ws, home, out := filepath.Join(root, "ws"), filepath.Join(root, "programs"), filepath.Join(root, "out")
+	path := own(t, home, "tool")
+	link, other := filepath.Join(ws, filepath.Base(path)), filepath.Join(out, filepath.Base(path))
+	if err := errors.Join(os.Symlink(path, other), os.Symlink(other, link)); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(out)
+	for _, tt := range []struct {
+		name, path, program, dir string
+		free                     bool
+	}{
+		{"Tool_starts_in_its_own_folder", path, path, home, false},
+		{"Tool_by_a_link_starts_in_its_own_folder", link, path, home, false},
+		{"Tool_with_a_free_gate_starts_here", link, link, out, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g := gate.Free(false)
+			if !tt.free {
+				g = gate.Settings{Environ: gate.Environ{"PWD=" + ws}}.Hold(t.Context(), ws, []gate.Access{{Kind: gate.Run, Path: tt.path, Tool: true}})
+				if told := g.Accesses(); len(told) != 1 || told[0].Target != tt.path || told[0].Inside {
+					t.Errorf("the host is told of %+v", told)
+				}
+			}
+			cmd, err := g.Tool(t.Context(), tt.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cmd.Path != tt.program || cmd.Args[0] != tt.path { // some go by the name that they are called with
+				t.Errorf("it starts %s as %s", cmd.Path, cmd.Args[0])
+			}
+			if runtime.GOOS != "windows" && !tt.free && !slices.Contains(cmd.Env, "PWD="+tt.dir) { // a shell would correct it
+				t.Errorf("its environment is %q, want PWD=%s", cmd.Env, tt.dir)
+			}
+			said, err := cmd.Output()
+			if got := strings.Fields(string(said)); err != nil || len(got) != 2 || got[0] != tt.dir || got[1] != tt.dir {
+				t.Errorf("it starts in %q, %v, want %s", said, err, tt.dir)
+			}
+		})
+	}
+}
+
+// Windows gives the arguments of a batch file to cmd, which takes a part of a name for a command. The host
+// does not see those of a Tool, so it cannot refuse them.
+func TestToolThatIsABatchFile(t *testing.T) {
+	root := place(t)
+	for _, name := range []string{"tool.bat", "tool.CMD", "tool.bat. "} {
+		path := filepath.Join(root, "ws", name)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o755); err != nil { //nolint:gosec // it has to be started
+			t.Fatal(err)
+		}
+		g := gate.Hold(t.Context(), root, []gate.Access{{Kind: gate.Run, Path: path, Tool: true}})
+		if _, err := g.Tool(t.Context(), path, "a&b.mp4"); errors.Is(err, gate.ErrRefused) != (runtime.GOOS == "windows") || gate.IsBatch(path) != (runtime.GOOS == "windows") {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+	link := filepath.Join(root, "ws", "tool.exe")
+	if err := os.Symlink("tool.bat", link); err != nil {
+		t.Fatal(err)
+	}
+	g := gate.Hold(t.Context(), root, []gate.Access{{Kind: gate.Run, Path: link, Tool: true}})
+	if _, err := g.Tool(t.Context(), link, "a&b.mp4"); errors.Is(err, gate.ErrRefused) != (runtime.GOOS == "windows") {
+		t.Errorf("a link to one: %v", err)
+	}
+}
+
 // A path with a folder is one from the folder of the process, as for os/exec, and not from
 // that of the call.
 func TestToolByARelativePath(t *testing.T) {
 	root := place(t)
-	tool(t, filepath.Join(root, "ws"), "tool")
-	path, err := gate.Environ(nil).FindProgram(root, "ws/tool")
-	if err != nil {
-		t.Fatal(err)
-	}
+	path := own(t, filepath.Join(root, "ws"), "tool")
 	t.Chdir(root)
 	rel, err := filepath.Rel(root, path)
 	if err != nil {

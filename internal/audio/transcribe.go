@@ -168,7 +168,7 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 	if err != nil {
 		return nil, err
 	}
-	bin, err := exttool.Find(in.Environ, exttool.Whisper)
+	bin, err := exttool.Find(in.Gate, exttool.Whisper)
 	if errors.Is(err, exttool.ErrBatch) {
 		return nil, core.Errf(core.ExitToolMissing, exttool.Next(exttool.Whisper, err), "%v", err)
 	}
@@ -219,7 +219,7 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 	if err != nil {
 		return nil, core.PathErr(filepath.Base(bin), err)
 	}
-	exttool.InOwnFolder(in.Gate.Environ(), exttool.Whisper, cmd.Cmd)
+	exttool.InOwnFolder(in.Gate.Environ(), exttool.Whisper, cmd)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	cmd.Stdout = io.Discard

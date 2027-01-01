@@ -21,7 +21,7 @@ import (
 func tools(t *testing.T, root string) (ran string) {
 	t.Helper()
 	ran = filepath.Join(root, "ran")
-	if err := os.MkdirAll(filepath.Join(root, "tools"), 0o755); err != nil {
+	if err := errors.Join(os.MkdirAll(filepath.Join(root, "tools"), 0o755), os.MkdirAll(ran, 0o755)); err != nil {
 		t.Fatal(err)
 	}
 	for name, env := range map[string]string{"ffmpeg": "KX_FFMPEG", "ffprobe": "KX_FFPROBE", "whisper": "KX_WHISPER"} {
@@ -29,12 +29,18 @@ func tools(t *testing.T, root string) (ran string) {
 		if runtime.GOOS == "windows" {
 			p += ".exe"
 		}
-		if err := os.WriteFile(p, []byte("#!/bin/sh\necho \"$0 $*\" >> '"+ran+"'\n"), 0o755); err != nil { //nolint:gosec // it has to be started
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+note("$0", ran)), 0o755); err != nil { //nolint:gosec // it has to be started
 			t.Fatal(err)
 		}
 		t.Setenv(env, p)
 	}
 	return ran
+}
+
+// note is the line of a shell script that writes down its name and its arguments in ran. The file gets its
+// name when it is complete: kx ends a program that it does not need any more, also while it is writing.
+func note(name, ran string) string {
+	return "echo \"" + name + " $*\" > '" + ran + "'/$$.part && mv '" + ran + "'/$$.part '" + ran + "'/$$\n"
 }
 
 // Whoever is asked sees the programs, too, and before one of them has looked at the files.
@@ -113,9 +119,31 @@ func TestCheckOfMedia(t *testing.T) {
 			}
 		})
 	}
-	if b, err := os.ReadFile(ran); err == nil {
-		t.Errorf("started:\n%s", b)
+	if s := calls(t, ran); s != "" {
+		t.Errorf("started:\n%s", s)
 	}
+}
+
+// calls returns the lines that the programs of tools have left, and removes them. Each one has written a file of
+// its own, since two of them can run at the same time, and their lines are long.
+func calls(t *testing.T, ran string) string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(ran, "*[0-9]"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all strings.Builder
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all.Write(b)
+		if err := os.Remove(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return all.String()
 }
 
 // Programs get the places that were checked, not the links that were given.
@@ -136,7 +164,7 @@ func TestMediaToolsGetTheTarget(t *testing.T) {
 	const film = `{"format": {"format_long_name": "Film", "duration": "2", "size": "9"}, "streams": [
 {"index": 0, "codec_type": "video", "codec_name": "h264", "width": 8, "height": 8, "avg_frame_rate": "5/1"},
 {"index": 1, "codec_type": "audio", "codec_name": "aac", "sample_rate": "8000", "channels": 1}]}`
-	probe := "#!/bin/sh\necho \"ffprobe $*\" >> '" + ran + "'\ncat <<'X'\n" + film + "\nX\n"
+	probe := "#!/bin/sh\n" + note("ffprobe", ran) + "cat <<'X'\n" + film + "\nX\n"
 	sound := append([]byte("RIFF\x24\x20\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x80\x3e\x00\x00\x02\x00\x10\x00data\x00\x20\x00\x00"), make([]byte, 8192)...)
 	if err := errors.Join(os.WriteFile(os.Getenv("KX_FFPROBE"), []byte(probe), 0o755), //nolint:gosec // it has to be started
 		os.WriteFile(filepath.Join(root, "film.mp4"), []byte("not a film"), 0o600), os.WriteFile(filepath.Join(ws, "a.wav"), sound, 0o600)); err != nil {
@@ -158,14 +186,8 @@ func TestMediaToolsGetTheTarget(t *testing.T) {
 		{[]string{"audio", "transcribe", "a.wav", "--model", "link.mp4"}, "whisper"},
 	} {
 		core.Exec(t.Context(), app.Registry(), tt.args, core.Env{Dir: ws, Check: func(context.Context, *gate.Gate) error { return nil }})
-		b, err := os.ReadFile(ran)
-		if err != nil {
-			t.Errorf("%q: %v", tt.args, err)
-			continue
-		}
-		_ = os.Remove(ran)
 		var started []string
-		for line := range strings.Lines(string(b)) {
+		for line := range strings.Lines(calls(t, ran)) {
 			name, given, _ := strings.Cut(line, " ")
 			started = append(started, filepath.Base(name))
 			if named := filepath.Join(root, "film.mp4"); !strings.Contains(given, named) && !strings.HasSuffix(given, "file:"+filepath.Join(root, "new")+"\n") || strings.Contains(given, ws+"/") {

@@ -11,6 +11,11 @@ tool csv
 tool pdf
 tool http
 tool ws
+tool img
+tool psd
+tool svg
+tool video
+tool audio
 a.go
 3: // TODO: more
 sub/b.txt
@@ -26,6 +31,13 @@ ok a.json: new file, 1 line
 in WORKSPACE
 42
 error: not outside of the folder
+ok a.svg: new file, 1 line
+in WORKSPACE
+ok a.png: 8x4, 72 B (from a.svg, 8 x 4 px)
+a.png: PNG 8x4, RGBA 8-bit, 72 B
+ffmpeg not found
+ffprobe not found
+whisper.cpp not found
 1 left
 error: not outside of the folder
 [the key is ""]

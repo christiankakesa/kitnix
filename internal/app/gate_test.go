@@ -22,9 +22,8 @@ import (
 
 // ungated are the packages that open files without a gate, and undeclared the commands that
 // do not say what they touch. These are for kx alone, and not for other programs (ADR 0003).
-// exttool looks for ffmpeg and whisper.cpp, and asks them for their version for doctor.
 var (
-	ungated    = strings.Fields("doctor exttool script")
+	ungated    = strings.Fields("doctor script")
 	undeclared = strings.Fields("doctor eval mcp")
 )
 
@@ -54,10 +53,10 @@ var harmless = map[string][]string{
 	"github.com/mewkiz/flac":                               {"New"}, // others take a path
 	"runtime/debug":                                        strings.Fields("BuildInfo Module ReadBuildInfo Stack"),
 	"os/signal":                                            {"Ignored"},
-	// No Version, which starts the tool.
+	// No Version, Look and Here, which start the tool.
 	"github.com/christiankakesa/kitnix/internal/exttool": strings.Fields("Access ErrBatch ErrNotFound FFmpeg FFprobe Find InOwnFolder Next Tool Whisper"),
 	// No Free and no Hold: a command uses the gate that it is given.
-	"github.com/christiankakesa/kitnix/internal/gate": strings.Fields("Access Environ ErrRefused Gate Kind Missing Network NotAgreed Read Run Write"),
+	"github.com/christiankakesa/kitnix/internal/gate": strings.Fields("Access Cmd Environ ErrRefused Gate IsBatch Kind Missing Network NotAgreed Read Run Write"),
 }
 
 // closed are the other packages that a command with a gate may import. They open
@@ -90,7 +89,8 @@ const grammars = "github.com/odvcencio/gotreesitter"
 var once = map[string][]string{
 	"core": {"gate.Free", "gate.Settings"}, // it makes the gate
 	// The folders that the host gives it, the settings for the gates, and DefaultEnv.
-	"kap": {"gate.Folder", "os.Stat", "gate.Settings", "gate.Logs", "os.Environ"},
+	"kap":     {"gate.Folder", "os.Stat", "gate.Settings", "gate.Logs", "os.Environ", "exttool.Here"},
+	"exttool": {"gate.Settings"}, // for Here, which a host calls
 }
 
 // A command opens files and connections only with the gate that it was given: another
@@ -266,11 +266,11 @@ var environment = map[string][]string{
 // start the right one. The commands themselves cannot, see harmless.
 func TestOnlyEnvironReadsTheEnvironment(t *testing.T) {
 	want := map[string][]string{
-		"env.go":              {"os.Environ"}, // kap.DefaultEnv
-		"gate/environ.go":     strings.Fields("os.LookupEnv os.UserHomeDir os.TempDir exec.LookPath"),
-		"gate/program.go":     strings.Fields("exec.CommandContext exec.LookPath os.MkdirTemp"), // in Gate.command and TempFolder
-		"gate/web/web.go":     {"http.ProxyFromEnvironment"},
-		"exttool/exttool.go":  {"exec.CommandContext"},                    // Version
+		"env.go":          {"os.Environ"}, // kap.DefaultEnv
+		"gate/environ.go": strings.Fields("os.LookupEnv os.UserHomeDir os.TempDir exec.LookPath"),
+		"gate/program.go": strings.Fields("exec.CommandContext exec.LookPath os.MkdirTemp"), // in Gate.command and TempFolder
+		"gate/web/web.go": {"http.ProxyFromEnvironment"},
+
 		"fsx/lock_windows.go": strings.Fields("os.TempDir os.CreateTemp"), // all processes need the same folder
 		"fsx/templog.go":      {"os.CreateTemp"},                          // in the folder that it is given
 	}
@@ -327,7 +327,7 @@ func ofTheProcess(t *testing.T, file string) (list []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	taking := strings.Fields(`exttool.Access exttool.BinDir exttool.Find exttool.Version findTool query.Text web.Proxy`)
+	taking := strings.Fields(`exttool.Access exttool.BinDir exttool.Find exttool.Here findTool query.Text web.Proxy`)
 	add := func(n ast.Node, name string) { list = append(list, set.Position(n.Pos()).String()+": "+name) }
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch n := n.(type) {

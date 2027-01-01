@@ -213,10 +213,14 @@ func TestCommandInAnEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := hold(e, "both")
-	for how, start := range map[string]func() (*gate.Cmd, error){
+	starts := map[string]func() (*gate.Cmd, error){
 		"Command": func() (*gate.Cmd, error) { return g.Command(t.Context(), ws, "both") },
 		"Tool":    func() (*gate.Cmd, error) { return g.Tool(t.Context(), path) },
-	} {
+	}
+	if gate.IsBatch(path) { // that is no Tool: package exttool has a test with another program
+		delete(starts, "Tool")
+	}
+	for how, start := range starts {
 		cmd, err := start()
 		if err != nil {
 			t.Fatal(how, err)

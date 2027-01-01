@@ -22,6 +22,7 @@ import (
 	"github.com/christiankakesa/kitnix/kap"
 	"github.com/christiankakesa/kitnix/kap/data"
 	"github.com/christiankakesa/kitnix/kap/files"
+	"github.com/christiankakesa/kitnix/kap/media"
 	"github.com/christiankakesa/kitnix/kap/run"
 	kapsymbols "github.com/christiankakesa/kitnix/kap/symbols"
 	"github.com/christiankakesa/kitnix/kap/testdata/spy"
@@ -69,7 +70,7 @@ func repo(t *testing.T, links map[string]string) (root, ws string) {
 
 func box(t *testing.T, ws string, check func(context.Context, kap.Call) error) *kap.Box {
 	t.Helper()
-	b, err := kap.New(kap.Options{Dir: ws, Check: check, Env: []string{"PATH=" + filepath.Join(ws, "path")}}, files.All(), kapsymbols.All(), run.All(), data.All())
+	b, err := kap.New(kap.Options{Dir: ws, Check: check, Env: []string{"PATH=" + filepath.Join(ws, "path")}}, files.All(), kapsymbols.All(), run.All(), data.All(), media.All())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,6 +144,11 @@ func TestNamed(t *testing.T) {
 			{"json", `{"file": "P", "query": "."}`}, {"yaml", `{"file": "P"}`}, {"csv", `{"file": "a.go", "query": "$p", "with": ["p=P"]}`},
 			{"pdf", `{"action": "text", "path": "P"}`}, {"http", `{"method": "get", "url": "http://127.0.0.1:1/", "out": "P"}`},
 			{"ws", `{"url": "ws://127.0.0.1:1/", "send": ["$f"], "rawfile": ["f=P"], "out": "P"}`},
+			{"img", `{"action": "info", "path": ["P"]}`}, {"img", `{"action": "resize", "path": ["a.go"], "max": 9, "out": "P"}`},
+			{"psd", `{"action": "info", "path": "P"}`}, {"psd", `{"action": "cut", "path": "a.go", "guide": "P", "out": "P"}`},
+			{"svg", `{"action": "render", "path": "P", "out": "a.png"}`}, {"svg", `{"action": "render", "path": "a.go", "out": "P"}`},
+			{"video", `{"action": "probe", "path": "P"}`}, {"video", `{"action": "frames", "path": "a.go", "out": "P"}`},
+			{"audio", `{"action": "info", "path": ["P"]}`}, {"audio", `{"action": "transcribe", "path": ["a.go"], "model": "P"}`},
 		} {
 			_, ws := repo(t, tt.links)
 			spy.Asked()
@@ -208,6 +214,65 @@ func TestPrograms(t *testing.T) {
 		}
 		if want := strings.ReplaceAll(tt.told, "SERVER", server); want != "" && told != want {
 			t.Errorf("%s: told %q, want %q", name, told, want)
+		}
+	}
+}
+
+// ffmpeg and the others are looked for by the same rules. Only a place on a server that the
+// environment of the host names itself is looked at.
+func TestToolsOfMedia(t *testing.T) {
+	for _, name := range []string{"bin/ffprobe.exe", "home/.kx/bin/ffprobe"} {
+		p := filepath.Join(server, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, nil, 0o755)); err != nil { //nolint:gosec // as a program
+			t.Fatal(err)
+		}
+	}
+	for name, tt := range map[string]struct {
+		env   string // with SERVER and WS
+		links map[string]string
+		looks bool   // the host itself has named a place there
+		told  string // the program
+	}{
+		"nothing":                 {"PATH=WS/path", nil, false, ""},
+		"a link in the PATH":      {"PATH=WS/path", map[string]string{"ws/path/ffprobe.exe": "SERVER/bin/ffprobe.exe"}, false, ""},
+		"the PATH is a link":      {"PATH=WS/path", map[string]string{"ws/path": "SERVER/bin"}, false, ""},
+		"a link in the variable":  {"KX_FFPROBE=WS/ff", map[string]string{"ws/ff": "SERVER/bin/ffprobe.exe"}, false, ""},
+		"behind a junction":       {"KX_FFPROBE=WS/junction/ff", behind("ff", "SERVER/bin/ffprobe.exe"), false, ""},
+		"a link in the home":      {"USERPROFILE=WS", map[string]string{"ws/.kx/bin/ffprobe": "SERVER/bin/ffprobe.exe"}, false, ""},
+		"the home is a link":      {"USERPROFILE=WS/home", map[string]string{"ws/home": "SERVER/home"}, false, ""},
+		"another server":          {"USERPROFILE=WS|PATH=SERVER2/none", map[string]string{"ws/.kx/bin/ffprobe": "SERVER/bin/ffprobe.exe"}, true, ""}, // the PATH is looked at then
+		"the PATH on a server":    {"PATH=SERVER/bin", nil, true, "SERVER/bin/ffprobe.exe"},
+		"the variable on one":     {"KX_FFPROBE=SERVER/bin/ffprobe.exe", nil, true, "SERVER/bin/ffprobe.exe"},
+		"the home folder on one":  {"USERPROFILE=SERVER/home", nil, true, "SERVER/home/.kx/bin/ffprobe"},
+		"a link to the named one": {"KX_FFPROBE=WS/ff|PATH=SERVER/none", map[string]string{"ws/ff": "SERVER/bin/ffprobe.exe"}, true, "WS/ff"},
+	} {
+		_, ws := repo(t, tt.links)
+		names := strings.NewReplacer("SERVER", server, "WS", ws)
+		told := ""
+		b, err := kap.New(kap.Options{Dir: ws, Env: strings.Split(names.Replace(tt.env), "|"), Check: func(_ context.Context, c kap.Call) error {
+			for _, a := range c.Access {
+				if a.Tool {
+					told += a.Target
+				}
+			}
+			return nil
+		}}, media.All())
+		if err != nil {
+			t.Fatal(err)
+		}
+		spy.Asked()
+		res := b.Do(t.Context(), "video", []byte(`{"action": "probe", "path": "a.go"}`))
+		asked := spy.Asked()
+		if told != names.Replace(tt.told) || tt.told == "" && res.Exit != 5 || tt.looks != (len(asked) > 0) {
+			t.Errorf("%s: exit %d, told %q, %d looks, such as %.90q\n%s", name, res.Exit, told, len(asked), asked[:min(1, len(asked))], res.Text)
+		}
+		if strings.HasPrefix(tt.env, "KX_") && tt.told == "" && !strings.Contains(res.Text, "leads to another computer") {
+			t.Errorf("%s: %s", name, res.Text)
+		}
+		for _, look := range asked {
+			if name == "another server" && !strings.Contains(look, server+"2") {
+				t.Errorf("%s: %s", name, look)
+			}
 		}
 	}
 }

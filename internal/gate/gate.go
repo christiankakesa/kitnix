@@ -48,6 +48,11 @@ type Access struct {
 	Args  []string // what a program is given
 	Tool  bool     // of a program that kx itself needs, such as ffmpeg: kx writes the arguments, and Args is empty
 
+	// Find looks for a Tool without a Path. If it returns "", nothing is told of it. Near are the
+	// places of the environment, other than the PATH, where that is.
+	Find func(*Gate) string
+	Near []string
+
 	// These two are set by Hold.
 
 	// Target is Path from the root of the file system, without links. What does not
@@ -58,7 +63,7 @@ type Access struct {
 	// For a program it is what is started, by its own name, since many go by that: only the
 	// folder is without links, and the program can be one. It is empty if the PATH has none.
 	// One that is on another computer is not looked up, and never started, unless the
-	// working folder or a folder of the PATH is on that one, too.
+	// working folder, a folder of the PATH or one of Near is on that one, too.
 	//
 	// For a server it is the URL, with a password if the call has one in it.
 	Target string
@@ -121,10 +126,13 @@ func (s Settings) Hold(ctx context.Context, dir string, list []Access) *Gate {
 	if slices.ContainsFunc(list, func(a Access) bool { return a.Kind == Run }) {
 		g.volumes = append(g.volumes, s.Environ.pathVolumes()...)
 	}
+	for _, a := range list {
+		g.volumes = append(g.volumes, others(a.Near)...)
+	}
 	g.starts = slices.Clone(g.volumes) // Agreed adds to the other
 	for _, a := range list {
-		if ctx.Err() != nil {
-			return &Gate{}
+		if ctx.Err() != nil { // it lets nothing through, and knows no other computer
+			return &Gate{given: dir, volumes: volumes{}, starts: volumes{}, environ: s.Environ}
 		}
 		if a.Kind == Network { // no name is looked up before the host is asked
 			a.Target = a.Path
@@ -133,6 +141,11 @@ func (s Settings) Hold(ctx context.Context, dir string, list []Access) *Gate {
 		}
 		if a.Kind == Run {
 			var err error
+			if a.Path == "" && a.Find != nil {
+				if a.Path = a.Find(g); a.Path == "" {
+					continue
+				}
+			}
 			if a.Path == "" {
 				a.Path, _ = g.FindProgram(a.Dir, a.Given) //nolint:errcheck // the path says where it would be
 			}

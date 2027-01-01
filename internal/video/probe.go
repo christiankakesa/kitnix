@@ -29,6 +29,7 @@ type Info struct {
 	Streams  []Stream `json:"streams"`
 
 	demuxer string // the names that ffmpeg has for the format, such as "matroska,webm"
+	held    bool   // the call is held to the files that it has named
 }
 
 // Stream is one audio, video or subtitle stream.
@@ -87,9 +88,10 @@ type probeJSON struct {
 	} `json:"format"`
 }
 
-// Probe runs ffprobe on path. display is the name used in messages.
+// Probe runs ffprobe on path. display is the name used in messages. For a gate that holds, a list of
+// other files is an error, such as a playlist: nobody was told of what is in it.
 func Probe(ctx context.Context, g *gate.Gate, path, display string) (*Info, error) {
-	ffprobe, err := findTool(g.Environ(), exttool.FFprobe)
+	ffprobe, err := findTool(g, exttool.FFprobe)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +102,17 @@ func Probe(ctx context.Context, g *gate.Gate, path, display string) (*Info, erro
 	if len(input) > 2 && len(fileArg(path)) > maxPattern {
 		return nil, core.Errf(core.ExitPrecondition, "copy it to a shorter path, or to one without %", "%s: the path is too long for ffmpeg, which takes the %% in it for a pattern", display)
 	}
-	out, err := runTool(ctx, g, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, input...)...)
+	args := input
+	if g.Held() {
+		if moreBeside(path) {
+			return nil, core.Errf(core.ExitPrecondition, "give it another extension", "%s: ffmpeg would open other files beside it, because of its name", display)
+		}
+		args = onlyThis(input)
+	}
+	out, err := runTool(ctx, g, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, args...)...)
+	if errors.Is(err, errNotOneFile) {
+		return nil, Refusal(g, display, notOneFile)
+	}
 	if err != nil {
 		var ke *core.Error
 		if errors.As(err, &ke) && ke.Code == core.ExitFailed {
@@ -111,6 +123,9 @@ func Probe(ctx context.Context, g *gate.Gate, path, display string) (*Info, erro
 		return nil, err
 	}
 	info, err := parseProbe(out, display)
+	if err == nil {
+		info.held = g.Held()
+	}
 	if err == nil && len(input) > 2 && info.demuxer == "image2" && (info.Video() == nil || info.Video().Width == 0) {
 		// With a pattern in the path, ffprobe goes by the extension only. ffmpeg would then read
 		// the file as that kind of picture: version 6 takes all memory for a wrong .jxl.
