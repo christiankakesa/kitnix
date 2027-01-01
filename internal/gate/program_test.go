@@ -40,7 +40,7 @@ func TestCommand(t *testing.T) {
 	tool(t, filepath.Join(ws, "sub"), "tool")
 	tool(t, filepath.Join(root, "out"), "tool")
 	hold := func(k gate.Kind, dir, name string, args ...string) *gate.Gate {
-		path, err := gate.FindProgram(dir, name)
+		path, err := gate.Environ(nil).FindProgram(dir, name)
 		if err != nil {
 			t.Fatal(name, err)
 		}
@@ -89,7 +89,7 @@ func TestCommand(t *testing.T) {
 		func(p string) error { _, err := one.Overwrite(p); return err },
 		one.Remove,
 	} {
-		path, err := gate.FindProgram(ws, "./tool")
+		path, err := gate.Environ(nil).FindProgram(ws, "./tool")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,11 +106,11 @@ func TestTool(t *testing.T) {
 	ws, ctx := filepath.Join(root, "ws"), t.Context()
 	tool(t, ws, "tool")
 	tool(t, filepath.Join(root, "out"), "tool")
-	path, err := gate.FindProgram(ws, "./tool")
+	path, err := gate.Environ(nil).FindProgram(ws, "./tool")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := gate.FindProgram(filepath.Join(root, "out"), "./tool")
+	other, err := gate.Environ(nil).FindProgram(filepath.Join(root, "out"), "./tool")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestTool(t *testing.T) {
 func TestToolByARelativePath(t *testing.T) {
 	root := place(t)
 	tool(t, filepath.Join(root, "ws"), "tool")
-	path, err := gate.FindProgram(root, "ws/tool")
+	path, err := gate.Environ(nil).FindProgram(root, "ws/tool")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +324,7 @@ func TestCommandLooksAgain(t *testing.T) {
 	}
 	name := filepath.FromSlash("bin/tool")
 	point("sub")
-	path, err := gate.FindProgram(ws, name)
+	path, err := gate.Environ(nil).FindProgram(ws, name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +365,7 @@ func TestCommandInAFolderThatMoved(t *testing.T) {
 	root := place(t)
 	ws := filepath.Join(root, "ws")
 	tool(t, ws, "tool")
-	path, err := gate.FindProgram(ws, "./tool")
+	path, err := gate.Environ(nil).FindProgram(ws, "./tool")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +414,7 @@ func TestCommandInAFolderTooFar(t *testing.T) {
 func TestCommandPath(t *testing.T) {
 	root := place(t)
 	ws := filepath.Join(root, "ws")
-	path, err := gate.FindProgram(ws, filepath.FromSlash("sub/"+tool(t, filepath.Join(ws, "sub"), "tool")))
+	path, err := gate.Environ(nil).FindProgram(ws, filepath.FromSlash("sub/"+tool(t, filepath.Join(ws, "sub"), "tool")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +437,7 @@ func TestCommandPath(t *testing.T) {
 			continue // no name for a folder there
 		}
 		name := filepath.FromSlash(name)
-		at, err := gate.FindProgram(ws, name)
+		at, err := gate.Environ(nil).FindProgram(ws, name)
 		if err != nil {
 			t.Fatal(name, err)
 		}
@@ -507,7 +507,7 @@ func TestProgramOfAProcess(t *testing.T) {
 func TestCommandComesTooLate(t *testing.T) {
 	root := place(t)
 	ws := filepath.Join(root, "ws")
-	path, err := gate.FindProgram(ws, filepath.FromSlash("./"+tool(t, ws, "tool")))
+	path, err := gate.Environ(nil).FindProgram(ws, filepath.FromSlash("./"+tool(t, ws, "tool")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -532,7 +532,7 @@ func TestCommandComesTooLate(t *testing.T) {
 func TestCommandByAnotherName(t *testing.T) {
 	root := place(t)
 	ws := filepath.Join(root, "ws")
-	path, err := gate.FindProgram(ws, filepath.FromSlash("./"+tool(t, ws, "status")))
+	path, err := gate.Environ(nil).FindProgram(ws, filepath.FromSlash("./"+tool(t, ws, "status")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -574,7 +574,7 @@ func TestCommandKeepsTheName(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := []string{"-test.run=^TestCommandKeepsTheName$", "-test.v"}
-	path, err := gate.FindProgram(ws, name)
+	path, err := gate.Environ(nil).FindProgram(ws, name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -614,7 +614,7 @@ func TestProgramTarget(t *testing.T) {
 	root := place(t)
 	ws := filepath.Join(root, "ws")
 	tool(t, filepath.Join(root, "out"), "tool")
-	path, err := gate.FindProgram(ws, filepath.FromSlash("to-out/tool"))
+	path, err := gate.Environ(nil).FindProgram(ws, filepath.FromSlash("to-out/tool"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -35,7 +35,7 @@ func TestCloseStopsWhatFFmpegStarted(t *testing.T) {
 	t.Setenv("KX_FFMPEG", filepath.Join(dir, "ffmpeg"))
 	t.Setenv("KX_FFPROBE", filepath.Join(dir, "ffprobe"))
 	in := filepath.Join(dir, "in.m4a")
-	g := gate.Hold(t.Context(), dir, append(exttool.Access(exttool.FFmpeg, exttool.FFprobe), gate.Access{Kind: gate.Read, Path: in}))
+	g := gate.Hold(t.Context(), dir, append(exttool.Access(nil, exttool.FFmpeg, exttool.FFprobe), gate.Access{Kind: gate.Read, Path: in}))
 	s, err := Open(t.Context(), g, in, "in.m4a")
 	if err != nil {
 		t.Fatal(err)

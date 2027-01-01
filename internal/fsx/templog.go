@@ -18,11 +18,11 @@ const tempLogTime = "20060102-150405"
 // tempLogName matches the names TempLog gives, with their time.
 var tempLogName = regexp.MustCompile(`^(?:run|ws)-(\d{8}-\d{6})-\d+\.log$`)
 
-// TempLog creates a log file for the user to read later, in a folder for such
-// files; kind, "run" or "ws", starts its name. That folder is private, and the
+// TempLog creates a log file for the user to read later, in a folder for such files below
+// temp, the temporary folder; kind, "run" or "ws", starts its name. That folder is private, and the
 // temporary folder is shared by all users on Unix: whoever comes second gets a
 // folder with the user's number. Logs older than TempLogAge are removed.
-func TempLog(kind string) (*os.File, error) {
+func TempLog(temp, kind string) (*os.File, error) {
 	var first error
 	names := []string{"kx-runs"}
 	if id := os.Getuid(); id >= 0 { // -1 on Windows, where the folder is the user's own
@@ -30,7 +30,7 @@ func TempLog(kind string) (*os.File, error) {
 	}
 	now := time.Now()
 	for _, name := range names {
-		dir := filepath.Join(os.TempDir(), name)
+		dir := filepath.Join(temp, name)
 		_ = os.MkdirAll(dir, 0o700)
 		f, err := os.CreateTemp(dir, kind+"-"+now.Format(tempLogTime)+"-*.log")
 		if err == nil {

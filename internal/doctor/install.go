@@ -113,7 +113,7 @@ func install(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if !ok {
 		return nil, core.Errf(core.ExitPrecondition, "install ffmpeg with your package manager", "no pinned ffmpeg build for %s", platform())
 	}
-	dir := exttool.BinDir()
+	dir := exttool.BinDir(nil)
 	if dir == "" {
 		return nil, core.Errf(core.ExitPrecondition, "set HOME", "no home directory for ~/.kx/bin")
 	}
@@ -129,8 +129,8 @@ func install(ctx context.Context, in *core.Input) (*core.Result, error) {
 		plan = append(plan, fmt.Sprintf("  %s  %s  sha256 %s", a.URL, fsx.HumanSize(a.Size), a.SHA256[:16]+"…"))
 	}
 	for _, t := range []exttool.Tool{exttool.FFmpeg, exttool.FFprobe} {
-		if p, err := exttool.Find(t); err == nil && !strings.HasPrefix(p, dir) {
-			plan = append(plan, fmt.Sprintf("note: kx now uses %s %s; after this it uses the %s in %s", p, exttool.Version(ctx, t, p), src.Version, dir))
+		if p, err := exttool.Find(nil, t); err == nil && !strings.HasPrefix(p, dir) {
+			plan = append(plan, fmt.Sprintf("note: kx now uses %s %s; after this it uses the %s in %s", p, exttool.Version(ctx, nil, t, p), src.Version, dir))
 		}
 	}
 	if !in.Bool("yes") {

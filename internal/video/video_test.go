@@ -33,8 +33,8 @@ import (
 // means these tests ran.
 func needFFmpeg(t *testing.T) string {
 	t.Helper()
-	ff, err1 := exttool.Find(exttool.FFmpeg)
-	_, err2 := exttool.Find(exttool.FFprobe)
+	ff, err1 := exttool.Find(nil, exttool.FFmpeg)
+	_, err2 := exttool.Find(nil, exttool.FFprobe)
 	if err1 != nil || err2 != nil {
 		if os.Getenv("KX_REQUIRE_FFMPEG") == "1" {
 			t.Fatal("ffmpeg and ffprobe are required here (KX_REQUIRE_FFMPEG=1)")
@@ -485,7 +485,7 @@ func TestToolsAtHome(t *testing.T) {
 		t.Skip("uses shell scripts")
 	}
 	ff := needFFmpeg(t)
-	probe, err := exttool.Find(exttool.FFprobe)
+	probe, err := exttool.Find(nil, exttool.FFprobe)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -883,6 +883,42 @@ func TestEncodersUnknown(t *testing.T) {
 	t.Setenv("KX_FFMPEG", filepath.Join(dir, "ffmpeg"))
 	if o := testutil.Exec(t, app.Registry(), dir, "video", "convert", "in.mp4", "-o", "out.mp4"); o.Code == 0 || !strings.Contains(o.Stderr, "broken") {
 		t.Errorf("exit %d\n%s%s", o.Code, o.Stdout, o.Stderr)
+	}
+}
+
+// A script by the same path can have other encoders in the environment of another call.
+func TestEncodersByEnvironment(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell scripts as fake tools")
+	}
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"ffprobe": `echo '{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":64,"height":64}],"format":{"format_long_name":"fake","duration":"9"}}'`,
+		"ffmpeg":  `case "$*" in *-encoders*) echo " V....D $HAS  the one";; *) for last; do :; done; echo "$*" > "${last#file:}";; esac`,
+		"in.mp4":  "x",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := gate.Environ{"KX_FFPROBE=" + filepath.Join(dir, "ffprobe"), "KX_FFMPEG=" + filepath.Join(dir, "ffmpeg"), "HAS=mpeg4"}
+	for _, kv := range e {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	t.Setenv("HAS", "libx264")
+	for i, e := range []gate.Environ{e, nil, e} { // nil is the process
+		has := "mpeg4"
+		if e == nil {
+			has = "libx264"
+		}
+		out := fmt.Sprint(i, ".mp4")
+		o := core.RunJSON(t.Context(), app.Registry().Get("video"), []byte(`{"action":"convert","file":["in.mp4"],"out":"`+out+`"}`), 200,
+			core.Env{Dir: dir, Mode: core.ModeMCP, Environ: e, Check: func(context.Context, *gate.Gate) error { return nil }})
+		got, err := os.ReadFile(filepath.Join(dir, out))
+		if err != nil || !strings.Contains(string(got), " "+has+" ") {
+			t.Errorf("call %d, with %s: exit %d, ffmpeg got %q, error %v\n%s", i, has, o.Code, got, err, o.Stderr)
+		}
 	}
 }
 

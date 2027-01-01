@@ -4,6 +4,7 @@ package testutil
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -37,6 +38,9 @@ func Held(t testing.TB, reg *core.Registry, args []string, env core.Env) core.Ou
 			touched[k] = append(touched[k], target)
 		}
 		return nil
+	}
+	if env.Environ == nil { // the same variables, but by the way of a program that gives its own
+		env.Environ = os.Environ()
 	}
 	o := core.Exec(context.Background(), reg, args, env)
 	if g == nil || o.Code != core.ExitOK && o.Code != core.ExitNoMatch {

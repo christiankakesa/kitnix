@@ -189,7 +189,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	if in.IsSet("jq") && req.Header.Get("Accept") == "" {
 		req.Header.Set("Accept", "application/json")
 	}
-	resp, err := fetch(ctx, in.Gate, req, in.Duration("timeout"), maxSize, &guard{private: isPrivate, proxy: web.Proxy})
+	resp, err := fetch(ctx, in.Gate, req, in.Duration("timeout"), maxSize, &guard{private: isPrivate, proxy: web.Proxy(in.Environ)})
 	if err != nil {
 		return nil, err
 	}
@@ -364,7 +364,7 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64, lo
 			}
 			vals = append(vals, v)
 		}
-		out, err := query.Run(ctx, vals, query.Options{Query: q, Raw: in.Bool("raw"), Width: query.LayoutWidth(in, in.Int("width")), Timeout: in.Duration("timeout"), All: in.Whole})
+		out, err := query.Run(ctx, vals, query.Options{Query: q, Raw: in.Bool("raw"), Width: query.LayoutWidth(in, in.Int("width")), Timeout: in.Duration("timeout"), All: in.Whole, Environ: in.Environ})
 		if err != nil {
 			return nil, err
 		}

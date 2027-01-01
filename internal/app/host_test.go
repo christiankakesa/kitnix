@@ -80,7 +80,7 @@ func TestHostIsLeftAlone(t *testing.T) {
 		}
 		// The call must get to the work of the command.
 		want := core.ExitOK
-		if _, err := exttool.Find(exttool.FFprobe); c.Name == "video" && err != nil {
+		if _, err := exttool.Find(nil, exttool.FFprobe); c.Name == "video" && err != nil {
 			want = core.ExitToolMissing
 		}
 		if o := testutil.Exec(t, app.Registry(), "", append([]string{c.Name}, args...)...); o.Code != want {

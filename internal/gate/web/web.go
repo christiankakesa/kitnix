@@ -6,6 +6,7 @@
 package web
 
 import (
+	"cmp"
 	"fmt"
 	"net"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"time"
 	"unicode"
 
+	"golang.org/x/net/http/httpproxy"
 	"golang.org/x/net/idna"
 
 	"github.com/christiankakesa/kitnix/internal/gate"
@@ -105,8 +107,20 @@ type Client struct {
 	http http.Client
 }
 
-// Proxy is the proxy that the environment names for a request, or nil.
-func Proxy(req *http.Request) (*url.URL, error) { return http.ProxyFromEnvironment(req) }
+// Proxy returns a function that gives the proxy which the environment names for a request, or nil.
+// That of the process is read once and then kept, as net/http does it.
+func Proxy(e gate.Environ) func(*http.Request) (*url.URL, error) {
+	if e == nil {
+		return http.ProxyFromEnvironment
+	}
+	proxy := (&httpproxy.Config{ // in the order of net/http
+		HTTPProxy:  cmp.Or(e.Get("HTTP_PROXY"), e.Get("http_proxy")),
+		HTTPSProxy: cmp.Or(e.Get("HTTPS_PROXY"), e.Get("https_proxy")),
+		NoProxy:    cmp.Or(e.Get("NO_PROXY"), e.Get("no_proxy")),
+		CGI:        e.Get("REQUEST_METHOD") != "",
+	}).ProxyFunc()
+	return func(req *http.Request) (*url.URL, error) { return proxy(req.URL) }
+}
 
 // New returns a client that reaches what g lets it.
 func New(g *gate.Gate, o Options) *Client {

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -303,7 +304,7 @@ func TestNoConnectionStaysOpen(t *testing.T) {
 
 	for i := range 20 {
 		ctx, cancel := context.WithCancel(t.Context())
-		client := New(gate.Free(false), Options{Timeout: 100 * time.Millisecond, Proxy: Proxy, Redirect: follow,
+		client := New(gate.Free(false), Options{Timeout: 100 * time.Millisecond, Proxy: Proxy(nil), Redirect: follow,
 			Control: func(string, string, syscall.RawConn) error { return nil }})
 		client.http.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
@@ -324,5 +325,40 @@ func TestNoConnectionStaysOpen(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatalf("%d connections stay open", open.Load())
 		}
+	}
+}
+
+// The proxy is that of the environment of the call.
+func TestProxy(t *testing.T) {
+	for _, name := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"} {
+		t.Setenv(name, "http://process.example:1")
+	}
+	for _, tt := range []struct {
+		name, url, want string
+		e               gate.Environ
+		fails           bool
+	}{
+		{name: "Proxy_none", url: "http://a.example/", e: gate.Environ{}},
+		{name: "Proxy_for_http", url: "http://a.example/", e: gate.Environ{"HTTP_PROXY=http://p.example:3128"}, want: "http://p.example:3128"},
+		{name: "Proxy_for_http_is_not_for_https", url: "https://a.example/", e: gate.Environ{"HTTP_PROXY=http://p.example:3128"}},
+		{name: "Proxy_for_https", url: "https://a.example/", e: gate.Environ{"https_proxy=p.example:3128"}, want: "http://p.example:3128"},
+		{name: "Proxy_large_letters_first", url: "http://a.example/", e: gate.Environ{"http_proxy=http://small.example", "HTTP_PROXY=http://large.example"}, want: "http://large.example"},
+		{name: "Proxy_not_for_this_name", url: "http://a.example/", e: gate.Environ{"HTTP_PROXY=http://p.example", "no_proxy=b.example,a.example"}},
+		{name: "Proxy_not_for_this_computer", url: "http://127.0.0.1:8080/", e: gate.Environ{"HTTP_PROXY=http://p.example"}},
+		{name: "Proxy_in_a_web_server_fails", url: "http://a.example/", e: gate.Environ{"HTTP_PROXY=http://p.example", "REQUEST_METHOD=GET"}, fails: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && tt.name == "Proxy_large_letters_first" {
+				t.Skip("the two are one variable here")
+			}
+			got, err := Proxy(tt.e)(&http.Request{URL: parse(t, tt.url)})
+			text := ""
+			if got != nil {
+				text = got.String()
+			}
+			if text != tt.want || (err != nil) != tt.fails {
+				t.Errorf("%q, error %v, want %q", text, err, tt.want)
+			}
+		})
 	}
 }

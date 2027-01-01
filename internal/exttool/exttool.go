@@ -3,7 +3,8 @@
 // Package exttool locates and identifies the external programs kx drives as
 // subprocesses (never linked): ffmpeg, ffprobe and whisper.cpp.
 //
-// Lookup order: $KX_<NAME> (a full path), then ~/.kx/bin, then PATH.
+// Lookup order: $KX_<NAME> (a full path), then ~/.kx/bin, then PATH, all three from the
+// environment that a function is given.
 package exttool
 
 import (
@@ -62,26 +63,27 @@ func Next(t Tool, err error) string {
 }
 
 // BinDir is kx's private tool directory (~/.kx/bin).
-func BinDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
+func BinDir(e gate.Environ) string {
+	if home := e.Home(); home != "" {
+		return filepath.Join(home, ".kx", "bin")
 	}
-	return filepath.Join(home, ".kx", "bin")
+	return ""
 }
 
 // Find returns the path of the tool's executable.
-func Find(t Tool) (string, error) {
-	if p := os.Getenv(t.Env); p != "" {
+func Find(e gate.Environ, t Tool) (string, error) {
+	if p, ok := e.Path(t.Env); !ok {
+		return "", errors.New(t.Env + "=" + p + " is not an absolute path")
+	} else if p != "" {
 		if isExec(p) {
-			if file, err := gate.FindProgram("", p); err == nil && gate.IsBatch(file) { // Windows can add .bat
+			if file, err := e.FindProgram("", p); err == nil && gate.IsBatch(file) { // Windows can add .bat
 				return "", fmt.Errorf("%s=%s %w", t.Env, p, ErrBatch)
 			}
 			return p, nil
 		}
 		return "", errors.New(t.Env + "=" + p + " is not an executable file")
 	}
-	if dir := BinDir(); dir != "" {
+	if dir := BinDir(e); dir != "" {
 		for _, b := range t.Bins {
 			p := filepath.Join(dir, b)
 			if runtime.GOOS == "windows" {
@@ -93,7 +95,7 @@ func Find(t Tool) (string, error) {
 		}
 	}
 	for _, b := range t.Bins {
-		if p, err := exec.LookPath(b); err == nil {
+		if p, err := e.LookPath(b); err == nil {
 			if gate.IsBatch(p) {
 				return "", fmt.Errorf("%s %w", p, ErrBatch)
 			}
@@ -105,13 +107,13 @@ func Find(t Tool) (string, error) {
 
 // Access lists the tools for core.Command.Access, without those that are not installed:
 // the call then ends without them.
-func Access(tools ...Tool) (list []gate.Access) {
+func Access(e gate.Environ, tools ...Tool) (list []gate.Access) {
 	for _, t := range tools {
-		p, err := Find(t)
+		p, err := Find(e, t)
 		if err != nil {
 			continue
 		}
-		path, _ := gate.FindProgram("", p) //nolint:errcheck // the path says where it would be
+		path, _ := e.FindProgram("", p) //nolint:errcheck // the path says where it would be
 		list = append(list, gate.Access{Kind: gate.Run, Given: t.Name, Path: path, Tool: true})
 	}
 	return list
@@ -127,9 +129,9 @@ func isExec(p string) bool {
 
 // InOwnFolder has a tool start in its own folder, and not in the one of kx, which can be that of somebody
 // else's project: some tools look there for parts of their own. So its arguments must have whole
-// paths. Somebody who has asked the tool for a log still gets it in the folder of kx.
-func InOwnFolder(t Tool, cmd *exec.Cmd) {
-	_, logs := os.LookupEnv(t.LogEnv)
+// paths. Somebody who has asked the tool for a log in e still gets it in the folder of kx.
+func InOwnFolder(e gate.Environ, t Tool, cmd *exec.Cmd) {
+	_, logs := e.Lookup(t.LogEnv)
 	if whole := fsx.Whole(cmd.Path); cmd.Err == nil && !logs && filepath.IsAbs(whole) {
 		cmd.Path = whole
 		cmd.Dir, _ = fsx.Split(whole)
@@ -138,11 +140,12 @@ func InOwnFolder(t Tool, cmd *exec.Cmd) {
 
 // Version runs the tool's version command and extracts a short version string.
 // It returns "unknown" when the version cannot be read.
-func Version(ctx context.Context, t Tool, path string) string {
+func Version(ctx context.Context, e gate.Environ, t Tool, path string) string {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, t.VersionArgs...)
-	InOwnFolder(t, cmd)
+	InOwnFolder(e, t, cmd)
+	cmd.Env = e                 // nil for that of the process
 	cmd.WaitDelay = time.Second // for a wrapper script that leaves its child behind
 	out, _ := cmd.CombinedOutput()
 	return ParseVersion(string(out))

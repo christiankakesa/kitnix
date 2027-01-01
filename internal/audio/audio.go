@@ -60,12 +60,12 @@ func access(in *core.Input) []gate.Access {
 	if out != "" && (action == "wave" || action == "spectro") {
 		list = append(list, in.Access(gate.Write, false, out)...)
 	}
-	list = append(list, exttool.Access(exttool.FFmpeg, exttool.FFprobe)...)
+	list = append(list, exttool.Access(in.Environ, exttool.FFmpeg, exttool.FFprobe)...)
 	if action == "transcribe" {
 		if m, given, _ := model(in); m != "" {
 			list = append(list, gate.Access{Kind: gate.Read, Given: given, Path: m})
 		}
-		list = append(list, exttool.Access(exttool.Whisper)...)
+		list = append(list, exttool.Access(in.Environ, exttool.Whisper)...)
 	}
 	return list
 }

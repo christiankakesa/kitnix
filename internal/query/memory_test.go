@@ -29,7 +29,7 @@ func TestMemoryLimit(t *testing.T) {
 func TestTextMemoryLimit(t *testing.T) {
 	defer func(n uint64) { maxMemory = n }(maxMemory)
 	maxMemory = 200 << 20
-	_, err := Text(context.Background(), "[range(1e9)] | length", nil, "")
+	_, err := Text(context.Background(), nil, "[range(1e9)] | length", nil, "")
 	var e *core.Error
 	if !errors.As(err, &e) || e.Code != core.ExitLimit {
 		t.Errorf("error %v", err)

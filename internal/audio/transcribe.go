@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -134,18 +133,24 @@ type whisperJSON struct {
 }
 
 // model is the whisper model of --model or $KX_WHISPER_MODEL: its path, how it was given, and
-// by which of the two.
+// by which of the two. The path is empty for one that is relative and must not be.
 func model(in *core.Input) (path, given, from string) {
 	if given = in.String("model"); given != "" {
 		return in.Path(given), given, "--model"
 	}
-	given = os.Getenv("KX_WHISPER_MODEL")
-	return given, given, "$KX_WHISPER_MODEL"
+	path, ok := in.Environ.Path("KX_WHISPER_MODEL")
+	if !ok {
+		return "", path, "$KX_WHISPER_MODEL"
+	}
+	return path, path, "$KX_WHISPER_MODEL"
 }
 
 // modelPath finds the model.
 func modelPath(in *core.Input) (string, error) {
 	m, given, from := model(in)
+	if m == "" && given != "" {
+		return "", core.Errf(core.ExitNotFound, "give the whole path", "%s: %s is not an absolute path", from, given)
+	}
 	if m == "" {
 		return "", core.Errf(core.ExitPrecondition,
 			"pass --model path/to/ggml-base.bin or set KX_WHISPER_MODEL; models: huggingface.co/ggerganov/whisper.cpp (kx does not download them)",
@@ -163,7 +168,7 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 	if err != nil {
 		return nil, err
 	}
-	bin, err := exttool.Find(exttool.Whisper)
+	bin, err := exttool.Find(in.Environ, exttool.Whisper)
 	if errors.Is(err, exttool.ErrBatch) {
 		return nil, core.Errf(core.ExitToolMissing, exttool.Next(exttool.Whisper, err), "%v", err)
 	}
@@ -214,7 +219,7 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 	if err != nil {
 		return nil, core.PathErr(filepath.Base(bin), err)
 	}
-	exttool.InOwnFolder(exttool.Whisper, cmd)
+	exttool.InOwnFolder(in.Gate.Environ(), exttool.Whisper, cmd)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	cmd.Stdout = io.Discard

@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io/fs"
 	"os"
 	"path"
@@ -56,7 +57,7 @@ var harmless = map[string][]string{
 	// No Version, which starts the tool.
 	"github.com/christiankakesa/kitnix/internal/exttool": strings.Fields("Access ErrBatch ErrNotFound FFmpeg FFprobe Find InOwnFolder Next Tool Whisper"),
 	// No Free and no Hold: a command uses the gate that it is given.
-	"github.com/christiankakesa/kitnix/internal/gate": strings.Fields("Access ErrRefused FindProgram Gate Kind Missing Network Read Run Write"),
+	"github.com/christiankakesa/kitnix/internal/gate": strings.Fields("Access Environ ErrRefused Gate Kind Missing Network Read Run Write"),
 }
 
 // closed are the other packages that a command with a gate may import. They open
@@ -87,10 +88,8 @@ const grammars = "github.com/odvcencio/gotreesitter"
 
 // once is what a package may do in one place.
 var once = map[string][]string{
-	"audio": {"os.Getenv"},              // KX_WHISPER_MODEL
-	"core":  {"gate.Free", "gate.Hold"}, // it makes the gate
-	"kap":   {"gate.Folder", "os.Stat"}, // of the folder that the host gives it
-	"query": {"os.Getenv"},              // KX_MAX_MEMORY, a limit for the whole process
+	"core": {"gate.Free", "gate.Hold"}, // it makes the gate
+	"kap":  {"gate.Folder", "os.Stat"}, // of the folder that the host gives it
 }
 
 // A command opens files and connections only with the gate that it was given: another
@@ -177,7 +176,14 @@ func imports(t *testing.T, file string) (list []string) {
 
 // uses lists what a file takes from the packages in harmless that is not harmless,
 // with its place.
-func uses(t *testing.T, file string) (list []string) {
+func uses(t *testing.T, file string) []string {
+	t.Helper()
+	return selectors(t, file, harmless, false)
+}
+
+// selectors lists what a file takes from the packages of a table, with its place: the names that
+// are in the table, or those that are not.
+func selectors(t *testing.T, file string, table map[string][]string, in bool) (list []string) {
 	t.Helper()
 	set := token.NewFileSet()
 	f, err := parser.ParseFile(set, file, nil, parser.SkipObjectResolution)
@@ -190,7 +196,7 @@ func uses(t *testing.T, file string) (list []string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := harmless[p]; !ok {
+		if _, ok := table[p]; !ok {
 			continue
 		}
 		name := path.Base(p)
@@ -210,7 +216,7 @@ func uses(t *testing.T, file string) (list []string) {
 		if !ok {
 			return true
 		}
-		if x, ok := s.X.(*ast.Ident); ok && names[x.Name] != "" && !slices.Contains(harmless[names[x.Name]], s.Sel.Name) {
+		if x, ok := s.X.(*ast.Ident); ok && names[x.Name] != "" && slices.Contains(table[names[x.Name]], s.Sel.Name) == in {
 			list = append(list, set.Position(s.Pos()).String()+": "+x.Name+"."+s.Sel.Name)
 		}
 		return true
@@ -238,6 +244,139 @@ var _ = yaml.WithAliasData
 		t.Fatal(err)
 	}
 	if got := uses(t, file); len(got) != 3 || !strings.HasSuffix(got[0], "system.Open") || !strings.HasSuffix(got[1], "filepath.EvalSymlinks") || !strings.HasSuffix(got[2], "yaml.WithAliasData") {
+		t.Errorf("found %q", got)
+	}
+}
+
+// environment has what reads the variables of the process or its temporary folder, starts a program
+// with them, or connects by its proxies.
+var environment = map[string][]string{
+	"os": strings.Fields(`Clearenv CreateTemp Environ Expand ExpandEnv Getenv LookupEnv MkdirTemp Setenv StartProcess TempDir
+		Unsetenv UserCacheDir UserConfigDir UserHomeDir`),
+	"os/exec":                         strings.Fields("Command CommandContext LookPath"),
+	"os/user":                         strings.Fields("Current Lookup LookupId"),
+	"syscall":                         strings.Fields("Environ Getenv ForkExec StartProcess"),
+	"net/http":                        strings.Fields("DefaultClient DefaultTransport Get Head Post PostForm ProxyFromEnvironment"),
+	"golang.org/x/net/http/httpproxy": {"FromEnvironment"},
+}
+
+// A call can have an environment of its own, in gate.Environ. So nothing that can be in such a call
+// reads that of the process, but for the places here, which are made for it or give what they
+// start the right one. The commands themselves cannot, see harmless.
+func TestOnlyEnvironReadsTheEnvironment(t *testing.T) {
+	want := map[string][]string{
+		"gate/environ.go":     strings.Fields("os.LookupEnv os.UserHomeDir os.TempDir exec.LookPath"),
+		"gate/program.go":     strings.Fields("exec.CommandContext exec.LookPath os.MkdirTemp"), // in Gate.command and TempFolder
+		"gate/web/web.go":     {"http.ProxyFromEnvironment"},
+		"exttool/exttool.go":  {"exec.CommandContext"},                    // Version
+		"fsx/lock_windows.go": strings.Fields("os.TempDir os.CreateTemp"), // all processes need the same folder
+		"fsx/templog.go":      {"os.CreateTemp"},                          // in the folder that it is given
+	}
+	got := map[string][]string{}
+	for _, top := range []string{"internal", "kap"} {
+		root := filepath.Join(testutil.RepoRoot(), top)
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() && slices.Contains(strings.Fields("app cli doctor mcpserver script testdata testutil"), d.Name()) {
+				return fs.SkipDir
+			}
+			if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+				return nil
+			}
+			rel, err := filepath.Rel(root, p)
+			if err != nil {
+				return err
+			}
+			for _, use := range ofTheProcess(t, p) {
+				t.Errorf("%s: nil is the environment of the process", use)
+			}
+			for _, use := range selectors(t, p, environment, true) {
+				_, name, _ := strings.Cut(use, ": ")
+				if rel = filepath.ToSlash(rel); !slices.Contains(want[rel], name) {
+					t.Errorf("%s: reads the environment of the process", use)
+				}
+				got[rel] = append(got[rel], name)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for file, list := range want {
+		for _, name := range list {
+			if !slices.Contains(got[file], name) {
+				t.Errorf("%s has no %s: take it off the list", file, name)
+			}
+		}
+	}
+}
+
+// ofTheProcess lists the places where a file makes a gate.Environ, gives nil to a function that
+// takes one, or leaves it out of the options of a query.
+func ofTheProcess(t *testing.T, file string) (list []string) {
+	t.Helper()
+	set := token.NewFileSet()
+	f, err := parser.ParseFile(set, file, nil, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taking := strings.Fields(`exttool.Access exttool.BinDir exttool.Find exttool.Version findTool query.Text web.Proxy`)
+	add := func(n ast.Node, name string) { list = append(list, set.Position(n.Pos()).String()+": "+name) }
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			name := types.ExprString(n.Fun)
+			if name == "gate.Environ" {
+				add(n, name)
+			}
+			for _, arg := range n.Args {
+				if slices.Contains(taking, name) && types.ExprString(arg) == "nil" {
+					add(n, name)
+				}
+			}
+		case *ast.CompositeLit:
+			if n.Type == nil {
+				break
+			}
+			name := types.ExprString(n.Type)
+			given := slices.ContainsFunc(n.Elts, func(e ast.Expr) bool {
+				kv, ok := e.(*ast.KeyValueExpr)
+				return ok && types.ExprString(kv.Key) == "Environ" && types.ExprString(kv.Value) != "nil"
+			})
+			if name == "gate.Environ" || name == "query.Options" && !given {
+				add(n, name)
+			}
+		case *ast.ValueSpec:
+			if n.Type != nil && types.ExprString(n.Type) == "gate.Environ" {
+				add(n, "gate.Environ")
+			}
+		}
+		return true
+	})
+	return list
+}
+
+func TestOfTheProcess(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a.go")
+	src := `package a
+
+var none gate.Environ
+var a = gate.Environ(nil).Home()
+var b = gate.Environ{}
+var c, _ = exttool.Find(nil, exttool.FFmpeg)
+var d = web.Proxy(nil)
+var e, _ = exttool.Find(in.Environ, exttool.FFmpeg)
+var o = []query.Options{{}, query.Options{Query: "."}, query.Options{Environ: nil}, query.Options{Environ: in.Environ}}
+
+func f(e gate.Environ) { g(nil) }
+`
+	if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := ofTheProcess(t, file); len(got) != 7 {
 		t.Errorf("found %q", got)
 	}
 }

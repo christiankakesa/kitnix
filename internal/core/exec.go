@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"runtime/debug"
+	"slices"
 
 	"github.com/christiankakesa/kitnix/internal/gate"
 )
@@ -44,6 +45,9 @@ type Env struct {
 	// gate has the list of what the call will touch, and lets nothing else through.
 	// Without Check, which is kx itself, it lets everything through.
 	Check func(ctx context.Context, g *gate.Gate) error
+	// Environ is the environment of the call; nil is that of the process. It is for a call
+	// with a Check: kx itself has no other.
+	Environ gate.Environ
 }
 
 // Exec parses argv ([command, args...]) and runs the command.
@@ -124,6 +128,9 @@ func RunInput(ctx context.Context, in *Input, env Env) Outcome {
 		return Outcome{Stdout: CommandHelp(in.Cmd)}
 	}
 	in.Stdin, in.Dir, in.Whole = env.Stdin, env.Dir, env.Whole
+	if env.Check != nil {
+		in.Environ = slices.Clone(env.Environ) // what is checked is what the programs get
+	}
 	if in.Mode == ModeCLI {
 		in.Mode = env.Mode
 	}
@@ -166,7 +173,7 @@ func open(ctx context.Context, in *Input, env Env) (*gate.Gate, error) {
 	if in.Cmd.Access == nil {
 		return nil, Errf(ExitInternal, "", "kx %s does not say what it touches", in.Cmd.Name)
 	}
-	g := gate.Hold(ctx, in.Dir, in.Cmd.Access(in))
+	g := gate.Hold(ctx, in.Dir, in.Cmd.Access(in)).With(in.Environ)
 	if err := ctx.Err(); err != nil {
 		return nil, Errf(ExitTimeout, "", "stopped before the start: %v", err)
 	}

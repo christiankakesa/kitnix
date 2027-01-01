@@ -388,7 +388,7 @@ func openMP3(f *os.File, size int64) (*Source, error) {
 // openFFmpeg decodes anything else through ffmpeg, at the file's own rate
 // and channel count.
 func openFFmpeg(ctx context.Context, g *gate.Gate, path, display, why string) (*Source, error) {
-	ff, err := exttool.Find(exttool.FFmpeg)
+	ff, err := exttool.Find(g.Environ(), exttool.FFmpeg)
 	if errors.Is(err, exttool.ErrBatch) {
 		return nil, core.Errf(core.ExitToolMissing, exttool.Next(exttool.FFmpeg, err), "%v", err)
 	}
@@ -418,7 +418,7 @@ func openFFmpeg(ctx context.Context, g *gate.Gate, path, display, why string) (*
 	if err != nil {
 		return nil, core.PathErr(filepath.Base(ff), err)
 	}
-	exttool.InOwnFolder(exttool.FFmpeg, cmd)
+	exttool.InOwnFolder(g.Environ(), exttool.FFmpeg, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind

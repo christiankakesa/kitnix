@@ -21,7 +21,7 @@ import (
 
 func needFFmpeg(t *testing.T) string {
 	t.Helper()
-	ff, err := exttool.Find(exttool.FFmpeg)
+	ff, err := exttool.Find(nil, exttool.FFmpeg)
 	if err != nil {
 		if os.Getenv("KX_REQUIRE_FFMPEG") == "1" {
 			t.Fatal("ffmpeg required here (KX_REQUIRE_FFMPEG=1)")

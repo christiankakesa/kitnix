@@ -21,7 +21,7 @@ func TestTempLog(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "kx-runs"), 0o500); err != nil {
 		t.Fatal(err)
 	}
-	f, err := TempLog("run")
+	f, err := TempLog(os.TempDir(), "run")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestOldLogsGo(t *testing.T) {
 		want[link] = true
 	}
 
-	f, err := TempLog("run")
+	f, err := TempLog(os.TempDir(), "run")
 	if err != nil {
 		t.Fatal(err)
 	}

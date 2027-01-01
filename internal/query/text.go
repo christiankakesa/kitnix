@@ -11,6 +11,7 @@ import (
 	"github.com/itchyny/gojq"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // maxRawFile bounds a file of --rawfile, which goes into one message.
@@ -47,7 +48,7 @@ func RawFiles(in *core.Input, values []string) ([]Binding, error) {
 // Text runs a jq expression that sees vars only, and returns its one result: a
 // string as it is, another value as JSON. Next is what to do after an error in
 // the expression. The memory has the limit of Run; the time is that of ctx.
-func Text(ctx context.Context, src string, vars []Binding, next string) (string, error) {
+func Text(ctx context.Context, e gate.Environ, src string, vars []Binding, next string) (string, error) {
 	code, vals, err := compile(src, nil, vars)
 	if err != nil {
 		var e *core.Error
@@ -56,7 +57,7 @@ func Text(ctx context.Context, src string, vars []Binding, next string) (string,
 		}
 		return "", err
 	}
-	most, err := memoryLimit(ctx)
+	most, err := memoryLimit(ctx, e)
 	if err != nil {
 		return "", err
 	}

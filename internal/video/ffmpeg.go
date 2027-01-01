@@ -23,8 +23,8 @@ import (
 )
 
 // findTool returns a tool's path, or exit 5 with how to get it.
-func findTool(t exttool.Tool) (string, error) {
-	p, err := exttool.Find(t)
+func findTool(e gate.Environ, t exttool.Tool) (string, error) {
+	p, err := exttool.Find(e, t)
 	if err == nil {
 		return p, nil
 	}
@@ -105,7 +105,7 @@ func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Durati
 	if err != nil {
 		return nil, core.PathErr(filepath.Base(path), err)
 	}
-	exttool.InOwnFolder(exttool.FFmpeg, cmd)
+	exttool.InOwnFolder(g.Environ(), exttool.FFmpeg, cmd)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind
 	if err = cmd.Run(); err == nil {
@@ -128,17 +128,18 @@ func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Durati
 }
 
 // encoders caches `ffmpeg -encoders` per executable: a long-lived kx mcp
-// sees a newly installed ffmpeg, which has a new path.
+// sees a newly installed ffmpeg, which has a new path. It holds only what was asked in the
+// environment of the process: in another one, a script of the same path can give another answer.
 var encoders sync.Map // path -> string
 
 // hasEncoder reports whether ffmpeg was built with an encoder.
 func hasEncoder(ctx context.Context, in *core.Input, name string) (bool, error) {
-	p, err := findTool(exttool.FFmpeg)
+	p, err := findTool(in.Environ, exttool.FFmpeg)
 	if err != nil {
 		return false, err
 	}
 	list, ok := encoders.Load(p)
-	if !ok {
+	if !ok || in.Environ != nil {
 		limit := 30 * time.Second
 		if t := in.Duration("timeout"); t > 0 {
 			limit = min(limit, t)
@@ -147,7 +148,10 @@ func hasEncoder(ctx context.Context, in *core.Input, name string) (bool, error) 
 		if err != nil {
 			return false, err
 		}
-		list, _ = encoders.LoadOrStore(p, string(out))
+		list = string(out)
+		if in.Environ == nil {
+			encoders.Store(p, list)
+		}
 	}
 	return strings.Contains(list.(string), " "+name+" "), nil
 }

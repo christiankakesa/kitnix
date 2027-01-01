@@ -197,7 +197,7 @@ func expressions(ctx context.Context, in *core.Input, send []string) ([]string, 
 	}
 	sent := make([]string, len(send))
 	for i, src := range send {
-		if sent[i], err = query.Text(ctx, src, vars, next); err != nil {
+		if sent[i], err = query.Text(ctx, in.Environ, src, vars, next); err != nil {
 			return nil, err
 		}
 	}
@@ -469,7 +469,7 @@ func present(ctx context.Context, in *core.Input, o options, s *session) (*core.
 				msgs = s.msgs[s.matched : s.matched+1]
 			}
 		}
-		out, footer := runJQ(ctx, query.Options{Query: q, Raw: in.Bool("raw") && !in.Bool("base64"), Timeout: jqTime(o.timeout), All: in.Whole}, msgs)
+		out, footer := runJQ(ctx, query.Options{Query: q, Raw: in.Bool("raw") && !in.Bool("base64"), Timeout: jqTime(o.timeout), All: in.Whole, Environ: in.Environ}, msgs)
 		if out.Err != nil {
 			res.Partial = fmt.Sprintf("query error after %s: %v", plural(out.Count, "result"), out.Err)
 		}

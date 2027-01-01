@@ -12,17 +12,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/christiankakesa/kitnix/internal/gate"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
 // On Windows, copies of this test are the programs.
 func TestMain(m *testing.M) {
-	if testutil.Name() == "tool" {
+	switch name := testutil.Name(); {
+	case name == "tool":
 		dir, err := os.Getwd()
 		fmt.Println("version", strings.ReplaceAll(dir, " ", "_"), err)
-		return
+	case strings.HasPrefix(name, "ff"):
+		fmt.Println("version", os.Getenv("KX_TEST_MARK"))
+	default:
+		os.Exit(m.Run())
 	}
-	os.Exit(m.Run())
 }
 
 // A tool can take parts of its own from the folder that it starts in. That is not the one of kx.
@@ -52,18 +56,18 @@ func TestInOwnFolder(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), tt.path)
-			InOwnFolder(FFmpeg, cmd)
+			InOwnFolder(nil, FFmpeg, cmd)
 			out, err := cmd.Output()
 			if got := ParseVersion(string(out)); err != nil || got != bin {
 				t.Errorf("it starts in %q, %v, want %s", got, err, bin)
 			}
-			if got := Version(t.Context(), FFmpeg, tt.path); got != bin {
+			if got := Version(t.Context(), nil, FFmpeg, tt.path); got != bin {
 				t.Errorf("asked for its version, it starts in %q, want %s", got, bin)
 			}
 		})
 	}
 	cmd := exec.CommandContext(t.Context(), "no-such-tool")
-	InOwnFolder(FFmpeg, cmd)
+	InOwnFolder(nil, FFmpeg, cmd)
 	if err := cmd.Run(); err == nil {
 		t.Error("a program that is not there has started")
 	}
@@ -74,9 +78,14 @@ func TestInOwnFolder(t *testing.T) {
 	}
 	t.Setenv(log, "file=a.log")
 	for want, tool := range map[string]Tool{project: FFmpeg, bin: Whisper} {
-		if got := Version(t.Context(), tool, path); got != want {
-			t.Errorf("with FFREPORT, %s starts in %q, want %s", tool.Name, got, want)
+		for _, e := range []gate.Environ{nil, os.Environ()} {
+			if got := Version(t.Context(), e, tool, path); got != want {
+				t.Errorf("with FFREPORT, %s starts in %q, want %s", tool.Name, got, want)
+			}
 		}
+	}
+	if got := Version(t.Context(), gate.Environ{"PATH=" + os.Getenv("PATH")}, FFmpeg, path); got != bin {
+		t.Errorf("with FFREPORT in the process only, it starts in %q, want %s", got, bin)
 	}
 }
 
@@ -105,7 +114,7 @@ func TestUpFromALink(t *testing.T) {
 	}
 	t.Chdir(link)
 	for _, path := range []string{"../bin/tool", "./../bin/tool", link + "/../bin/tool"} {
-		if got, want := Version(t.Context(), Whisper, path), filepath.Join(root, "disk", "bin"); got != want {
+		if got, want := Version(t.Context(), nil, Whisper, path), filepath.Join(root, "disk", "bin"); got != want {
 			t.Errorf("%s starts in %q, want %s", path, got, want)
 		}
 	}
@@ -133,7 +142,7 @@ func TestFindBatch(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv(tt.tool.Env, tt.env)
 			t.Setenv("PATH", tt.path)
-			p, err := Find(tt.tool)
+			p, err := Find(nil, tt.tool)
 			if runtime.GOOS != "windows" {
 				if errors.Is(err, ErrBatch) {
 					t.Errorf("%q: %v", p, err)
@@ -146,7 +155,83 @@ func TestFindBatch(t *testing.T) {
 		})
 	}
 	t.Setenv("KX_FFMPEG", root)
-	if _, err := Find(FFmpeg); err == nil || errors.Is(err, ErrBatch) || Next(FFmpeg, err) != "fix KX_FFMPEG or unset it" {
+	if _, err := Find(nil, FFmpeg); err == nil || errors.Is(err, ErrBatch) || Next(FFmpeg, err) != "fix KX_FFMPEG or unset it" {
 		t.Errorf("a folder: %v", err)
+	}
+}
+
+// program makes one that says a variable that it gets, as its version.
+func program(t *testing.T, path string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return testutil.SelfAs(t, path)
+	}
+	text := "#!/bin/sh\necho version \"$KX_TEST_MARK\"\n"
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
+		t.Fatal(err)
+	}
+	return path
+}
+
+// The tools are those of the environment that is given, and not of the process.
+func TestFind(t *testing.T) {
+	root := t.TempDir()
+	named, onPath := program(t, filepath.Join(root, "named", "ff")), program(t, filepath.Join(root, "bin", "ffmpeg"))
+	process := program(t, filepath.Join(root, "process", "ffmpeg"))
+	own := filepath.Join(root, "home", ".kx", "bin", "ffmpeg")
+	if runtime.GOOS == "windows" {
+		own += ".exe"
+	}
+	program(t, filepath.Join(root, "home", ".kx", "bin", "x")) // for the folder
+	if err := os.WriteFile(own, nil, 0o755); err != nil {      //nolint:gosec // it stands for a program
+		t.Fatal(err)
+	}
+	t.Setenv("KX_FFMPEG", process)
+	t.Setenv("PATH", filepath.Dir(process))
+	home, path := filepath.Join(root, "home"), "PATH="+filepath.Dir(onPath)
+	for _, tt := range []struct {
+		name string
+		e    gate.Environ
+		want string
+		none bool // the error is ErrNotFound
+	}{
+		{"Find_process", nil, process, false},
+		{"Find_variable_first", gate.Environ{"KX_FFMPEG=" + named, "HOME=" + home, "USERPROFILE=" + home, path}, named, false},
+		{"Find_home_before_path", gate.Environ{"HOME=" + home, "USERPROFILE=" + home, path}, own, false},
+		{"Find_path", gate.Environ{path}, onPath, false},
+		{"Find_nothing_is_not_found", gate.Environ{}, "", true},
+		{"Find_variable_that_is_no_program_fails", gate.Environ{"KX_FFMPEG=" + root, path}, "", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Find(tt.e, FFmpeg)
+			if got != tt.want || (err == nil) != (tt.want != "") || errors.Is(err, ErrNotFound) != tt.none {
+				t.Errorf("%q, error %v, want %q", got, err, tt.want)
+			}
+			list := Access(tt.e, FFmpeg)
+			if tt.want == "" && len(list) != 0 || tt.want != "" && (len(list) != 1 || list[0].Path != tt.want || !list[0].Tool) {
+				t.Errorf("declares %+v, want %q", list, tt.want)
+			}
+		})
+	}
+}
+
+func TestVersion(t *testing.T) {
+	path := program(t, filepath.Join(t.TempDir(), "ffmpeg"))
+	t.Setenv("KX_TEST_MARK", "process")
+	e := gate.Environ{"KX_TEST_MARK=given"}
+	if runtime.GOOS == "windows" { // cmd runs the file
+		e = append(e, "PATH="+os.Getenv("PATH"))
+	}
+	if got := Version(t.Context(), e, FFmpeg, path); got != "given" {
+		t.Errorf("version %q with an environment", got)
+	}
+	if got := Version(t.Context(), nil, FFmpeg, path); got != "process" {
+		t.Errorf("version %q with that of the process", got)
+	}
+	if got := Version(t.Context(), gate.Environ{}, FFmpeg, path); strings.Contains(got, "process") {
+		t.Errorf("version %q with an empty environment", got)
 	}
 }
