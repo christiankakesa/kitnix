@@ -87,7 +87,7 @@ func TestFramesBesideALink(t *testing.T) {
 	}
 	env := core.Env{Dir: dir, Check: func(context.Context, *gate.Gate) error { return nil }}
 	o := core.Exec(t.Context(), app.Registry(), []string{"video", "frames", "clip.mp4", "--at", "0,1", "-o", "parts", "--force"}, env)
-	if o.Code != core.ExitPrecondition || !strings.Contains(o.Stderr, "parts/f0002-00001.000s.jpg: ") {
+	if o.Code != core.ExitPrecondition || !strings.Contains(o.Stderr, filepath.Join("parts", "f0002-00001.000s.jpg")+": ") {
 		t.Errorf("exit %d: %s", o.Code, o.Stderr)
 	}
 	for folder, want := range map[string]int{frames: 1, out: 0} {
@@ -148,7 +148,6 @@ func TestGolden(t *testing.T) {
 		{Name: "cut_resize", Args: []string{"video", "cut", "clip.mp4", "--max", "100", "-o", "small.mp4"}},
 		{Name: "convert_exact", Args: []string{"video", "convert", "clip.mp4", "--from", "1.5", "--to", "3", "-o", "exact.wav"}},
 		{Name: "convert_gif", Args: []string{"video", "convert", "clip.mp4", "--to", "1", "--max", "160", "-o", "clip.gif"}},
-		{Name: "convert_dash_name", Args: []string{"video", "convert", "-o", "dash:copy.flac", "--", "-dash.wav"}},
 		{Name: "convert_to_still", Args: []string{"video", "convert", "clip.mp4", "-o", "x.png"}},
 		{Name: "convert_unknown", Args: []string{"video", "convert", "clip.mp4", "-o", "x.xyz"}},
 		{Name: "convert_no_video", Args: []string{"video", "convert", "tone.wav", "-o", "x.mp4"}},
@@ -164,7 +163,7 @@ func TestGolden(t *testing.T) {
 		{Name: "missing_input", Args: []string{"video", "sheet", "nope.mp4", "-o", "s.jpg"}},
 		{Name: "unknown_action", Args: []string{"video", "play", "clip.mp4"}},
 	}, mask)
-	for _, f := range []string{"shots/f0004-00003.500s.jpg", "at/f0002-00002.500s.jpg", "sheet.png", "part.mp4", "exact.wav", "clip.gif", "dash:copy.flac", "clip.m4a", "mid.wav", "dual.mka", "dual.m4a"} {
+	for _, f := range []string{"shots/f0004-00003.500s.jpg", "at/f0002-00002.500s.jpg", "sheet.png", "part.mp4", "exact.wav", "clip.gif", "clip.m4a", "mid.wav", "dual.mka", "dual.m4a"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Errorf("expected output %s: %v", f, err)
 		}
@@ -175,9 +174,24 @@ func TestGolden(t *testing.T) {
 	}
 }
 
+// ffmpeg would take "-dash.wav" for an option and "dash:" for a protocol.
+func TestNamesLikeOptions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no name has a colon here")
+	}
+	dir := clips(t, needFFmpeg(t))
+	testutil.RunGolden(t, app.Registry(), dir, []testutil.Case{
+		{Name: "convert_dash_name", Args: []string{"video", "convert", "-o", "dash:copy.flac", "--", "-dash.wav"}},
+	}, mask)
+	if _, err := os.Stat(filepath.Join(dir, "dash:copy.flac")); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestToolMissing(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir) // the home folder on Windows
 	t.Setenv("PATH", "")
 	t.Setenv("KX_FFMPEG", "")
 	t.Setenv("KX_FFPROBE", "")
