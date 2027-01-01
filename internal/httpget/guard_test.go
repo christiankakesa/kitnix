@@ -66,6 +66,54 @@ func TestPrivateHost(t *testing.T) {
 	}
 }
 
+// Another server does not get the address that a redirect comes from, unless the call itself says so.
+func TestNoRefererForAnotherServer(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/to", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, r.URL.Query().Get("u"), http.StatusFound)
+	})
+	mux.HandleFunc("/page", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintf(w, "from %q", r.Referer()) })
+	one, two := httptest.NewServer(mux), httptest.NewServer(mux)
+	t.Cleanup(one.Close)
+	t.Cleanup(two.Close)
+	proxy := func(req *http.Request) (*url.URL, error) { // for names that are not looked up
+		if strings.HasSuffix(req.URL.Host, ".test") {
+			return url.Parse(one.URL)
+		}
+		return nil, nil
+	}
+	to := func(base, target string) string { return base + "/to?key=secret&u=" + url.QueryEscape(target) }
+	own := "http://mine.example/"
+	for name, tt := range map[string]struct{ url, referer, want string }{
+		"the same server":             {to(one.URL, "/page"), "", to(one.URL, "/page")},
+		"another server":              {to(one.URL, two.URL+"/page"), "", ""},
+		"without a scheme":            {to(one.URL, strings.TrimPrefix(two.URL, "http:")+"/page"), "", ""},
+		"another one, by a page":      {to(one.URL, to(one.URL, two.URL+"/page")), "", ""},
+		"on from there":               {to(one.URL, to(two.URL, "/page")), "", to(two.URL, "/page")},
+		"there and back":              {to(one.URL, to(two.URL, one.URL+"/page")), "", ""},
+		"the same name":               {to("http://a.test", "http://a.test/page"), "", to("http://a.test", "http://a.test/page")},
+		"a name that looks like it":   {to("http://βολος.test", "http://βολοσ.test/page"), "", ""},
+		"given, to another server":    {to(one.URL, two.URL+"/page"), own, own},
+		"given, and two servers more": {to(one.URL, to(two.URL, one.URL+"/page")), own, own},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tt.url, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.referer != "" {
+				req.Header.Set("Referer", tt.referer)
+			}
+			r, err := fetch(t.Context(), gate.Free(false), req, 10*time.Second, 1<<20, &guard{private: isPrivate, proxy: proxy})
+			if err != nil || string(r.body) != fmt.Sprintf("from %q", tt.want) {
+				t.Errorf("got %+v, %v; want %q", r, err, tt.want)
+			}
+		})
+	}
+}
+
 // Every test server is on this machine, so the port says which one counts as
 // public here.
 func TestRedirectGuard(t *testing.T) {
