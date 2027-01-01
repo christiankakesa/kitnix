@@ -1,8 +1,8 @@
 # ADR 0003: the commands as a Go package
 
 - **Status:** accepted, 2026-12-30. Built so far: [steps](#steps) 0 and 1, and step 2 for
-  `read`, `search`, `tree`, `edit`, `diff`, `symbols`, `run`, `json`, `yaml`, `csv` and `pdf`. The
-  maintainer's answers are in [Questions answered](#questions-answered).
+  `read`, `search`, `tree`, `edit`, `diff`, `symbols`, `run`, `json`, `yaml`, `csv`, `pdf`, `http`
+  and `ws`. The maintainer's answers are in [Questions answered](#questions-answered).
 - **In short:** `github.com/christiankakesa/kitnix/kap` lets another Go program call the
   commands in its own process. It is a thin layer over `internal/`, and the host is asked
   before a command touches anything. `kx` stays as it is, but for two fixes: links that lead
@@ -189,6 +189,15 @@ type Access struct {
 - **What was told is what is started.** A link such as `/proc/self/cwd/tool` can lead a new process to
   another file than the one that was checked. The target is then the file itself. If that is not
   certain, nothing is started.
+- **A server is told by its URL**, before its name is looked up. Letters of other alphabets can look
+  like those of another name, so the name is in ASCII. This is also what is looked up, and what the
+  server or a proxy gets. Nothing is sent if a name has no such form, or if there is none.
+- **A header `Host` that names another site** is told as an address of its own, since a server with
+  several sites goes by it. The call can then go there, too. If it is no host name, nothing is sent.
+- **A password in the URL of a call is in the target, too**: a host should not show or log it.
+- **A held call goes to other pages of the server it named**, as redirects within a site do, and from
+  `http` to `https` on the same name, with the usual ports. Until step 4 any other redirect is
+  refused, with exit code 4 and the address, so that the model can name it in a call of its own.
 - **A host must refuse a `Kind` it does not know.** Later versions may add some.
 
 Two things work together. [Question 1](#questions-answered) has the reasons.
@@ -242,6 +251,8 @@ It is a permission check, not a sandbox. The documentation will say so first.
   this of `/proc` and `/dev/fd` only.
 - **Host names are not resolved.** The check sees `example.com`, not the address behind it. The
   rule of `kx http` stays: a public server cannot redirect to a private address.
+- **A proxy is not told.** The check sees the server that a request is for, also when a proxy of the
+  environment gets it.
 - **The parser of `symbols` reads variables of the host's process.** One of them,
   `GOTREESITTER_GRAMMARGEN_BLOB_DIR`, names a folder whose grammars it opens past the gate
   *(measured)*. No call can set it.
@@ -255,6 +266,7 @@ the host. Proxies then need `httpproxy` from `golang.org/x/net`, which is a depe
 ### Where Do differs from MCP
 
 - No similar names from a folder that the check did not see.
+- `http` shows the final URL with its name in ASCII, as it was checked.
 - What the environment decides follows `Options.Env`.
 - A script can see another path as `$0` than the one given: that of its real folder. The name at the
   end stays, except behind a link through `/proc`. On Windows, a program that is started in a linked

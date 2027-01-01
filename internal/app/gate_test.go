@@ -22,28 +22,35 @@ import (
 // ungated are the packages that still open files without a gate, and undeclared the
 // commands that do not say what they touch. Both get shorter with step 2 of ADR 0003.
 var (
-	ungated    = strings.Fields("audio core doctor exttool httpget img psd script svg video ws")
-	undeclared = strings.Fields("audio doctor eval http img mcp psd svg video ws")
+	ungated    = strings.Fields("audio core doctor exttool img psd script svg video")
+	undeclared = strings.Fields("audio doctor eval img mcp psd svg video")
 )
 
 // harmless are the names that a command may use from the packages which can also
 // open files: those not listed are refused, new ones included.
 var harmless = map[string][]string{
-	"os": strings.Fields("DevNull File Getenv Interrupt IsPathSeparator ModeNamedPipe ModeSymlink Pipe SameFile Signal"),
+	"os": strings.Fields("DevNull File Interrupt IsPathSeparator ModeNamedPipe ModeSymlink Pipe SameFile Signal"),
 	"path/filepath": strings.Fields(`Abs Base Clean Dir Ext FromSlash IsAbs IsLocal Join Match Rel Separator SkipAll SkipDir Split
 		ToSlash VolumeName`),
 	// NewLinksOut looks at links that Walk found, to leave them out. PlainPath looks at
 	// those on the way to a file, as the gate does for each path that is declared.
 	"github.com/christiankakesa/kitnix/internal/fsx": strings.Fields(`ContentType Display Entry ErrSpecial ErrTooFar GlobHelp HumanSize
 		IsBinary IsSpecial LinksOut NewLinksOut Pair PairOptions ParseGlobs PlainPath ReadAll SizeError SkipDir SniffLen Split WalkOptions`),
-	"net/http":  {"DetectContentType"},
-	"go/parser": {"ParseFile", "SkipObjectResolution"}, // ParseFile opens a file only when it is given no text
-	"os/exec":   {"ExitError"}, "net": {}, "syscall": {"EISDIR", "SIGHUP", "SIGTERM"}, "io/ioutil": {},
+	// No client, no transport and no proxy: package gate/web has these.
+	"net/http": strings.Fields(`DetectContentType ErrUseLastResponse Header MethodGet MethodHead NewRequestWithContext Request Response
+		StatusAccepted StatusForbidden StatusNonAuthoritativeInfo StatusServiceUnavailable StatusSwitchingProtocols StatusText
+		StatusTooManyRequests StatusUnauthorized`),
+	"net":       strings.Fields("Addr DNSError Error IPNet InterfaceAddrs"), // the last one asks the system
+	"mime":      {"ParseMediaType"},                                         // others read the system's list of types
+	"go/parser": {"ParseFile", "SkipObjectResolution"},                      // ParseFile opens a file only when it is given no text
+	"os/exec":   {"ExitError"}, "syscall": {"EISDIR", "RawConn", "SIGHUP", "SIGTERM"}, "io/ioutil": {},
 	// These two open files, and read the environment, when an option says so: a loader of
 	// modules, and alias data. No query and no YAML text can.
 	"github.com/itchyny/gojq":                              strings.Fields("Code Compile HaltError Marshal Parse WithVariables"),
 	"go.yaml.in/yaml/v4":                                   strings.Fields("NewDecoder"),
 	"github.com/christiankakesa/kitnix/internal/gitignore": {},
+	// No Free and no Hold: a command uses the gate that it is given.
+	"github.com/christiankakesa/kitnix/internal/gate": strings.Fields("Access ErrRefused FindProgram Gate Kind Missing Network Read Run Write"),
 }
 
 // closed are the other packages that a command with a gate may import. They open
@@ -52,7 +59,10 @@ var closed = strings.Fields(`bufio bytes cmp context encoding/json errors fmt io
 	strconv strings sync time unicode unicode/utf16 unicode/utf8
 	embed go/ast go/token sync/atomic
 	compress/zlib crypto/aes crypto/cipher crypto/md5 crypto/rc4 crypto/sha256 crypto/sha512 encoding/ascii85 encoding/binary encoding/csv
-	github.com/christiankakesa/kitnix/internal/core github.com/christiankakesa/kitnix/internal/gate
+	github.com/christiankakesa/kitnix/internal/core
+	crypto/rand crypto/sha1 encoding/base64 golang.org/x/net/html golang.org/x/net/html/atom net/http/httptrace net/netip net/url
+	github.com/christiankakesa/kitnix/internal/gate/web github.com/christiankakesa/kitnix/internal/httpget
+	github.com/christiankakesa/kitnix/internal/pdf github.com/christiankakesa/kitnix/internal/query
 	github.com/christiankakesa/kitnix/internal/find github.com/christiankakesa/kitnix/internal/pdf/pdffile
 	github.com/christiankakesa/kitnix/internal/symbols/blood github.com/christiankakesa/kitnix/internal/symbols/rattle`)
 
@@ -61,14 +71,21 @@ var closed = strings.Fields(`bufio bytes cmp context encoding/json errors fmt io
 // names a folder with other grammars.
 const grammars = "github.com/odvcencio/gotreesitter"
 
-// A command opens files only with the gate that it was given: another program may
-// hold it to what its user allowed. So its package, and those it uses, name nothing
-// that opens a file by itself.
+// once is what a package may do in one place.
+var once = map[string][]string{
+	"core":  {"gate.Free", "gate.Hold", "os.ReadDir"}, // it makes the gate, and lists a folder for the commands that have none yet
+	"query": {"os.Getenv"},                            // KX_MAX_MEMORY, a limit for the whole process
+}
+
+// A command opens files and connections only with the gate that it was given: another
+// program may hold it to what its user allowed. So its package, and those it uses, name
+// nothing that opens one by itself.
 func TestOnlyTheGateOpensFiles(t *testing.T) {
 	root := filepath.Join(testutil.RepoRoot(), "internal")
 	// These make up the gate, are kx itself, or are for tests.
 	own := []string{"fsx", "gate", "gitignore", "app", "cli", "mcpserver", "testutil", "testdata"}
 	found := map[string]int{}
+	seen := map[string]bool{}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -93,13 +110,13 @@ func TestOnlyTheGateOpensFiles(t *testing.T) {
 		folder := path.Dir(filepath.ToSlash(rel))
 		for _, use := range uses(t, p) {
 			found[pkg]++
-			// All commands use core. It lists a folder for those that have no gate yet.
-			if !slices.Contains(ungated, pkg) || folder == "pdf/pdffile" || pkg == "core" && !strings.HasSuffix(use, ": os.ReadDir") {
+			if _, name, _ := strings.Cut(use, ": "); !seen[pkg+name] && slices.Contains(once[pkg], name) {
+				seen[pkg+name] = true
+				continue
+			}
+			if !slices.Contains(ungated, pkg) || folder == "pdf/pdffile" || pkg == "core" { // all commands use core
 				t.Errorf("%s: goes around the gate", use)
 			}
-		}
-		if found["core"] > 1 {
-			t.Error("internal/core lists more than the one folder")
 		}
 		if !slices.Contains(ungated, pkg) {
 			for _, i := range imports(t, p) {

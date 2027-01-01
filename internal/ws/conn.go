@@ -21,6 +21,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/gate"
+	"github.com/christiankakesa/kitnix/internal/gate/web"
 	"github.com/christiankakesa/kitnix/internal/httpget"
 )
 
@@ -254,15 +256,9 @@ func acceptKey(key string) string {
 // dial opens the WebSocket at u (ws or wss). ctx bounds the handshake only.
 // No Origin is sent unless a header gives one: Chromium's DevTools endpoint
 // refuses the origins it was not told to allow.
-func dial(ctx context.Context, u *url.URL, headers []string, timeout time.Duration, maxSize int64) (*conn, error) {
-	hu := *u
-	hu.Scheme = map[string]string{"ws": "http", "wss": "https"}[u.Scheme]
-	hu.Fragment = ""
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, hu.String(), nil)
+func dial(ctx context.Context, g *gate.Gate, u *url.URL, headers []string, timeout time.Duration, maxSize int64) (*conn, error) {
+	req, err := request(ctx, u, headers)
 	if err != nil {
-		return nil, core.UsageErr("", "bad request: %v", err)
-	}
-	if err := httpget.SetHeaders(req, headers); err != nil {
 		return nil, err
 	}
 	var nonce [16]byte
@@ -277,17 +273,13 @@ func dial(ctx context.Context, u *url.URL, headers []string, timeout time.Durati
 	// net/http does TLS and the proxy, and hands over the connection with
 	// what it already read of it. No client Timeout: it would wrap the body
 	// and hide its Write.
-	tr := &http.Transport{Proxy: http.ProxyFromEnvironment, IdleConnTimeout: time.Second} // not used again
-	client := &http.Client{
-		Transport:     tr,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	client := web.New(g, web.Options{Proxy: web.Proxy, Redirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, httpget.NetErr(u.String(), timeout, err)
 	}
 	if resp.StatusCode != http.StatusSwitchingProtocols {
-		defer tr.CloseIdleConnections()
+		defer client.CloseIdleConnections()
 		defer func() { _ = resp.Body.Close() }()
 		return nil, refused(u, req, resp)
 	}
@@ -302,6 +294,18 @@ func dial(ctx context.Context, u *url.URL, headers []string, timeout time.Durati
 		return nil, core.Errf(core.ExitFailed, "check that the URL is a WebSocket endpoint", "%s: the server's handshake is not valid", u)
 	}
 	return newConn(rwc, maxSize), nil
+}
+
+// request is the request that opens the WebSocket at u, with the headers of -H.
+func request(ctx context.Context, u *url.URL, headers []string) (*http.Request, error) {
+	hu := *u
+	hu.Scheme = map[string]string{"ws": "http", "wss": "https"}[u.Scheme]
+	hu.Fragment = ""
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, hu.String(), nil)
+	if err != nil {
+		return nil, core.UsageErr("", "bad request: %v", err)
+	}
+	return req, httpget.SetHeaders(req, headers)
 }
 
 // refused explains an answer that is not a WebSocket.

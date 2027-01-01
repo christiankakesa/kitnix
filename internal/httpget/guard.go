@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/christiankakesa/kitnix/internal/gate/web"
 )
 
 // guard keeps a public server from sending a request on to the user's machine
@@ -101,25 +103,10 @@ func isOwn(a netip.Addr, own []net.Addr) bool {
 	return false
 }
 
-// client returns a client that follows redirects under the guard. It has its
-// own connections, since one that an earlier call left open would be used
-// without a check: close them after the request.
-func (g *guard) client(timeout time.Duration) *http.Client {
-	// Every limit is that of the request, or it would end sooner than it says.
-	d := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second, Control: g.control}
-	return &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{
-			Proxy:               g.proxy,
-			DialContext:         d.DialContext,
-			ForceAttemptHTTP2:   true, // off by default with a dialer of one's own
-			TLSHandshakeTimeout: timeout,
-			// Closing the idle connections misses one whose request has just
-			// timed out; it would stay open as long as the server likes.
-			IdleConnTimeout: time.Second,
-		},
-		CheckRedirect: g.redirect,
-	}
+// options are those of a client that follows redirects under the guard. It has to be a new
+// one: a connection that an earlier call left open would be used without a check.
+func (g *guard) options(timeout time.Duration) web.Options {
+	return web.Options{Timeout: timeout, Proxy: g.proxy, Control: g.control, Redirect: g.redirect}
 }
 
 // watch returns a context, for req, that tells the guard where the first

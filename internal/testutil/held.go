@@ -42,7 +42,14 @@ func Held(t testing.TB, reg *core.Registry, args []string, env core.Env) core.Ou
 		return o // nothing was asked for, as with --help, or the call ended early
 	}
 	for _, a := range g.Accesses() {
-		if !slices.Contains(touched[a.Kind], a.Target) {
+		target := a.Target
+		if a.Kind == gate.Network {
+			target = "http" + strings.TrimPrefix(strings.TrimPrefix(target, "http"), "ws") // that is how a WebSocket begins
+		}
+		if a.Kind == gate.Write && o.Code == core.ExitNoMatch && args[0] == "ws" {
+			continue // there was nothing to save
+		}
+		if !slices.Contains(touched[a.Kind], target) {
 			t.Errorf("kx %s declares %s and does not touch it", strings.Join(args, " "), a.Target)
 		}
 	}

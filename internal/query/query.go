@@ -118,12 +118,7 @@ var maxInput int64 = MaxInput
 
 // access is the file, and those of --with.
 func access(in *core.Input) []gate.Access {
-	files := []string{in.Arg(0)}
-	for _, arg := range in.Strings("with") {
-		if _, file := bound(arg); file != "" { // else the call is refused for it
-			files = append(files, file)
-		}
-	}
+	files := append([]string{in.Arg(0)}, Files(in.Strings("with"))...)
 	files = slices.DeleteFunc(files, func(f string) bool { return f == "-" })
 	return in.Access(gate.Read, false, files...)
 }

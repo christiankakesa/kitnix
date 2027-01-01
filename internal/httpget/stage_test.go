@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/gate"
 )
 
 // A timeout says how far the request got.
@@ -67,7 +68,7 @@ func timesOut(t *testing.T, u string, proxy *url.URL, want string) {
 	}
 	g := &guard{private: func(netip.AddrPort) bool { return true }, proxy: func(*http.Request) (*url.URL, error) { return proxy, nil }}
 	start := time.Now()
-	_, err = fetch(context.Background(), req, 1500*time.Millisecond, 1<<20, g)
+	_, err = fetch(context.Background(), gate.Free(false), req, 1500*time.Millisecond, 1<<20, g)
 	if d := time.Since(start); d < 1400*time.Millisecond {
 		t.Errorf("gave up after %v", d)
 	}

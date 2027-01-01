@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"mime"
 	"net"
@@ -26,6 +27,8 @@ import (
 	"github.com/christiankakesa/kitnix/internal/core"
 	"github.com/christiankakesa/kitnix/internal/find"
 	"github.com/christiankakesa/kitnix/internal/fsx"
+	"github.com/christiankakesa/kitnix/internal/gate"
+	"github.com/christiankakesa/kitnix/internal/gate/web"
 	"github.com/christiankakesa/kitnix/internal/pdf"
 	"github.com/christiankakesa/kitnix/internal/pdf/pdffile"
 	"github.com/christiankakesa/kitnix/internal/query"
@@ -62,6 +65,7 @@ func Command() *core.Command {
 		},
 		Examples: []string{"kx http get 'https://go.dev/dl/?mode=json' --jq '.[0].version' -r"},
 		FixArgs:  defaultGet,
+		Access:   access,
 		Run:      run,
 	}
 }
@@ -108,21 +112,56 @@ type response struct {
 	took      time.Duration
 }
 
-func run(ctx context.Context, in *core.Input) (*core.Result, error) {
-	method := strings.ToUpper(in.Arg(0))
-	if strings.Contains(method, "://") {
-		return nil, core.UsageErr("kx http get <url>, one call per URL", "kx http takes one URL")
+// access is the server, and the file of -o. It is nothing for a call that run refuses.
+func access(in *core.Input) []gate.Access {
+	method, u, err := target(in)
+	if err != nil {
+		return nil
 	}
-	if method != "GET" && method != "HEAD" {
-		return nil, core.UsageErr("kx http only reads: kx http get <url> or kx http head <url>", "unsupported method %q", in.Arg(0))
+	req, err := request(context.Background(), method, u, in.Strings("header"))
+	if err != nil {
+		return nil
+	}
+	list := web.Access(in.Arg(1), u, req.Host)
+	if out := in.String("out"); out != "" && method != http.MethodHead {
+		list = append(list, in.Access(gate.Write, false, out)...)
+	}
+	return list
+}
+
+// target is the method and the URL of a call.
+func target(in *core.Input) (method string, u *url.URL, err error) {
+	method = strings.ToUpper(in.Arg(0))
+	if strings.Contains(method, "://") {
+		return "", nil, core.UsageErr("kx http get <url>, one call per URL", "kx http takes one URL")
+	}
+	if method != http.MethodGet && method != http.MethodHead {
+		return "", nil, core.UsageErr("kx http only reads: kx http get <url> or kx http head <url>", "unsupported method %q", in.Arg(0))
 	}
 	raw := in.Arg(1)
 	if raw == "" {
-		return nil, core.UsageErr("kx http "+strings.ToLower(method)+" <url>", "missing argument <url>")
+		return "", nil, core.UsageErr("kx http "+strings.ToLower(method)+" <url>", "missing argument <url>")
 	}
-	u, err := url.Parse(raw)
+	u, err = url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, core.UsageErr("give a full URL, e.g. https://example.com/path", "bad URL %q", raw)
+		return "", nil, core.UsageErr("give a full URL, e.g. https://example.com/path", "bad URL %q", raw)
+	}
+	return method, u, nil
+}
+
+// request makes the request to u, with the headers of -H.
+func request(ctx context.Context, method string, u *url.URL, headers []string) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
+	if err != nil {
+		return nil, core.UsageErr("", "bad request: %v", err)
+	}
+	return req, SetHeaders(req, headers)
+}
+
+func run(ctx context.Context, in *core.Input) (*core.Result, error) {
+	method, u, err := target(in)
+	if err != nil {
+		return nil, err
 	}
 	maxSize, err := ParseSize(in.String("max-size"))
 	if err != nil {
@@ -143,17 +182,14 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 			return nil, core.UsageErr("use kx http get <url> --links", "--links is for the text of an HTML page")
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
+	req, err := request(ctx, method, u, in.Strings("header"))
 	if err != nil {
-		return nil, core.UsageErr("", "bad request: %v", err)
-	}
-	if err := SetHeaders(req, in.Strings("header")); err != nil {
 		return nil, err
 	}
 	if in.IsSet("jq") && req.Header.Get("Accept") == "" {
 		req.Header.Set("Accept", "application/json")
 	}
-	resp, err := fetch(ctx, req, in.Duration("timeout"), maxSize, &guard{private: isPrivate, proxy: http.ProxyFromEnvironment})
+	resp, err := fetch(ctx, in.Gate, req, in.Duration("timeout"), maxSize, &guard{private: isPrivate, proxy: web.Proxy})
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +200,7 @@ func run(ctx context.Context, in *core.Input) (*core.Result, error) {
 	res.Truncated = res.Truncated || resp.cut
 	if in.Bool("quiet") && res.Exit == core.ExitOK {
 		n := 1
-		if resp.final != raw {
+		if resp.final != in.Arg(1) {
 			n = 2 // the final URL
 		}
 		res.Lines = res.Lines[n:]
@@ -203,8 +239,8 @@ func SetHeaders(req *http.Request, headers []string) error {
 	return nil
 }
 
-func fetch(ctx context.Context, req *http.Request, timeout time.Duration, maxSize int64, g *guard) (*response, error) {
-	client := g.client(timeout)
+func fetch(ctx context.Context, may *gate.Gate, req *http.Request, timeout time.Duration, maxSize int64, g *guard) (*response, error) {
+	client := web.New(may, g.options(timeout))
 	defer client.CloseIdleConnections()
 	start := time.Now()
 	var p progress
@@ -252,6 +288,11 @@ func NetErr(u string, timeout time.Duration, err error) error {
 	msg := err.Error()
 	var ue *url.Error
 	if errors.As(err, &ue) {
+		var no *fs.PathError // of the gate
+		if errors.Is(err, gate.ErrRefused) && errors.As(err, &no) {
+			return core.Errf(core.ExitPrecondition, "to follow it, make a new call with that address",
+				"%s: not followed: it redirects to %s, which this call did not name", u, no.Path)
+		}
 		msg = ue.Err.Error()
 	}
 	return core.Errf(core.ExitFailed, "check the URL, the network or a proxy (HTTPS_PROXY)", "%s: %s", u, msg)
@@ -287,7 +328,7 @@ func present(ctx context.Context, in *core.Input, r *response, maxSize int64, lo
 		if exit != core.ExitOK {
 			return nil, core.Errf(core.ExitFailed, "", "%s; body not saved", status)
 		}
-		if err := fsx.WriteFileAtomic(in.Path(out), r.body, 0o644); err != nil {
+		if err := in.Gate.WriteFile(in.Path(out), r.body, 0o644); err != nil {
 			return nil, core.PathErr(out, err)
 		}
 		data["saved"] = out
