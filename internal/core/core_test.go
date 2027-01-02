@@ -126,6 +126,52 @@ func TestLinesMeansLimit(t *testing.T) {
 	}
 }
 
+// An unknown short flag is no value that belongs after --. Only for search it can be one: the pattern.
+func TestUnknownShortFlag(t *testing.T) {
+	const value = "to pass a value starting with '-', put it after --; see kx help "
+	const either = "kx help search; a pattern that starts with '-' goes after --"
+	hints := map[string]string{
+		"tree -L": "did you mean --depth? (kx help tree)", "tree -L2": "did you mean --depth? (kx help tree)",
+		"read -m": "did you mean --limit? (kx help read)", "read -m40": "did you mean --limit? (kx help read)",
+		"search -m": "did you mean --max-per-file? (kx help search)", "search -m=5": "did you mean --max-per-file? (kx help search)",
+		"img -max": "did you mean --max? (kx help img)", "read -limt": "did you mean --limit? (kx help read)",
+		"search -q": either, "search -rn": either, "search -O2": either, "search -mp4": either, "search -md": either, "search -std=c99": either,
+		"run -x": "kx help run", "tree -Lib": "kx help tree",
+		"search ->": value + "search", "search -[a]": value + "search", "search -moz-box": value + "search",
+	}
+	commands := map[string]*core.Command{}
+	for _, c := range app.Registry().Commands() {
+		commands[c.Name] = c
+		for l := 'A'; l <= 'z'; l++ {
+			a := "-" + string(l)
+			if _, listed := hints[c.Name+" "+a]; !listed && (l <= 'Z' || l >= 'a') {
+				hints[c.Name+" "+a] = "kx help " + c.Name
+				if c.Name == "search" {
+					hints[c.Name+" "+a] = either
+				}
+			}
+		}
+	}
+	tried := 0
+	for call, next := range hints {
+		name, a, _ := strings.Cut(call, " ")
+		_, err := core.ParseArgs(commands[name], []string{a, "2", "x"})
+		if err == nil || !strings.Contains(err.Error(), "unknown flag") {
+			if len(a) > 2 {
+				t.Errorf("kx %s: %v, want an unknown flag", call, err)
+			}
+			continue // the command has it
+		}
+		tried++
+		if e := core.AsError(err); e.Code != core.ExitUsage || e.Next != next {
+			t.Errorf("kx %s: %q, want %q", call, e.Next, next)
+		}
+	}
+	if tried < 500 {
+		t.Errorf("only %d unknown flags tried", tried)
+	}
+}
+
 func TestRawStopsAtFirstPositional(t *testing.T) {
 	c := testCmd()
 	c.Raw = true

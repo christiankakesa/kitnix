@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -326,6 +327,15 @@ func helpHint(cmd *Command) string { return "kx help " + cmd.Name }
 // runs a program again and again.
 var meanLimit = []string{"lines", "max-lines"}
 
+// shortFlags matches one short flag or a few together, maybe with a value: -L, -L2, -rn.
+var shortFlags = regexp.MustCompile(`^-[A-Za-z]{1,3}([=0-9].*)?$`)
+
+// habits are short flags of other programs, alone or with a number, and the flag of the command
+// that does the same.
+var habits = map[string]string{"read -m": "limit", "search -m": "max-per-file", "tree -L": "depth"}
+
+var aHabit = regexp.MustCompile(`^-[A-Za-z](=?[0-9]+)?$`)
+
 func unknownFlag(cmd *Command, a string) error {
 	name := strings.TrimLeft(a, "-")
 	if k := strings.IndexByte(name, '='); k >= 0 {
@@ -335,6 +345,13 @@ func unknownFlag(cmd *Command, a string) error {
 		name = "limit"
 	}
 	best, bestD := "", 3
+	short := shortFlags.MatchString(a)
+	if short {
+		if h := habits[cmd.Name+" "+a[:2]]; h != "" && aHabit.MatchString(a) {
+			name = h
+		}
+		bestD = 1 // so few letters are near to many names
+	}
 	all := append(append([]Flag{}, cmd.Flags...), globalFlags...)
 	for _, f := range all {
 		if d := editDistance(name, f.Name); d < bestD {
@@ -342,9 +359,12 @@ func unknownFlag(cmd *Command, a string) error {
 		}
 	}
 	next := helpHint(cmd)
-	if best != "" {
+	switch {
+	case best != "":
 		next = "did you mean --" + best + "? (" + next + ")"
-	} else if !strings.HasPrefix(a, "--") {
+	case short && len(cmd.Args) > 0 && cmd.Args[0].Name == "pattern": // -O2 can be meant as one
+		next += "; a pattern that starts with '-' goes after --"
+	case !short && !strings.HasPrefix(a, "--"):
 		next = "to pass a value starting with '-', put it after --; see " + next
 	}
 	return UsageErr(next, "unknown flag %s for kx %s", a, cmd.Name)
