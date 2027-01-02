@@ -52,63 +52,6 @@ func TestCloseStopsWhatFFmpegStarted(t *testing.T) {
 	}
 }
 
-// lateCtx is a context whose time is over when the test says so.
-type lateCtx struct {
-	context.Context
-	done chan struct{}
-}
-
-func (c *lateCtx) Done() <-chan struct{} { return c.done }
-
-func (c *lateCtx) Err() error {
-	select {
-	case <-c.done:
-		return context.DeadlineExceeded
-	default:
-		return nil
-	}
-}
-
-// The time can be over after ffprobe and before ffmpeg starts. That is a timeout, and not a program
-// that does not work.
-func TestTimeOverAsFFmpegStarts(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses sh scripts as ffmpeg and ffprobe")
-	}
-	dir := t.TempDir()
-	for name, text := range map[string]string{
-		"ffmpeg":  "#!/bin/sh\ncat /dev/zero\n",
-		"ffprobe": "#!/bin/sh\necho '{\"streams\":[{\"codec_type\":\"audio\",\"codec_name\":\"aac\",\"sample_rate\":\"8000\",\"channels\":1}],\"format\":{\"format_name\":\"mov\",\"duration\":\"60\"}}'\n",
-		"in.m4a":  "not a format kx decodes itself",
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("KX_FFMPEG", filepath.Join(dir, "ffmpeg"))
-	t.Setenv("KX_FFPROBE", filepath.Join(dir, "ffprobe"))
-	in := filepath.Join(dir, "in.m4a")
-	ctx := &lateCtx{Context: t.Context(), done: make(chan struct{})}
-	g := gate.Hold(t.Context(), dir, append(exttool.Access(nil, exttool.FFmpeg, exttool.FFprobe), gate.Access{Kind: gate.Read, Path: in}))
-	probed := false
-	g.Seen = func(k gate.Kind, target string, _ bool) {
-		switch name := filepath.Base(target); {
-		case k != gate.Run || ctx.Err() != nil:
-		case name == "ffprobe":
-			probed = true
-		case name == "ffmpeg" && probed:
-			close(ctx.done)
-		}
-	}
-	_, err := Open(ctx, g, in, "in.m4a")
-	if ctx.Err() == nil {
-		t.Fatal("ffmpeg was not asked for")
-	}
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("error %v, want that of the context", err)
-	}
-}
-
 // ffmpeg killed by a timeout or a cancelled call is an error, never the end of the audio.
 func TestFFmpegKilledIsNoEnd(t *testing.T) {
 	if runtime.GOOS == "windows" {

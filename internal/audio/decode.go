@@ -399,7 +399,8 @@ func openFFmpeg(ctx context.Context, g *gate.Gate, path, display, why string) (*
 	}
 	info, err := video.Probe(ctx, g, path, display)
 	if err != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		var ke *core.Error
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.As(err, &ke) && ke.Code == core.ExitTimeout {
 			return nil, ctx.Err() // err has the limit of ffprobe itself
 		}
 		return nil, err
@@ -433,8 +434,8 @@ func openFFmpeg(ctx context.Context, g *gate.Gate, path, display, why string) (*
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, ctx.Err()
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
 		}
 		return nil, core.Errf(core.ExitFailed, "", "starting ffmpeg: %v", err)
 	}

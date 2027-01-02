@@ -289,8 +289,8 @@ func runSample(ctx context.Context, may *gate.Gate, ffmpeg string, input []strin
 		return ctx.Err()
 	}
 	if err := cmd.Start(); err != nil {
-		if err := stopped(); err != nil {
-			return nil, err
+		if ended := stopped(); ended != nil && errors.Is(err, ctx.Err()) {
+			return nil, ended
 		}
 		return nil, core.Errf(core.ExitFailed, "", "starting ffmpeg: %v", err)
 	}
