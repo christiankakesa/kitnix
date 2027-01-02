@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/core"
@@ -119,6 +120,27 @@ cat > "$out.json" <<JSON
  ]}
 JSON
 `
+
+// A script around whisper-cli can leave a program behind that keeps its output open. transcribe does
+// not wait for that one, after a timeout and when whisper has ended well.
+func TestTranscribeLeavesTheChildBehind(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as a fake whisper-cli")
+	}
+	dir := fixtures(t)
+	bin := filepath.Join(t.TempDir(), "whisper-cli")
+	script := strings.Replace(fakeWhisper, "\n", "\ncase \"$*\" in *hangs.bin*) sleep 10; exit;; esac\nsleep 10 &\n", 1)
+	for name, text := range map[string]string{bin: script, filepath.Join(dir, "hangs.bin"): "fake", filepath.Join(dir, "ends.bin"): "fake"} {
+		if err := os.WriteFile(name, []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("KX_WHISPER", bin)
+	testutil.Together(t, dir, 7*time.Second, []testutil.Wanted{
+		{Args: []string{"audio", "transcribe", "tone_u8.wav", "--model", "hangs.bin", "-t", "300ms"}, Code: core.ExitTimeout, Says: "error: whisper did not finish in 300ms\n"},
+		{Args: []string{"audio", "transcribe", "tone_u8.wav", "--model", "ends.bin"}, Code: core.ExitOK, Says: "Hello there."},
+	}, app.Registry())
+}
 
 func TestTranscribeFake(t *testing.T) {
 	if runtime.GOOS == "windows" {

@@ -11,6 +11,7 @@ import (
 	"image"
 	"io"
 	"math"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -277,6 +278,7 @@ func runSample(ctx context.Context, may *gate.Gate, ffmpeg string, input []strin
 	}
 	exttool.InOwnFolder(may.Environ(), exttool.FFmpeg, cmd)
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, core.Errf(core.ExitInternal, "", "ffmpeg pipe: %v", err)
@@ -313,7 +315,7 @@ func runSample(ctx context.Context, may *gate.Gate, ffmpeg string, input []strin
 		return nil, err
 	}
 	switch {
-	case werr != nil:
+	case werr != nil && !errors.Is(werr, exec.ErrWaitDelay): // with that one, ffmpeg itself ended well
 		if err := Refusal(may, "", stderr.String()); err != nil {
 			return nil, err
 		}
