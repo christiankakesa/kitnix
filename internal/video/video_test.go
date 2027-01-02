@@ -341,9 +341,10 @@ func TestScriptThatLeavesAProgramBehind(t *testing.T) {
 	}
 	const leave = "\nc=$?\nsleep 10 &\nexit $c\n"
 	for name, text := range map[string]string{
-		"probed.mkv": string(film), "busy.mkv": string(film), "full.mkv": string(film), "old.mkv": "old",
+		"probed.mkv": string(film), "busy.mkv": string(film), "full.mkv": string(film), "slow.mkv": string(film), "old.mkv": "old",
 		"ffprobe": "#!/bin/sh\ncase \"$*\" in *probed.mkv*) ;; *) exec '" + ffprobe + "' \"$@\";; esac\n'" + ffprobe + "' \"$@\"" + leave,
 		"ffmpeg": "#!/bin/sh\nfor out; do :; done\ncase \"$*\" in\n*busy.mkv*) (cat '" + filepath.Join(dir, "flip.mkv") + "' > \"${out#file:}\"; sleep 4) &\nexit 0;;\n" +
+			"*slow.mkv*) sleep 4 &\nexit 0;;\n" +
 			"*full.mkv*) cat '" + filepath.Join(dir, "flip.mkv") + "' > \"${out#file:}\"; echo progress=end; echo 'Error closing file: No space left' >&2; sleep 10 &\nexit 0;;\nesac\n'" +
 			ffmpeg + "' \"$@\"" + leave,
 	} {
@@ -354,6 +355,7 @@ func TestScriptThatLeavesAProgramBehind(t *testing.T) {
 	t.Setenv("KX_FFPROBE", filepath.Join(dir, "ffprobe"))
 	t.Setenv("KX_FFMPEG", filepath.Join(dir, "ffmpeg"))
 	const still = "error: ffmpeg has ended, but not what it started, and ffmpeg may still be at work\nnext: let the script wait for ffmpeg"
+	const orStill = ", or not yet: ffmpeg has ended, but not what it started, and ffmpeg may still be at work\nnext: let the script wait for ffmpeg"
 	testutil.Together(t, dir, 9*time.Second, []testutil.Wanted{
 		{Args: []string{"video", "convert", "flip.mkv", "-o", "out.mp4"}, Code: core.ExitOK, Says: "ok out.mp4 ("},
 		{Args: []string{"video", "cut", "flip.mkv", "--to", "1", "-o", "out.mkv"}, Code: core.ExitOK, Says: "ok out.mkv ("},
@@ -361,6 +363,10 @@ func TestScriptThatLeavesAProgramBehind(t *testing.T) {
 		{Args: []string{"video", "sheet", "long.mkv", "--count", "2", "-o", "sheet.png"}, Code: core.ExitOK, Says: "sheet.png"},
 		{Args: []string{"video", "probe", "probed.mkv"}, Code: core.ExitOK, Says: "ffv1"},
 		{Args: []string{"video", "cut", "full.mkv", "--to", "1", "-o", "cut.mkv"}, Code: core.ExitFailed, Says: "error: ffmpeg failed: Error closing file: No space left\n"},
+		// No picture comes, and nothing tells why.
+		{Args: []string{"video", "frames", "slow.mkv", "--at", "1", "-o", "s"}, Code: core.ExitFailed, Says: "error: no frame at 0:01.000" + orStill},
+		{Args: []string{"video", "sheet", "slow.mkv", "--count", "2", "-o", "slow.png"}, Code: core.ExitFailed, Says: orStill},
+		{Args: []string{"video", "frames", "long.mkv", "--at", "5", "-o", "e"}, Code: core.ExitFailed, Says: "error: no frame at 0:05.000" + orStill},
 		{Args: []string{"video", "cut", "busy.mkv", "--to", "1", "-o", "cut.mkv"}, Code: core.ExitFailed, Says: still},
 		{Args: []string{"video", "cut", "busy.mkv", "--to", "1", "-o", "old.mkv", "--force"}, Code: core.ExitFailed, Says: still},
 	}, app.Registry())

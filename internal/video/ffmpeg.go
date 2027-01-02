@@ -106,10 +106,7 @@ type whole func(out []byte) bool
 // wholeEncoders: -encoders lists those for subtitles last.
 var wholeEncoders whole = regexp.MustCompile(`(?m)^ S\S{5} [^=]`).Match
 
-// wholePNG: nothing at all is whole, too, as there may be no picture at that time.
-func wholePNG(out []byte) bool {
-	return len(out) == 0 || bytes.HasSuffix(out, []byte("IEND\xaeB`\x82"))
-}
+func wholePNG(out []byte) bool { return bytes.HasSuffix(out, []byte("IEND\xaeB`\x82")) }
 
 // wholeTimes: ffprobe -of csv has the line of the format after those of the packets.
 func wholeTimes(out []byte) bool {
@@ -121,6 +118,12 @@ func wholeTimes(out []byte) bool {
 // also when ffmpeg has failed: see runTool.
 func wholeFile(out []byte) bool {
 	return bytes.HasSuffix(bytes.TrimSpace(out), []byte("progress=end"))
+}
+
+const letItWait = "let the script wait for ffmpeg, and start what stays with >/dev/null 2>&1"
+
+func mayStillWork(path string) string {
+	return filepath.Base(path) + " has ended, but not what it started, and ffmpeg may still be at work"
 }
 
 // runTool runs ffmpeg or ffprobe with a timeout. Failures carry the tool's own message. If path is a
@@ -161,8 +164,7 @@ func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Durati
 		msg = msg[i+1:] // the last line says what failed
 	}
 	if msg == "" && left {
-		return nil, core.Errf(core.ExitFailed, "let the script wait for ffmpeg, and start what stays with >/dev/null 2>&1",
-			"%s has ended, but not what it started, and ffmpeg may still be at work", filepath.Base(path))
+		return nil, core.Errf(core.ExitFailed, letItWait, "%s", mayStillWork(path))
 	}
 	if msg == "" { // it did not start, or was killed
 		msg = err.Error()

@@ -137,8 +137,8 @@ func lastFrame(info *Info) float64 {
 	return max(0, math.Floor((length-1/v.FPS)*1000)/1000)
 }
 
-// png is the frame at t, empty if there is none.
-func (g grabber) png(ctx context.Context, t float64, whole bool) ([]byte, error) {
+// png is the frame at t, empty if there is none, or if it is not sure that ffmpeg has ended.
+func (g grabber) png(ctx context.Context, t float64, whole bool) (out []byte, sure bool, err error) {
 	// -ss before -i seeks to the keyframe before t, then decodes up to t:
 	// fast and exact. After -i, it decodes the whole file up to t.
 	// The picture is turned as players turn it.
@@ -149,8 +149,14 @@ func (g grabber) png(ctx context.Context, t float64, whole bool) ([]byte, error)
 	} else {
 		args = append(append(args, seek...), g.input...)
 	}
-	return runTool(ctx, g.gate, g.ffmpeg, g.timeout, wholePNG, append(args, "-map", "0:"+strconv.Itoa(g.stream), "-frames:v", "1",
+	sure = true
+	done := func(out []byte) bool { // only called in doubt
+		sure = len(out) > 0
+		return !sure || wholePNG(out)
+	}
+	out, err = runTool(ctx, g.gate, g.ffmpeg, g.timeout, done, append(args, "-map", "0:"+strconv.Itoa(g.stream), "-frames:v", "1",
 		"-vf", g.scale, "-f", "image2pipe", "-c:v", "png", "pipe:1")...)
+	return out, sure, err
 }
 
 // held is found once per call, when it is needed.
@@ -190,21 +196,24 @@ func (g grabber) lastExact(ctx context.Context) (float64, error) {
 }
 
 func (g grabber) grab(ctx context.Context, t float64) (image.Image, error) {
-	out, err := g.png(ctx, t, false)
+	out, sure, err := g.png(ctx, t, false)
 	if err == nil && len(out) == 0 && g.hold {
 		g.held.once.Do(func() { g.held.at, g.held.err = g.lastExact(ctx) })
 		if g.held.err != nil {
 			return nil, g.held.err
 		}
 		t = min(t, g.held.at)
-		out, err = g.png(ctx, t, false)
+		out, sure, err = g.png(ctx, t, false)
 	}
 	if err == nil && len(out) == 0 && (g.hold || g.last == 0 || t <= g.last) {
 		// Some files, such as .ts, have no index: the seek went too far.
-		out, err = g.png(ctx, t, true)
+		out, sure, err = g.png(ctx, t, true)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(out) == 0 && !sure {
+		return nil, core.Errf(core.ExitFailed, letItWait, "no frame at %s, or not yet: %s", clock(t), mayStillWork(g.ffmpeg))
 	}
 	if len(out) == 0 {
 		next := ""
