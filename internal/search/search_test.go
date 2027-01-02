@@ -75,16 +75,25 @@ func TestHiddenIsNamed(t *testing.T) {
 		{"word sub", "1 match in 1 file (1 file scanned, 2 skipped without --hidden: sub/.ci/, sub/.b.md)\n"},
 		{"word .agents", "1 match in 1 file (1 file scanned, 1 skipped without --hidden: .agents/.more/)\n"},
 		{"word a.go", "1 match in 1 file (1 file scanned)\n"},
-		{"word -g *.md", "1 match in 1 file (1 file scanned, 3 skipped without --hidden: .agents/, sub/.ci/, sub/.b.md)\n"},
+		{"word -g *.md", "1 match in 1 file (1 file scanned, 3 skipped without --hidden: sub/.b.md, .agents/, sub/.ci/)\n"},
 		{"word -g !.agents -g !.ci/** -g !.git*", "2 matches in 2 files (2 files scanned, 2 skipped without --hidden: sub/.ci/, sub/.b.md)\n"},
-		{"word -g .git*", "no matches (0 files scanned, 3 skipped without --hidden: .agents/, sub/.ci/, .gitignore)\n"},
+		// What the call names is searched.
+		{"word . .agents", "3 matches in 3 files (3 files scanned, 4 skipped without --hidden: sub/.ci/, .agents/.more/, .gitignore, …)\n"},
+		{"word . ./.gitignore", "2 matches in 2 files (3 files scanned, 3 skipped without --hidden: .agents/, sub/.ci/, sub/.b.md)\n"},
+		// Who asks for a file sees it before the directories, in which there may be none.
+		{"word -g .git*", "no matches (0 files scanned, 3 skipped without --hidden: .gitignore, .agents/, sub/.ci/)\n"},
+		// A glob that leaves out a part of a directory, and one that fits nothing in it.
+		{"word -g !.agents/* -g !*-* -g !?", "2 matches in 2 files (2 files scanned, 4 skipped without --hidden: .agents/, "},
+		{"word -g sub/**", "1 match in 1 file (1 file scanned, 2 skipped without --hidden: sub/.b.md, sub/.ci/)\n"},
+		{"word -g sub/.ci/*.md", "no matches (0 files scanned, 1 skipped without --hidden: sub/.ci/)\n"},
+		{"word -g **/.ci/*.md", "no matches (0 files scanned, 2 skipped without --hidden: .agents/, sub/.ci/)\n"},
 		{"word --no-ignore", "2 matches in 2 files (2 files scanned, 6 skipped without --hidden: .agents/, .venv/, sub/.ci/, …)\n"},
 	} {
 		if o := testutil.Exec(t, app.Registry(), dir, append([]string{"search"}, strings.Fields(c.args)...)...); !strings.Contains(o.Stdout, c.want) {
 			t.Errorf("kx search %s: want %s%s%s", c.args, c.want, o.Stdout, o.Stderr)
 		}
 	}
-	const list = `"skipped":{"hidden":[".agents/",".gitignore","sub/.b.md","sub/.ci/"]}`
+	const list = `"skipped":{"hidden":[".agents/","sub/.ci/",".gitignore","sub/.b.md"]}`
 	if o := testutil.Exec(t, app.Registry(), dir, "search", "word", "--json"); !strings.Contains(o.Stdout, list) {
 		t.Errorf("want %s in %s", list, o.Stdout)
 	}

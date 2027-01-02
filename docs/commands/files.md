@@ -57,9 +57,9 @@ The last line also counts what was not searched: binary files, files over 50 MB,
 files and directories that cannot be read, and [links that lead out](#links). It names
 dot files and dot directories, too, up to three of them: `2 skipped without --hidden:
 .github/, .editorconfig`. A dot directory counts as one, since kx does not look what is in
-it. One that an ignore file names is not counted, as `--hidden` alone does not search it. With
-`--json` they are all under `skipped`. If nothing you named can be read, the exit code is 3,
-not 1.
+it; with a `--glob` for files, the files that match come first. What an ignore file names is not
+counted, as `--hidden` alone does not search it. With `--json` they are all under `skipped`. If
+nothing you named can be read, the exit code is 3, not 1.
 
 ### Links
 

@@ -72,12 +72,24 @@ func (g *Globs) Match(rel, shown string) bool {
 }
 
 // Leave reports whether Match can be true for the path, or for one below it if it is a
-// directory, whose content is not known here. Hint does not count it.
+// directory, whose content is not known here: in doubt it can. Hint does not count it.
 func (g *Globs) Leave(rel, shown string, dir bool) bool {
-	if dir {
-		return !g.excluded(rel+"/-", shown+"/-")
+	if !dir {
+		return !g.excluded(rel, shown) && g.included(rel, shown)
 	}
-	return !g.excluded(rel, shown) && g.included(rel, shown)
+	// A glob that leaves out two files so different leaves out all.
+	if g.excluded(rel+"/-", shown+"/-") && g.excluded(rel+"/folder/name.xyz", shown+"/folder/name.xyz") {
+		return false
+	}
+	return len(g.inc) == 0 || slices.ContainsFunc(g.inc, func(p string) bool {
+		start, _ := doublestar.SplitPattern(p) // the directories before the first special character
+		return start == "." || start == "/" || strings.Contains(p, `\`) || onOnePath(start, rel) || onOnePath(start, shown)
+	})
+}
+
+// onOnePath reports whether one of the two is the other or a directory above it.
+func onOnePath(a, b string) bool {
+	return strings.HasPrefix(a+"/", b+"/") || strings.HasPrefix(b+"/", a+"/")
 }
 
 // excluded also covers everything below a directory whose name matches a glob

@@ -110,7 +110,7 @@ type Summary struct {
 	Total         int           // matching lines, or with Options.Only matches, all files
 	Missing       []string      // given paths that could not be read, when others could
 	Unreadable    []string      // files and directories found below them that could not be read
-	Hidden        []string      // dot files and, with a / at the end, dot directories found below them
+	Hidden        []string      // dot files and, with a / at the end, dot directories found below them; the likely ones first
 	Links         *fsx.LinksOut // links found below them that lead out and were not followed
 	Names         []string      // without any match: files whose path matches the pattern
 	GlobHint      string        // when the globs left no file to search: which files there are
@@ -138,13 +138,15 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		return filepath.Join(o.Dir, p)
 	}
 	var named []string
+	isNamed := map[string]bool{}
 	for _, p := range o.Paths {
 		if !piped(p, o.Stdin) {
 			named = append(named, resolve(p))
+			isNamed[filepath.Clean(resolve(p))] = true
 		}
 	}
 	links := fsx.NewLinksOut(o.Dir, named)
-	var missing, unreadable, hidden []string
+	var missing, unreadable, hiddenFiles, hiddenDirs []string
 	// One bad path among several should not hide the others: it is only an
 	// error when all are bad.
 	var failed error // of the last bad path
@@ -179,15 +181,15 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		}
 		walk := o.Walk
 		walk.OnUnreadable = func(rel string, _ error) { unreadable = append(unreadable, display(rel)+"/") }
-		walk.OnHidden = func(rel string, dir bool) {
-			name := display(rel)
-			if !globs.Leave(rel, name, dir) {
-				return
+		walk.OnHidden = func(e fsx.Entry) {
+			name := display(e.Rel)
+			switch {
+			case isNamed[e.Path] || !globs.Leave(e.Rel, name, e.Dir):
+			case e.Dir:
+				hiddenDirs = append(hiddenDirs, name+"/")
+			case e.D.Type().IsRegular(), e.D.Type()&os.ModeSymlink != 0 && !links.ToNoFile(e):
+				hiddenFiles = append(hiddenFiles, name)
 			}
-			if dir {
-				name += "/"
-			}
-			hidden = append(hidden, name)
 		}
 		err = o.Gate.Walk(ctx, osPath, walk, func(e fsx.Entry) error {
 			if e.Dir || !e.D.Type().IsRegular() && e.D.Type()&os.ModeSymlink == 0 {
@@ -206,7 +208,10 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 
 	pre := prefilter(o.Pattern)
 	results := make([]scanResult, len(jobs)) // each written by one worker
-	sum := &Summary{Unreadable: unreadable, Hidden: hidden, Links: links}
+	sum := &Summary{Unreadable: unreadable, Hidden: slices.Concat(hiddenDirs, hiddenFiles), Links: links}
+	if slices.ContainsFunc(o.Globs, func(g string) bool { return !strings.HasPrefix(g, "!") }) {
+		sum.Hidden = slices.Concat(hiddenFiles, hiddenDirs) // these match, and of the directories it is not known
+	}
 	if len(jobs) == 0 && len(links.Found) == 0 {
 		sum.GlobHint = globs.Hint()
 	}
@@ -621,15 +626,7 @@ func scanned(s *Summary) string {
 		parts = append(parts, fmt.Sprintf("%d over %d MB skipped", s.SkippedLarge, MaxFileSize>>20))
 	}
 	if n := len(s.Hidden); n > 0 {
-		var names []string
-		for _, dirs := range []bool{true, false} { // the directories first: each can hold many files
-			for _, name := range s.Hidden {
-				if strings.HasSuffix(name, "/") == dirs {
-					names = append(names, name)
-				}
-			}
-		}
-		list := strings.Join(names[:min(n, 3)], ", ")
+		list := strings.Join(s.Hidden[:min(n, 3)], ", ")
 		if n > 3 {
 			list += ", …"
 		}

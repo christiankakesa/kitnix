@@ -22,7 +22,7 @@ type WalkOptions struct {
 	OnVCS func(name string)
 	// OnHidden, if set, is called for each dot file and dot directory that only Hidden would
 	// show: not for one that an ignore file names, nor for what is in such a directory.
-	OnHidden func(rel string, dir bool)
+	OnHidden func(Entry)
 	// OnUnreadable, if set, is called for each directory below the root that
 	// cannot be read. Without it they are left out silently.
 	OnUnreadable func(rel string, err error)
@@ -133,11 +133,11 @@ func (w *walker) dir(ctx context.Context, osPath, rel string, depth int, m *giti
 		if !w.opt.NoIgnore && m.Ignored(w.prefix+childRel, isDir) {
 			continue
 		}
+		e := Entry{Path: filepath.Join(osPath, name), Rel: childRel, Depth: depth + 1, Dir: isDir, D: d}
 		if hidden {
-			w.opt.OnHidden(childRel, isDir)
+			w.opt.OnHidden(e)
 			continue
 		}
-		e := Entry{Path: filepath.Join(osPath, name), Rel: childRel, Depth: depth + 1, Dir: isDir, D: d}
 		err := w.fn(e)
 		if isDir && errors.Is(err, fs.SkipDir) {
 			continue
