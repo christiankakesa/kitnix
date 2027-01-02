@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/run"
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
@@ -105,6 +107,34 @@ func mask(s string) string {
 	return s
 }
 
+const shortTime = "300ms"
+
+// execInTime is testutil.Exec and its transcript. On a busy computer, a --timeout of shortTime can be over
+// before the program has started, which is another answer, see TestTimeoutBeforeTheStart. Then the call gets
+// more time, but less than the program needs, and the transcript has shortTime all the same. Both answers
+// say that the time was over, so it has to be.
+func execInTime(t *testing.T, dir string, args []string) (o core.Outcome, transcript string) {
+	t.Helper()
+	for _, limit := range []time.Duration{300 * time.Millisecond, 3 * time.Second, 12 * time.Second} {
+		call := slices.Clone(args)
+		i := slices.Index(call, shortTime)
+		if i >= 0 {
+			call[i] = limit.String()
+		}
+		start := time.Now()
+		o = testutil.Exec(t, app.Registry(), dir, call...)
+		if took := time.Since(start); i >= 0 && took < limit {
+			t.Errorf("the timeout of %v came after %v", limit, took)
+		}
+		transcript = strings.ReplaceAll(testutil.Transcript(args, o), "timeout after "+run.FormatDuration(limit), "timeout after "+shortTime)
+		if !strings.Contains(o.Stderr, "error: the time was over before ") {
+			break
+		}
+		t.Logf("the program had not started after %v", limit)
+	}
+	return o, transcript
+}
+
 func TestGolden(t *testing.T) {
 	self := os.Args[0]
 	dir := t.TempDir()
@@ -121,16 +151,15 @@ func TestGolden(t *testing.T) {
 		{"utf16", "utf16", []string{"run", self}},
 		{"utf16_json", "utf16", []string{"run", "--json", self}},
 		{"utf16_no_newline", "utf16_no_newline", []string{"run", self}},
-		{"timeout", "sleep:20", []string{"run", "--timeout", "300ms", self}},
+		{"timeout", "sleep:20", []string{"run", "--timeout", shortTime, self}},
 		{"not_found", "", []string{"run", "kx-no-such-program"}},
 		{"json", "lines:3", []string{"run", "--json", self}},
 		{"truncated_json", "lines:30", []string{"run", "--json", "--limit", "8", "--", self}},
 	}
-	reg := app.Registry()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv("KX_TEST_HELPER", c.mode)
-			out := testutil.Transcript(c.args, testutil.Exec(t, reg, dir, c.args...))
+			_, out := execInTime(t, dir, c.args)
 			out = regexp.MustCompile(`"duration_ms":\d+`).ReplaceAllString(out, `"duration_ms":0`)
 			testutil.Golden(t, c.name, mask(out))
 		})
