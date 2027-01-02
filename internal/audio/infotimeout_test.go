@@ -82,23 +82,6 @@ func TestInfoTimeoutKeepsTheRest(t *testing.T) {
 	}
 }
 
-// lateCtx is a context whose time is over when the test says so.
-type lateCtx struct {
-	context.Context
-	done chan struct{}
-}
-
-func (c *lateCtx) Done() <-chan struct{} { return c.done }
-
-func (c *lateCtx) Err() error {
-	select {
-	case <-c.done:
-		return context.DeadlineExceeded
-	default:
-		return nil
-	}
-}
-
 // A call can end after ffprobe and before ffmpeg starts. That is no program that does not work.
 func TestCallEndsAsFFmpegStarts(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -116,8 +99,9 @@ func TestCallEndsAsFFmpegStarts(t *testing.T) {
 	}
 	t.Setenv("KX_FFMPEG", filepath.Join(dir, "ffmpeg"))
 	t.Setenv("KX_FFPROBE", filepath.Join(dir, "ffprobe"))
-	over := &lateCtx{Context: t.Context(), done: make(chan struct{})}
+	over, end := testutil.LateContext(t.Context())
 	cancelled, cancel := context.WithCancel(t.Context())
+	gone, endGone := testutil.LateContext(t.Context())
 	for _, tt := range []struct {
 		name string
 		ctx  context.Context
@@ -125,8 +109,10 @@ func TestCallEndsAsFFmpegStarts(t *testing.T) {
 		code int
 		says string
 	}{
-		{"the time is over", over, func() { close(over.done) }, core.ExitTimeout, "the time for this call was over"},
+		{"the time is over", over, end, core.ExitTimeout, "the time for this call was over"},
 		{"cancelled", cancelled, cancel, core.ExitFailed, "error: stopped before the end\n"},
+		// The last one, as ffmpeg is gone after it. More time would not help.
+		{"ffmpeg is gone, too", gone, func() { _ = os.Remove(filepath.Join(dir, "ffmpeg")); endGone() }, core.ExitFailed, "error: starting ffmpeg: "},
 	} {
 		probed := false
 		// -t 0: with a limit of its own, the call would hear of the end a moment later.

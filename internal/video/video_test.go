@@ -261,6 +261,26 @@ echo '{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":16
 			t.Errorf("sample -t %s: exit %d\n%s%s\nwant exit %d\n%s", limit, o.Code, o.Stdout, o.Stderr, core.ExitTimeout, want)
 		}
 	}
+
+	// ffmpeg is gone in the same moment as the time is over: more time would not help.
+	ctx, end := testutil.LateContext(t.Context())
+	probed := false
+	o := core.Exec(ctx, app.Registry(), []string{"video", "sample", "in.mp4", "--rect", "0,0,8,8", "-t", "0"}, core.Env{Dir: dir, Check: func(_ context.Context, g *gate.Gate) error {
+		g.Seen = func(k gate.Kind, target string, _ bool) {
+			switch name := filepath.Base(target); {
+			case k != gate.Run || ctx.Err() != nil:
+			case name == "ffprobe":
+				probed = true
+			case name == "ffmpeg" && probed:
+				_ = os.Remove(filepath.Join(dir, "ffmpeg"))
+				end()
+			}
+		}
+		return nil
+	}})
+	if ctx.Err() == nil || o.Code != core.ExitFailed || !strings.HasPrefix(o.Stderr, "error: starting ffmpeg: ") {
+		t.Errorf("sample without ffmpeg and time: exit %d, want %d; time over: %v\n%s%s", o.Code, core.ExitFailed, ctx.Err() != nil, o.Stdout, o.Stderr)
+	}
 }
 
 // flip makes flip.mkv: red for 1 s then blue for 1 s on its left half, white on
