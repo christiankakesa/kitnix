@@ -11,7 +11,6 @@ import (
 	"image"
 	"io"
 	"math"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -315,7 +314,7 @@ func runSample(ctx context.Context, may *gate.Gate, ffmpeg string, input []strin
 		return nil, err
 	}
 	switch {
-	case werr != nil && !errors.Is(werr, exec.ErrWaitDelay): // with that one, ffmpeg itself ended well
+	case werr != nil && !cmd.LeftBehind(werr):
 		if err := Refusal(may, "", stderr.String()); err != nil {
 			return nil, err
 		}

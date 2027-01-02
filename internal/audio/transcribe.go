@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -224,8 +223,8 @@ func transcribe(ctx context.Context, in *core.Input, s *Source, display string, 
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	cmd.Stdout = io.Discard
-	cmd.WaitDelay = 2 * time.Second                                         // for a wrapper script that leaves its child behind
-	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) { // with that one, whisper itself ended well
+	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind
+	if err := cmd.Run(); err != nil && !cmd.LeftBehind(err) {
 		if errors.Is(tctx.Err(), context.DeadlineExceeded) {
 			const less = "transcribe a part with --from/--to"
 			return nil, core.TimeErr("raise --timeout, or "+less, less, "whisper did not finish in %s", in.Duration("timeout"))
