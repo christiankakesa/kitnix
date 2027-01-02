@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/core"
@@ -93,24 +94,25 @@ func TestParallelEdits(t *testing.T) {
 				}
 			}
 			var wg sync.WaitGroup
-			var done atomic.Int32
+			var last atomic.Int64 // when an edit was done, counted from begin
+			begin := time.Now()
 			for i := range c.n {
 				wg.Go(func() {
 					for {
-						before := done.Load()
+						start := time.Now()
 						code, out := c.run(dir, c.args(i))
 						if code == core.ExitOK {
-							done.Add(1)
+							last.Store(int64(time.Since(begin)))
 							return
 						}
-						// On a slow computer, the turn of an edit can come after the 10 seconds that it waits. But
-						// others had theirs meanwhile. If none had, something holds the file.
-						others := done.Load() - before
-						if code != core.ExitTimeout || !strings.Contains(out, fsx.ErrBusy.Error()) || others == 0 {
-							t.Errorf("edit %d: exit %d after %d others: %s", i, code, others, out)
+						// On a slow computer, the turn of an edit can come after the 10 seconds that it waits. But it
+						// did wait, and others still have their turn. If not, something is wrong with the lock.
+						waited, idle := time.Since(start), time.Since(begin)-time.Duration(last.Load())
+						if code != core.ExitTimeout || !strings.Contains(out, fsx.ErrBusy.Error()) || waited < 9*time.Second || idle > 5*time.Second {
+							t.Errorf("edit %d: exit %d after %v, the last edit was done %v ago: %s", i, code, waited, idle, out)
 							return
 						}
-						t.Logf("edit %d: again, as %d others came first", i, others)
+						t.Logf("edit %d: again, as others came first", i)
 					}
 				})
 			}
