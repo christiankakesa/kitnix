@@ -247,7 +247,7 @@ func transcode(ctx context.Context, in *core.Input, action, src string) (*core.R
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y"}
+	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1"} // see wholeFile
 	if from > 0 {
 		args = append(args, "-ss", secArg(from))
 	}
@@ -306,7 +306,7 @@ func transcode(ctx context.Context, in *core.Input, action, src string) (*core.R
 	}
 	args = append(args, fileArg(tmp))
 	start := time.Now()
-	_, err = runTool(ctx, in.Gate, ffmpeg, in.Duration("timeout"), args...)
+	_, err = runTool(ctx, in.Gate, ffmpeg, in.Duration("timeout"), wholeFile, args...)
 	if err != nil {
 		_ = finish(false)
 		return nil, err

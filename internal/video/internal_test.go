@@ -3,6 +3,7 @@
 package video
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"regexp"
@@ -130,7 +131,7 @@ func TestOneFileFormats(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	out, err := runTool(t.Context(), gate.Free(false), ffmpeg, time.Minute, "-v", "error", "-demuxers")
+	out, err := runTool(t.Context(), gate.Free(false), ffmpeg, time.Minute, json.Valid, "-v", "error", "-demuxers")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +145,46 @@ func TestOneFileFormats(t *testing.T) {
 	}
 	if n < 100 {
 		t.Errorf("only %d of %d are in the list", n, len(list))
+	}
+}
+
+// No output that is cut is taken for a whole one. That of the encoders is whole for its use when
+// those for video and sound are there.
+func TestWhole(t *testing.T) {
+	g := gate.Free(false)
+	ffmpeg, err1 := findTool(g, exttool.FFmpeg)
+	ffprobe, err2 := findTool(g, exttool.FFprobe)
+	if err := errors.Join(err1, err2); err != nil {
+		t.Skip(err)
+	}
+	film := t.TempDir() + "/film.mkv"
+	used := regexp.MustCompile(`(?m)^ [VA]\S{5} [^=]`)
+	for _, tt := range []struct {
+		name, tool string
+		done       whole
+		args       []string
+	}{
+		{"wholeFile", ffmpeg, wholeFile, []string{"-nostdin", "-v", "error", "-progress", "pipe:1", "-f", "lavfi", "-i", "color=s=32x32:r=25:d=2", "-c:v", "mpeg4", film}},
+		{"wholePNG", ffmpeg, wholePNG, []string{"-nostdin", "-v", "error", "-i", film, "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1"}},
+		{"wholeTimes", ffprobe, wholeTimes, []string{"-v", "error", "-select_streams", "v:0", "-show_entries", "format=start_time:packet=pts_time", "-of", "csv", film}},
+		{"json.Valid", ffprobe, json.Valid, []string{"-v", "error", "-of", "json", "-show_format", "-show_streams", film}},
+		{"wholeEncoders", ffmpeg, wholeEncoders, []string{"-hide_banner", "-encoders"}},
+	} {
+		out, err := runTool(t.Context(), g, tt.tool, time.Minute, tt.done, tt.args...)
+		if err != nil || !tt.done(out) {
+			t.Errorf("%s is false for all of the output: %v\n%s", tt.name, err, out)
+			continue
+		}
+		end := strings.TrimSpace(string(out))
+		for n := range len(end) {
+			if !tt.done(out[:n]) {
+				continue
+			}
+			if all := len(used.FindAll(out, -1)); tt.name != "wholeEncoders" || all < 10 || len(used.FindAll(out[:n], -1)) != all {
+				t.Errorf("%s is true for %d of %d bytes", tt.name, n, len(out))
+			}
+			break
+		}
 	}
 }
 

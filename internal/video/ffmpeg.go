@@ -100,8 +100,38 @@ func (in *Info) inputArgs(p string) []string {
 	return []string{"-f", format, "-i", arg}
 }
 
-// runTool runs ffmpeg or ffprobe with a timeout. Failures carry the tool's own message.
-func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Duration, args ...string) ([]byte, error) {
+// whole reports whether the output of a program is complete, by what comes last in it.
+type whole func(out []byte) bool
+
+// wholeEncoders: -encoders lists those for subtitles last.
+var wholeEncoders whole = regexp.MustCompile(`(?m)^ S\S{5} [^=]`).Match
+
+func wholePNG(out []byte) bool { return bytes.HasSuffix(out, []byte("IEND\xaeB`\x82")) }
+
+// wholeTimes: ffprobe -of csv has the line of the format after those of the packets.
+func wholeTimes(out []byte) bool {
+	lines, ended := bytes.CutSuffix(out, []byte("\n"))
+	return ended && bytes.HasPrefix(lines[bytes.LastIndexByte(lines, '\n')+1:], []byte("format,"))
+}
+
+// wholeFile is for a call with -progress pipe:1, which ends so after the last byte of the file, and
+// also when ffmpeg has failed: see runTool.
+func wholeFile(out []byte) bool {
+	return bytes.HasSuffix(bytes.TrimSpace(out), []byte("progress=end"))
+}
+
+const letItWait = "let the script wait for ffmpeg, and start what stays with >/dev/null 2>&1"
+
+func mayStillWork(path string) string {
+	return filepath.Base(path) + " has ended, but not what it started, and ffmpeg may still be at work"
+}
+
+// runTool runs ffmpeg or ffprobe with a timeout. Failures carry the tool's own message. If path is a
+// script that ends and leaves a program behind, that can be one that is of no interest, or ffmpeg
+// itself, which still works: done tells it from the output. Such a script may also lose the exit
+// code, so ffmpeg must not have reported an error either. One case is not seen: a SIGTERM from
+// somebody else ends ffmpeg early without a word, and only the exit code would tell.
+func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Duration, done whole, args ...string) ([]byte, error) {
 	if timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
@@ -115,7 +145,9 @@ func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Durati
 	exttool.InOwnFolder(g.Environ(), exttool.FFmpeg, cmd)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind
-	if err = cmd.Run(); err == nil {
+	err = cmd.Run()
+	left := cmd.LeftBehind(err)
+	if err == nil || left && stderr.Len() == 0 && done(stdout.Bytes()) {
 		return stdout.Bytes(), nil
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -130,6 +162,9 @@ func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Durati
 	}
 	if i := strings.LastIndex(msg, "\n"); i >= 0 && len(msg) > 300 {
 		msg = msg[i+1:] // the last line says what failed
+	}
+	if msg == "" && left {
+		return nil, core.Errf(core.ExitFailed, letItWait, "%s", mayStillWork(path))
 	}
 	if msg == "" { // it did not start, or was killed
 		msg = err.Error()
@@ -154,7 +189,7 @@ func hasEncoder(ctx context.Context, in *core.Input, name string) (bool, error) 
 		if t := in.Duration("timeout"); t > 0 {
 			limit = min(limit, t)
 		}
-		out, err := runTool(ctx, in.Gate, p, limit, "-hide_banner", "-encoders")
+		out, err := runTool(ctx, in.Gate, p, limit, wholeEncoders, "-hide_banner", "-encoders")
 		if err != nil {
 			return false, err
 		}
