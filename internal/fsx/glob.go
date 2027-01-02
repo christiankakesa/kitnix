@@ -77,8 +77,16 @@ func (g *Globs) Leave(rel, shown string, dir bool) bool {
 	if !dir {
 		return !g.excluded(rel, shown) && g.included(rel, shown)
 	}
-	// A glob that leaves out two files so different leaves out all.
-	if g.excluded(rel+"/-", shown+"/-") && g.excluded(rel+"/folder/name.xyz", shown+"/folder/name.xyz") {
+	// Only a glob that is sure to leave out all below counts. No example of a file can show that.
+	if slices.ContainsFunc(g.exc, func(p string) bool {
+		if strings.Contains(p, "/") {
+			return strings.HasSuffix(p, "/**") && globMatch(p, rel, shown)
+		}
+		return slices.ContainsFunc(strings.Split(rel, "/"), func(name string) bool {
+			ok, _ := doublestar.Match(p, name)
+			return ok
+		})
+	}) {
 		return false
 	}
 	return len(g.inc) == 0 || slices.ContainsFunc(g.inc, func(p string) bool {

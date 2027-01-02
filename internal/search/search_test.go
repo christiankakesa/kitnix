@@ -84,6 +84,7 @@ func TestHiddenIsNamed(t *testing.T) {
 		{"word -g .git*", "no matches (0 files scanned, 3 skipped without --hidden: .gitignore, .agents/, sub/.ci/)\n"},
 		// A glob that leaves out a part of a directory, and one that fits nothing in it.
 		{"word -g !.agents/* -g !*-* -g !?", "2 matches in 2 files (2 files scanned, 4 skipped without --hidden: .agents/, "},
+		{"word -g !.agents/* -g !.agents/*/*", "2 matches in 2 files (2 files scanned, 4 skipped without --hidden: .agents/, "},
 		{"word -g sub/**", "1 match in 1 file (1 file scanned, 2 skipped without --hidden: sub/.b.md, sub/.ci/)\n"},
 		{"word -g sub/.ci/*.md", "no matches (0 files scanned, 1 skipped without --hidden: sub/.ci/)\n"},
 		{"word -g **/.ci/*.md", "no matches (0 files scanned, 2 skipped without --hidden: .agents/, sub/.ci/)\n"},
@@ -91,6 +92,13 @@ func TestHiddenIsNamed(t *testing.T) {
 	} {
 		if o := testutil.Exec(t, app.Registry(), dir, append([]string{"search"}, strings.Fields(c.args)...)...); !strings.Contains(o.Stdout, c.want) {
 			t.Errorf("kx search %s: want %s%s%s", c.args, c.want, o.Stdout, o.Stderr)
+		}
+	}
+	// The same place, once as a whole path and once from here, as a shell gives them: no folder is set.
+	t.Chdir(dir)
+	for _, paths := range [][]string{{dir, ".agents"}, {".", filepath.Join(dir, ".agents")}} {
+		if o := testutil.Exec(t, app.Registry(), "", append([]string{"search", "word"}, paths...)...); !strings.Contains(o.Stdout, "3 files scanned, 4 skipped") {
+			t.Errorf("kx search word %s: want 4 skipped\n%s%s", paths, o.Stdout, o.Stderr)
 		}
 	}
 	const list = `"skipped":{"hidden":[".agents/","sub/.ci/",".gitignore","sub/.b.md"]}`

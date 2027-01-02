@@ -137,12 +137,18 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		}
 		return filepath.Join(o.Dir, p)
 	}
+	whole := func(p string) string { // the same for . and for its whole path
+		if abs, err := filepath.Abs(resolve(p)); err == nil {
+			return abs
+		}
+		return filepath.Clean(resolve(p))
+	}
 	var named []string
 	isNamed := map[string]bool{}
 	for _, p := range o.Paths {
 		if !piped(p, o.Stdin) {
 			named = append(named, resolve(p))
-			isNamed[filepath.Clean(resolve(p))] = true
+			isNamed[whole(p)] = true
 		}
 	}
 	links := fsx.NewLinksOut(o.Dir, named)
@@ -179,12 +185,12 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 			}
 			return fsx.Display(p, rel)
 		}
-		walk := o.Walk
+		walk, root := o.Walk, whole(p)
 		walk.OnUnreadable = func(rel string, _ error) { unreadable = append(unreadable, display(rel)+"/") }
 		walk.OnHidden = func(e fsx.Entry) {
 			name := display(e.Rel)
 			switch {
-			case isNamed[e.Path] || !globs.Leave(e.Rel, name, e.Dir):
+			case !globs.Leave(e.Rel, name, e.Dir) || isNamed[filepath.Join(root, filepath.FromSlash(e.Rel))]:
 			case e.Dir:
 				hiddenDirs = append(hiddenDirs, name+"/")
 			case e.D.Type().IsRegular(), e.D.Type()&os.ModeSymlink != 0 && !links.ToNoFile(e):

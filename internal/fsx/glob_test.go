@@ -72,6 +72,48 @@ func TestGlobsMatch(t *testing.T) {
 	}
 }
 
+// Leave may keep a directory in vain, but never leaves one out of which Match takes a file.
+func TestGlobsLeave(t *testing.T) {
+	plain := []string{"", "*.yml", "**/*.yml", ".ci/**", "p/.ci/**", "p/**", "**/.ci/x/*", "sub/*", "./**", "{.ci,sub}/**", `\.ci/**`, "?ci/*/*", "p/*/a.md"}
+	bad := []string{"", "!.ci", "!.ci/", "!.ci/*", "!.ci/*/*", "!.ci/**", "!**/.ci/**", "!**/.ci/*", "!p/.ci/**", "!p/**", "!**/[!a]*", "!**/a*", "!.ci/**/*",
+		"!*", "!.*", "!?", "!*-*", "!*.*", "!x", "!sub", "!sub/**", "!{.ci,sub}/**", "!.ci/{x,y}/**", "!**"}
+	dirs := []string{".ci", "sub/.ci"}
+	below := []string{"a.md", "-", "b-c.yml", "x/a.md", "x/w.yml", "y/b", "x/y/z/w.yml", "x/y/z/a", ".more/a.md"}
+	kept, out := 0, 0
+	for _, one := range plain {
+		for i, two := range bad {
+			for _, three := range bad[i:] {
+				globs := slices.DeleteFunc([]string{one, two, three}, func(g string) bool { return g == "" })
+				g, wrong := fsx.ParseGlobs(globs)
+				if wrong != "" {
+					t.Fatalf("bad glob %s", wrong)
+				}
+				for _, dir := range dirs {
+					if g.Leave(dir, "p/"+dir, true) {
+						kept++
+						continue
+					}
+					out++
+					for _, f := range below {
+						if f = dir + "/" + f; g.Match(f, "p/"+f) {
+							t.Errorf("%q leave out %s, but match %s", globs, dir, f)
+						}
+					}
+				}
+			}
+		}
+	}
+	if kept < 1000 || out < 1000 {
+		t.Errorf("%d directories kept and %d left out: too few to tell", kept, out)
+	}
+	for g, dir := range map[string]string{"!.ci": ".ci", "!.ci/**": ".ci", "!**/.ci/**": "sub/.ci", "!p/.ci/**": ".ci", "!.*": ".ci", "!**": ".ci",
+		"!sub": "sub/.ci", "!sub/**": "sub/.ci", "sub/**": ".ci", "p/sub/*": ".ci"} { // no doubt
+		if globs, _ := fsx.ParseGlobs([]string{g}); globs.Leave(dir, "p/"+dir, true) {
+			t.Errorf("%s keeps %s", g, dir)
+		}
+	}
+}
+
 func TestGlobsHint(t *testing.T) {
 	t.Parallel()
 	files := []string{"lib_fmt.go", "lib_log.go", "lib_log_slog.go", "main.go", "README.md", "web/app_test.ts"}
