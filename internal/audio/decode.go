@@ -456,7 +456,7 @@ func openFFmpeg(ctx context.Context, g *gate.Gate, path, display, why string) (*
 		if n > 0 {
 			return n / (4 * ch), nil
 		}
-		if werr := cmd.Wait(); werr != nil {
+		if werr := cmd.Wait(); werr != nil && !cmd.LeftBehind(werr) { // all of the sound is here
 			if err := ctx.Err(); err != nil {
 				return 0, err // killed: what came before is not the whole audio
 			}

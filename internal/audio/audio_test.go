@@ -142,6 +142,31 @@ func TestTranscribeLeavesTheChildBehind(t *testing.T) {
 	}, app.Registry())
 }
 
+// The same for sound that ffmpeg decodes, when what stays holds its errors only.
+func TestDecodeLeavesTheChildBehind(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell scripts as fake tools")
+	}
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"ffprobe": `#!/bin/sh
+echo '{"streams":[{"index":0,"codec_type":"audio","codec_name":"aac","sample_rate":"8000","channels":1}],"format":{"format_long_name":"fake","duration":"2"}}'
+`,
+		"ffmpeg": "#!/bin/sh\nsleep 10 >/dev/null &\nhead -c 64000 /dev/zero\ncase \"$*\" in *broken.m4a*) echo broken >&2; exit 1;; esac\n",
+		"a.m4a":  "x", "broken.m4a": "x",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("KX_FFPROBE", filepath.Join(dir, "ffprobe"))
+	t.Setenv("KX_FFMPEG", filepath.Join(dir, "ffmpeg"))
+	testutil.Together(t, dir, 7*time.Second, []testutil.Wanted{
+		{Args: []string{"audio", "silence", "a.m4a"}, Code: core.ExitOK, Says: "1 silence of 0.5 s or more"},
+		{Args: []string{"audio", "silence", "broken.m4a"}, Code: core.ExitFailed, Says: "error: ffmpeg failed decoding broken.m4a: broken"},
+	}, app.Registry())
+}
+
 func TestTranscribeFake(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a shell script as a fake whisper-cli")

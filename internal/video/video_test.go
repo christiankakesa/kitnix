@@ -318,6 +318,51 @@ esac
 	}, app.Registry())
 }
 
+// The same for the other actions. But ffmpeg itself can be what such a script leaves behind: then
+// its file is not whole, also if it can be read.
+func TestScriptThatLeavesAProgramBehind(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell scripts around the tools")
+	}
+	ffmpeg, dir := needFFmpeg(t), flip(t)
+	ffprobe, err := exttool.Find(gate.Free(false), exttool.FFprobe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	film, err := os.ReadFile(filepath.Join(dir, "flip.mkv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const leave = "\nc=$?\nsleep 10 &\nexit $c\n"
+	for name, text := range map[string]string{
+		"probed.mkv": string(film), "busy.mkv": string(film), "old.mkv": "old",
+		"ffprobe": "#!/bin/sh\ncase \"$*\" in *probed.mkv*) ;; *) exec '" + ffprobe + "' \"$@\";; esac\n'" + ffprobe + "' \"$@\"" + leave,
+		"ffmpeg": "#!/bin/sh\ncase \"$*\" in *busy.mkv*)\n(for out; do :; done; cat '" + filepath.Join(dir, "flip.mkv") + "' > \"${out#file:}\"; sleep 4) &\nexit 0;; esac\n'" +
+			ffmpeg + "' \"$@\"" + leave,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("KX_FFPROBE", filepath.Join(dir, "ffprobe"))
+	t.Setenv("KX_FFMPEG", filepath.Join(dir, "ffmpeg"))
+	const still = "error: ffmpeg has ended, but not what it started, and ffmpeg may still be at work\nnext: let the script wait for ffmpeg"
+	testutil.Together(t, dir, 9*time.Second, []testutil.Wanted{
+		{Args: []string{"video", "convert", "flip.mkv", "-o", "out.mp4"}, Code: core.ExitOK, Says: "ok out.mp4 ("},
+		{Args: []string{"video", "cut", "flip.mkv", "--to", "1", "-o", "out.mkv"}, Code: core.ExitOK, Says: "ok out.mkv ("},
+		{Args: []string{"video", "frames", "flip.mkv", "--at", "1", "-o", "f"}, Code: core.ExitOK, Says: "f/"},
+		{Args: []string{"video", "probe", "probed.mkv"}, Code: core.ExitOK, Says: "ffv1"},
+		{Args: []string{"video", "cut", "busy.mkv", "--to", "1", "-o", "cut.mkv"}, Code: core.ExitFailed, Says: still},
+		{Args: []string{"video", "cut", "busy.mkv", "--to", "1", "-o", "old.mkv", "--force"}, Code: core.ExitFailed, Says: still},
+	}, app.Registry())
+	if _, err := os.Stat(filepath.Join(dir, "cut.mkv")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a file that is not whole was kept: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "old.mkv")); string(b) != "old" {
+		t.Errorf("the file that was there is gone: %v", err)
+	}
+}
+
 // flip makes flip.mkv: red for 1 s then blue for 1 s on its left half, white on
 // its right half. It is made and stored in RGB, losslessly, so every pixel and
 // every value is exact.

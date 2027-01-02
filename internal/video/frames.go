@@ -149,7 +149,7 @@ func (g grabber) png(ctx context.Context, t float64, whole bool) ([]byte, error)
 	} else {
 		args = append(append(args, seek...), g.input...)
 	}
-	return runTool(ctx, g.gate, g.ffmpeg, g.timeout, append(args, "-map", "0:"+strconv.Itoa(g.stream), "-frames:v", "1",
+	return runTool(ctx, g.gate, g.ffmpeg, g.timeout, wholePNG, append(args, "-map", "0:"+strconv.Itoa(g.stream), "-frames:v", "1",
 		"-vf", g.scale, "-f", "image2pipe", "-c:v", "png", "pipe:1")...)
 }
 
@@ -168,7 +168,7 @@ func (g grabber) lastExact(ctx context.Context) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	out, err := runTool(ctx, g.gate, ffprobe, g.timeout, append([]string{"-v", "error", "-select_streams", "v:0",
+	out, err := runTool(ctx, g.gate, ffprobe, g.timeout, wholeTimes, append([]string{"-v", "error", "-select_streams", "v:0",
 		"-show_entries", "format=start_time:packet=pts_time", "-of", "csv"}, g.input...)...)
 	if err != nil {
 		return 0, err

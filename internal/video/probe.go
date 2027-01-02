@@ -109,7 +109,7 @@ func Probe(ctx context.Context, g *gate.Gate, path, display string) (*Info, erro
 		}
 		args = onlyThis(input)
 	}
-	out, err := runTool(ctx, g, ffprobe, 30*time.Second, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, args...)...)
+	out, err := runTool(ctx, g, ffprobe, 30*time.Second, json.Valid, append([]string{"-v", "error", "-of", "json", "-show_format", "-show_streams"}, args...)...)
 	if errors.Is(err, errNotOneFile) {
 		return nil, Refusal(g, display, notOneFile)
 	}
