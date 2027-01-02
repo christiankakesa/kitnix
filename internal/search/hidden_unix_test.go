@@ -16,6 +16,32 @@ import (
 	"github.com/christiankakesa/kitnix/internal/testutil"
 )
 
+// Up from a link is another folder than the text says: what is there is not what the call names here.
+func TestHiddenUpFromALink(t *testing.T) {
+	top := t.TempDir()
+	for _, f := range []string{"far/deep/a", "far/.ci/a", "far/.env", "here/.ci/a", "here/.env"} {
+		f = filepath.Join(top, f)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(f), 0o755), os.WriteFile(f, []byte("word"), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("../far/deep", filepath.Join(top, "here", "link")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(top, "here"))
+	for _, c := range []struct{ one, two, want string }{
+		{".", "link/../.ci", "1 match in 1 file (1 file scanned, 2 skipped without --hidden: .ci/, .env)\n"},
+		{".", "link/../.env", "1 match in 1 file (1 file scanned, 2 skipped without --hidden: .ci/, .env)\n"},
+		{"link/..", ".ci", "2 matches in 2 files (2 files scanned, 2 skipped without --hidden: link/../.ci/, link/../.env)\n"},
+		{"link/..", "link/../.ci", "2 matches in 2 files (2 files scanned, 1 skipped without --hidden: link/../.env)\n"},
+		{".", "link/../../here/.ci", "1 match in 1 file (1 file scanned, 1 skipped without --hidden: .env)\n"},
+	} {
+		if o := testutil.Exec(t, app.Registry(), "", "search", "word", c.one, c.two); !strings.Contains(o.Stdout, c.want) {
+			t.Errorf("kx search word %s %s: want %s%s%s", c.one, c.two, c.want, o.Stdout, o.Stderr)
+		}
+	}
+}
+
 // What is no file is not searched with --hidden either, so it is not named.
 func TestHiddenThatIsNoFile(t *testing.T) {
 	dir := t.TempDir()

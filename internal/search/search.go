@@ -138,10 +138,14 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		return filepath.Join(o.Dir, p)
 	}
 	whole := func(p string) string { // the same for . and for its whole path
-		if abs, err := filepath.Abs(resolve(p)); err == nil {
+		p = resolve(p)
+		if plain, err := fsx.PlainPath(p); err == nil { // link/.. is not here
+			p = plain
+		}
+		if abs, err := filepath.Abs(p); err == nil {
 			return abs
 		}
-		return filepath.Clean(resolve(p))
+		return filepath.Clean(p)
 	}
 	var named []string
 	isNamed := map[string]bool{}
@@ -152,8 +156,12 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		}
 	}
 	// A glob with a "/" can fit other files of a directory if the search starts there. So one that the
-	// call names is not sure to be searched for all that --hidden would find.
-	fromHere := slices.ContainsFunc(o.Globs, func(g string) bool { return strings.Contains(g, "/") })
+	// call names is not sure to be searched for all that --hidden would find. But **/x is the same from
+	// anywhere.
+	fromHere := slices.ContainsFunc(o.Globs, func(g string) bool {
+		g = strings.TrimPrefix(strings.TrimPrefix(g, "!"), "./")
+		return strings.Contains(strings.TrimPrefix(g, "**/"), "/")
+	})
 	links := fsx.NewLinksOut(o.Dir, named)
 	var missing, unreadable, hiddenFiles, hiddenDirs []string
 	// One bad path among several should not hide the others: it is only an
