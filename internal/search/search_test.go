@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -48,6 +49,55 @@ func TestWidth(t *testing.T) {
 	}
 	if o := testutil.Exec(t, app.Registry(), dir, "search", "NEEDLE"); o.Code != core.ExitOK || strings.Contains(o.Stdout, "--width") || !strings.Contains(o.Stdout, "; -o shows the matches alone\n") {
 		t.Errorf("a hint for a line that is never shown whole: %s", o.Stdout)
+	}
+}
+
+// What --hidden would search, too, is named, as the count of the files reads as if it were all. A
+// dot file that is ignored, or that the globs leave out, is not: --hidden does not search it.
+func TestHiddenIsNamed(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		".git/config": "word", ".gitignore": ".venv/\n.env\n", ".venv/a.py": "word", ".env": "word", ".agents/rules.md": "word",
+		".agents/.more/a.md": "word", "a.go": "word", "sub/.b.md": "word", "sub/.ci/c.md": "word", "sub/d.md": "word",
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct{ args, want string }{
+		{"word", "2 matches in 2 files (2 files scanned, 4 skipped without --hidden: .agents/, sub/.ci/, .gitignore, …)\n"},
+		{"none", "no matches (2 files scanned, 4 skipped without --hidden: .agents/, sub/.ci/, .gitignore, …)\n"},
+		{"word --hidden", "6 matches in 6 files (7 files scanned)\n"},
+		{"word sub", "1 match in 1 file (1 file scanned, 2 skipped without --hidden: sub/.ci/, sub/.b.md)\n"},
+		{"word .agents", "1 match in 1 file (1 file scanned, 1 skipped without --hidden: .agents/.more/)\n"},
+		{"word a.go", "1 match in 1 file (1 file scanned)\n"},
+		{"word -g *.md", "1 match in 1 file (1 file scanned, 3 skipped without --hidden: .agents/, sub/.ci/, sub/.b.md)\n"},
+		{"word -g !.agents -g !.ci/** -g !.git*", "2 matches in 2 files (2 files scanned, 2 skipped without --hidden: sub/.ci/, sub/.b.md)\n"},
+		{"word -g .git*", "no matches (0 files scanned, 3 skipped without --hidden: .agents/, sub/.ci/, .gitignore)\n"},
+		{"word --no-ignore", "2 matches in 2 files (2 files scanned, 6 skipped without --hidden: .agents/, .venv/, sub/.ci/, …)\n"},
+	} {
+		if o := testutil.Exec(t, app.Registry(), dir, append([]string{"search"}, strings.Fields(c.args)...)...); !strings.Contains(o.Stdout, c.want) {
+			t.Errorf("kx search %s: want %s%s%s", c.args, c.want, o.Stdout, o.Stderr)
+		}
+	}
+	const list = `"skipped":{"hidden":[".agents/",".gitignore","sub/.b.md","sub/.ci/"]}`
+	if o := testutil.Exec(t, app.Registry(), dir, "search", "word", "--json"); !strings.Contains(o.Stdout, list) {
+		t.Errorf("want %s in %s", list, o.Stdout)
+	}
+	for i := range 120 {
+		if err := os.WriteFile(filepath.Join(dir, "sub", ".x"+strconv.Itoa(i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "search", "word", "--json"); !strings.Contains(o.Stdout, `,"… more: 24"]}`) {
+		t.Errorf("a long list is not cut: %s", o.Stdout)
+	}
+	if o := testutil.Exec(t, app.Registry(), dir, "eval", `d, err := kx.Data("search", "word"); fmt.Println(len(kx.Get(d, "skipped.hidden").([]any)), err)`); o.Stdout != "124 <nil>\n" {
+		t.Errorf("kx.Data: %s%s", o.Stdout, o.Stderr)
 	}
 }
 

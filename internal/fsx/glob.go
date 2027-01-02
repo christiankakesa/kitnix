@@ -71,6 +71,15 @@ func (g *Globs) Match(rel, shown string) bool {
 	return false
 }
 
+// Leave reports whether Match can be true for the path, or for one below it if it is a
+// directory, whose content is not known here. Hint does not count it.
+func (g *Globs) Leave(rel, shown string, dir bool) bool {
+	if dir {
+		return !g.excluded(rel+"/-", shown+"/-")
+	}
+	return !g.excluded(rel, shown) && g.included(rel, shown)
+}
+
 // excluded also covers everything below a directory whose name matches a glob
 // without "/". That is a directory below the searched folder: the folder
 // itself was asked for.

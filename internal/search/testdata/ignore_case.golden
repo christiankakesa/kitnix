@@ -1,4 +1,4 @@
 $ kx search greeter -i -l
 main.go
-4 matches in 1 file (10 files scanned, 1 binary skipped)
+4 matches in 1 file (10 files scanned, 1 binary skipped, 2 skipped without --hidden: .gitignore, .hidden.txt)
 [exit 0]

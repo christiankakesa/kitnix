@@ -3,5 +3,5 @@ README.md 1
 keep.log 1
 main.go 1
 util/strings_test.go 1
-4 matches in 4 files (10 files scanned, 1 binary skipped)
+4 matches in 4 files (10 files scanned, 1 binary skipped, 2 skipped without --hidden: .gitignore, .hidden.txt)
 [exit 0]

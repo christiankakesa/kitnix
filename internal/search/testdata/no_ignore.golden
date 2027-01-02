@@ -5,5 +5,5 @@ debug.log
 keep.log
 main.go
 util/strings_test.go
-6 matches in 6 files (12 files scanned, 1 binary skipped)
+6 matches in 6 files (12 files scanned, 1 binary skipped, 2 skipped without --hidden: .gitignore, .hidden.txt)
 [exit 0]
