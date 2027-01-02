@@ -295,6 +295,11 @@ func runSample(ctx context.Context, may *gate.Gate, ffmpeg string, input []strin
 		}
 		return nil, core.Errf(core.ExitFailed, "", "starting ffmpeg: %v", err)
 	}
+	// What a wrapper script has started can hold the pipe after ffmpeg is stopped. Nothing that is read
+	// then is shown.
+	defer context.AfterFunc(ctx, func() { // no guard: it only closes the pipe
+		_ = stdout.Close()
+	})()
 	stride := width * 3
 	frame := make([]byte, stride*height)
 	var values [][]value
@@ -308,7 +313,11 @@ func runSample(ctx context.Context, may *gate.Gate, ffmpeg string, input []strin
 		}
 		values = append(values, row)
 	}
-	_, _ = io.Copy(io.Discard, stdout)
+	// All frames are here. The rest is only thrown away, so Wait may close the pipe meanwhile: it can
+	// be held, too, when ffmpeg has ended.
+	go func() { // no guard: it only reads the pipe
+		_, _ = io.Copy(io.Discard, stdout)
+	}()
 	werr := cmd.Wait()
 	if err := stopped(); err != nil {
 		return nil, err

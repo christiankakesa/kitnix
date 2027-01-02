@@ -297,10 +297,12 @@ echo '{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":16
 		"ffmpeg": `#!/bin/sh
 case "$*" in
 *hangs.mp4*) sleep 10; echo;;
-*) sleep 10 >/dev/null & head -c 100000 /dev/zero;;
+*logs.mp4*) sleep 10 2>/dev/null; echo;;
+*quiet.mp4*) sleep 10 >/dev/null & head -c 100000 /dev/zero;;
+*) sleep 10 & head -c 100000 /dev/zero;;
 esac
 `,
-		"hangs.mp4": "x", "ends.mp4": "x",
+		"hangs.mp4": "x", "logs.mp4": "x", "quiet.mp4": "x", "ends.mp4": "x",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
 			t.Fatal(err)
@@ -310,6 +312,8 @@ esac
 	t.Setenv("KX_FFMPEG", filepath.Join(dir, "ffmpeg"))
 	testutil.Together(t, dir, 7*time.Second, []testutil.Wanted{
 		{Args: []string{"video", "sample", "hangs.mp4", "--rect", "0,0,8,8", "-t", "300ms"}, Code: core.ExitTimeout, Says: "error: ffmpeg did not finish in 300ms\n"},
+		{Args: []string{"video", "sample", "logs.mp4", "--rect", "0,0,8,8", "-t", "300ms"}, Code: core.ExitTimeout, Says: "error: ffmpeg did not finish in 300ms\n"},
+		{Args: []string{"video", "sample", "quiet.mp4", "--rect", "0,0,8,8"}, Code: core.ExitOK, Says: "quiet.mp4 16x16: "},
 		{Args: []string{"video", "sample", "ends.mp4", "--rect", "0,0,8,8"}, Code: core.ExitOK, Says: "ends.mp4 16x16: "},
 	}, app.Registry())
 }
