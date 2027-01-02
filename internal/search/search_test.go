@@ -101,6 +101,18 @@ func TestHiddenIsNamed(t *testing.T) {
 			t.Errorf("kx search word %s: want 4 skipped\n%s%s", paths, o.Stdout, o.Stderr)
 		}
 	}
+	// The glob fits nothing as seen from .agents, but from here. A file that the call names is searched with any glob.
+	for _, c := range []struct{ named, glob, want string }{
+		{filepath.Join(dir, ".agents"), ".agents/*.md", "no matches (0 files scanned, 1 skipped without --hidden: .agents/)\n"},
+		{".agents", "**/.agents/*", "no matches (0 files scanned, 3 skipped without --hidden: .agents/, sub/.ci/, .agents/.more/)\n"},
+		{".agents", "**/*.md", "2 matches in 2 files (2 files scanned, 3 skipped without --hidden: sub/.b.md, sub/.ci/, .agents/.more/)\n"}, // the same from anywhere
+		{".agents", "!./**/x.md", "3 matches in 3 files (3 files scanned, 4 skipped without --hidden: sub/.ci/, .agents/.more/, .gitignore, …)\n"},
+		{"sub/.b.md", "sub/.b*", "1 match in 1 file (1 file scanned, 1 skipped without --hidden: sub/.ci/)\n"},
+	} {
+		if o := testutil.Exec(t, app.Registry(), "", "search", "word", ".", c.named, "-g", c.glob); !strings.Contains(o.Stdout, c.want) {
+			t.Errorf("kx search word . %s -g %s: want %s%s%s", c.named, c.glob, c.want, o.Stdout, o.Stderr)
+		}
+	}
 	const list = `"skipped":{"hidden":[".agents/","sub/.ci/",".gitignore","sub/.b.md"]}`
 	if o := testutil.Exec(t, app.Registry(), dir, "search", "word", "--json"); !strings.Contains(o.Stdout, list) {
 		t.Errorf("want %s in %s", list, o.Stdout)
