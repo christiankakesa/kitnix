@@ -111,19 +111,26 @@ const shortTime = "300ms"
 
 // execInTime is testutil.Exec and its transcript. On a busy computer, a --timeout of shortTime can be over
 // before the program has started, which is another answer, see TestTimeoutBeforeTheStart. Then the call gets
-// more time, but less than the program needs, and the transcript has shortTime all the same.
+// more time, but less than the program needs, and the transcript has shortTime all the same. Both answers
+// say that the time was over, so it has to be.
 func execInTime(t *testing.T, dir string, args []string) (o core.Outcome, transcript string) {
 	t.Helper()
 	for _, limit := range []time.Duration{300 * time.Millisecond, 3 * time.Second, 12 * time.Second} {
 		call := slices.Clone(args)
-		if i := slices.Index(call, shortTime); i >= 0 {
+		i := slices.Index(call, shortTime)
+		if i >= 0 {
 			call[i] = limit.String()
 		}
+		start := time.Now()
 		o = testutil.Exec(t, app.Registry(), dir, call...)
+		if took := time.Since(start); i >= 0 && took < limit {
+			t.Errorf("the timeout of %v came after %v", limit, took)
+		}
 		transcript = strings.ReplaceAll(testutil.Transcript(args, o), "timeout after "+run.FormatDuration(limit), "timeout after "+shortTime)
 		if !strings.Contains(o.Stderr, "error: the time was over before ") {
 			break
 		}
+		t.Logf("the program had not started after %v", limit)
 	}
 	return o, transcript
 }
