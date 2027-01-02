@@ -19,7 +19,7 @@ in four aspects: Files, Data, Media and Run.
 | build, test or release kx | [development.md](development.md) |
 | contribute a change | [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | see why each dependency is there | [DEPENDENCIES.md](../DEPENDENCIES.md) |
-| see what was decided, and why | [layered images](adrs/0001-psd.md), [PDF text](adrs/0002-pdf.md), [a Go package](adrs/0003-kap-package.md) |
+| see what was decided, and why | [layered images](adrs/0001-psd.md), [PDF text](adrs/0002-pdf.md), [a Go package](adrs/0003-kap-package.md); proposed: [a check for dangerous calls](adrs/0005-kop.md); postponed: [a cache](adrs/0004-kache.md) |
 | know what kx can do to my machine, or report a vulnerability | [SECURITY.md](../SECURITY.md) |
 
 **Are you a coding agent?** Read [agents/AGENTS.md](agents/AGENTS.md): the
