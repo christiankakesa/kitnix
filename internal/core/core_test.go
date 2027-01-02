@@ -126,15 +126,17 @@ func TestLinesMeansLimit(t *testing.T) {
 	}
 }
 
-// An unknown short flag is no value: nothing after -- makes it work.
+// An unknown short flag is no value that belongs after --. Only for search it can be one: the pattern.
 func TestUnknownShortFlag(t *testing.T) {
 	const value = "to pass a value starting with '-', put it after --; see kx help "
+	const either = "kx help search; a pattern that starts with '-' goes after --"
 	hints := map[string]string{
 		"tree -L": "did you mean --depth? (kx help tree)", "tree -L2": "did you mean --depth? (kx help tree)",
 		"read -m": "did you mean --limit? (kx help read)", "read -m40": "did you mean --limit? (kx help read)",
 		"search -m": "did you mean --max-per-file? (kx help search)", "search -m=5": "did you mean --max-per-file? (kx help search)",
 		"img -max": "did you mean --max? (kx help img)", "read -limt": "did you mean --limit? (kx help read)",
-		"search -q": "kx help search", "search -rn": "kx help search", "run -x": "kx help run",
+		"search -q": either, "search -rn": either, "search -O2": either, "search -mp4": either, "search -md": either, "search -std=c99": either,
+		"run -x": "kx help run", "tree -Lib": "kx help tree",
 		"search ->": value + "search", "search -[a]": value + "search", "search -moz-box": value + "search",
 	}
 	commands := map[string]*core.Command{}
@@ -144,6 +146,9 @@ func TestUnknownShortFlag(t *testing.T) {
 			a := "-" + string(l)
 			if _, listed := hints[c.Name+" "+a]; !listed && (l <= 'Z' || l >= 'a') {
 				hints[c.Name+" "+a] = "kx help " + c.Name
+				if c.Name == "search" {
+					hints[c.Name+" "+a] = either
+				}
 			}
 		}
 	}
