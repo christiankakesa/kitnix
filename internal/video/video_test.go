@@ -283,6 +283,41 @@ echo '{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":16
 	}
 }
 
+// A script around ffmpeg can leave a program behind that keeps its output open. sample does not
+// wait for that one, after a timeout and when ffmpeg has ended well.
+func TestSampleLeavesTheChildBehind(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell scripts as fake tools")
+	}
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"ffprobe": `#!/bin/sh
+echo '{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":16,"height":16,"r_frame_rate":"25/1","avg_frame_rate":"25/1"}],"format":{"format_long_name":"fake","duration":"9"}}'
+`,
+		"ffmpeg": `#!/bin/sh
+case "$*" in
+*hangs.mp4*) sleep 10; echo;;
+*logs.mp4*) sleep 10 2>/dev/null; echo;;
+*quiet.mp4*) sleep 10 >/dev/null & head -c 100000 /dev/zero;;
+*) sleep 10 & head -c 100000 /dev/zero;;
+esac
+`,
+		"hangs.mp4": "x", "logs.mp4": "x", "quiet.mp4": "x", "ends.mp4": "x",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("KX_FFPROBE", filepath.Join(dir, "ffprobe"))
+	t.Setenv("KX_FFMPEG", filepath.Join(dir, "ffmpeg"))
+	testutil.Together(t, dir, 7*time.Second, []testutil.Wanted{
+		{Args: []string{"video", "sample", "hangs.mp4", "--rect", "0,0,8,8", "-t", "300ms"}, Code: core.ExitTimeout, Says: "error: ffmpeg did not finish in 300ms\n"},
+		{Args: []string{"video", "sample", "logs.mp4", "--rect", "0,0,8,8", "-t", "300ms"}, Code: core.ExitTimeout, Says: "error: ffmpeg did not finish in 300ms\n"},
+		{Args: []string{"video", "sample", "quiet.mp4", "--rect", "0,0,8,8"}, Code: core.ExitOK, Says: "quiet.mp4 16x16: "},
+		{Args: []string{"video", "sample", "ends.mp4", "--rect", "0,0,8,8"}, Code: core.ExitOK, Says: "ends.mp4 16x16: "},
+	}, app.Registry())
+}
+
 // flip makes flip.mkv: red for 1 s then blue for 1 s on its left half, white on
 // its right half. It is made and stored in RGB, losslessly, so every pixel and
 // every value is exact.

@@ -4,6 +4,7 @@ package gate
 
 import (
 	"bytes"
+	"errors"
 	"os/exec"
 )
 
@@ -31,6 +32,10 @@ func (c *Cmd) Wait() error {
 	}
 	return err
 }
+
+// LeftBehind reports whether the program has ended well, and err, which is from Wait or Run, only
+// says that something it had started still held its output after WaitDelay.
+func (c *Cmd) LeftBehind(err error) bool { return errors.Is(err, exec.ErrWaitDelay) }
 
 // Run is exec.Cmd.Run.
 func (c *Cmd) Run() error {
