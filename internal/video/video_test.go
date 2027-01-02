@@ -339,13 +339,13 @@ func TestScriptThatLeavesAProgramBehind(t *testing.T) {
 	if out, err := long.CombinedOutput(); err != nil {
 		t.Fatalf("ffmpeg: %v\n%s", err, out)
 	}
-	const leave = "\nc=$?\nsleep 10 &\nexit $c\n"
+	const leave = "\nc=$?\nsleep 30 &\nexit $c\n" // for longer than the limit of the calls below
 	for name, text := range map[string]string{
 		"probed.mkv": string(film), "busy.mkv": string(film), "full.mkv": string(film), "slow.mkv": string(film), "old.mkv": "old",
 		"ffprobe": "#!/bin/sh\ncase \"$*\" in *probed.mkv*) ;; *) exec '" + ffprobe + "' \"$@\";; esac\n'" + ffprobe + "' \"$@\"" + leave,
-		"ffmpeg": "#!/bin/sh\nfor out; do :; done\ncase \"$*\" in\n*busy.mkv*) (cat '" + filepath.Join(dir, "flip.mkv") + "' > \"${out#file:}\"; sleep 4) &\nexit 0;;\n" +
-			"*slow.mkv*) sleep 4 &\nexit 0;;\n" +
-			"*full.mkv*) cat '" + filepath.Join(dir, "flip.mkv") + "' > \"${out#file:}\"; echo progress=end; echo 'Error closing file: No space left' >&2; sleep 10 &\nexit 0;;\nesac\n'" +
+		"ffmpeg": "#!/bin/sh\nfor out; do :; done\ncase \"$*\" in\n*busy.mkv*) (cat '" + filepath.Join(dir, "flip.mkv") + "' > \"${out#file:}\"; sleep 30) &\nexit 0;;\n" +
+			"*slow.mkv*) sleep 30 &\nexit 0;;\n" +
+			"*full.mkv*) cat '" + filepath.Join(dir, "flip.mkv") + "' > \"${out#file:}\"; echo progress=end; echo 'Error closing file: No space left' >&2; sleep 30 &\nexit 0;;\nesac\n'" +
 			ffmpeg + "' \"$@\"" + leave,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
@@ -356,7 +356,7 @@ func TestScriptThatLeavesAProgramBehind(t *testing.T) {
 	t.Setenv("KX_FFMPEG", filepath.Join(dir, "ffmpeg"))
 	const still = "error: ffmpeg has ended, but not what it started, and ffmpeg may still be at work\nnext: let the script wait for ffmpeg"
 	const orStill = ", or not yet: ffmpeg has ended, but not what it started, and ffmpeg may still be at work\nnext: let the script wait for ffmpeg"
-	testutil.Together(t, dir, 9*time.Second, []testutil.Wanted{
+	testutil.Together(t, dir, 25*time.Second, []testutil.Wanted{ // sheet takes 6 s, three times the 2 s that kx waits
 		{Args: []string{"video", "convert", "flip.mkv", "-o", "out.mp4"}, Code: core.ExitOK, Says: "ok out.mp4 ("},
 		{Args: []string{"video", "cut", "flip.mkv", "--to", "1", "-o", "out.mkv"}, Code: core.ExitOK, Says: "ok out.mkv ("},
 		{Args: []string{"video", "frames", "flip.mkv", "--at", "1", "-o", "f"}, Code: core.ExitOK, Says: "f/"},

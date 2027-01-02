@@ -10,10 +10,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // The test binary doubles as kx: with KX_TEST_EDIT it runs its arguments.
@@ -91,10 +94,25 @@ func TestParallelEdits(t *testing.T) {
 				}
 			}
 			var wg sync.WaitGroup
+			var last atomic.Int64 // when an edit was done, counted from begin
+			begin := time.Now()
 			for i := range c.n {
 				wg.Go(func() {
-					if code, out := c.run(dir, c.args(i)); code != core.ExitOK {
-						t.Errorf("edit %d: exit %d: %s", i, code, out)
+					for {
+						start := time.Now()
+						code, out := c.run(dir, c.args(i))
+						if code == core.ExitOK {
+							last.Store(int64(time.Since(begin)))
+							return
+						}
+						// On a slow computer, the turn of an edit can come after the 10 seconds that it waits. But it
+						// did wait, and others still have their turn. If not, something is wrong with the lock.
+						waited, idle := time.Since(start), time.Since(begin)-time.Duration(last.Load())
+						if code != core.ExitTimeout || !strings.Contains(out, fsx.ErrBusy.Error()) || waited < 9*time.Second || idle > 5*time.Second {
+							t.Errorf("edit %d: exit %d after %v, the last edit was done %v ago: %s", i, code, waited, idle, out)
+							return
+						}
+						t.Logf("edit %d: again, as others came first", i)
 					}
 				})
 			}
