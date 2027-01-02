@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/christiankakesa/kitnix/internal/app"
 	"github.com/christiankakesa/kitnix/internal/core"
+	"github.com/christiankakesa/kitnix/internal/fsx"
 )
 
 // The test binary doubles as kx: with KX_TEST_EDIT it runs its arguments.
@@ -91,10 +93,24 @@ func TestParallelEdits(t *testing.T) {
 				}
 			}
 			var wg sync.WaitGroup
+			var done atomic.Int32
 			for i := range c.n {
 				wg.Go(func() {
-					if code, out := c.run(dir, c.args(i)); code != core.ExitOK {
-						t.Errorf("edit %d: exit %d: %s", i, code, out)
+					for {
+						before := done.Load()
+						code, out := c.run(dir, c.args(i))
+						if code == core.ExitOK {
+							done.Add(1)
+							return
+						}
+						// On a slow computer, the turn of an edit can come after the 10 seconds that it waits. But
+						// others had theirs meanwhile. If none had, something holds the file.
+						others := done.Load() - before
+						if code != core.ExitTimeout || !strings.Contains(out, fsx.ErrBusy.Error()) || others == 0 {
+							t.Errorf("edit %d: exit %d after %d others: %s", i, code, others, out)
+							return
+						}
+						t.Logf("edit %d: again, as %d others came first", i, others)
 					}
 				})
 			}
