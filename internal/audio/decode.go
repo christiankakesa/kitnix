@@ -442,6 +442,7 @@ func openFFmpeg(ctx context.Context, g *gate.Gate, path, display, why string) (*
 	br := bufio.NewReaderSize(out, 256<<10)
 	ch := a.Channels
 	buf := make([]byte, 0)
+	gave := 0 // so many frames
 	read := func(p []float32) (int, error) {
 		want := len(p) * 4
 		if cap(buf) < want {
@@ -454,16 +455,28 @@ func openFFmpeg(ctx context.Context, g *gate.Gate, path, display, why string) (*
 			p[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[4*i:]))
 		}
 		if n > 0 {
+			gave += n / (4 * ch)
 			return n / (4 * ch), nil
 		}
-		if werr := cmd.Wait(); werr != nil && !cmd.LeftBehind(werr) { // all of the sound is here
+		if werr := cmd.Wait(); werr != nil {
 			if err := ctx.Err(); err != nil {
 				return 0, err // killed: what came before is not the whole audio
 			}
 			if err := video.Refusal(g, display, stderr.String()); err != nil {
 				return 0, err
 			}
-			return 0, core.Errf(core.ExitFailed, "", "ffmpeg failed decoding %s: %s", display, lastLine(stderr.String()))
+			msg := lastLine(stderr.String())
+			got, all := float64(gave)/float64(a.SampleRate), a.Duration
+			if all <= 0 {
+				all = info.Duration
+			}
+			switch {
+			case !cmd.LeftBehind(werr) || msg != "":
+				return 0, core.Errf(core.ExitFailed, "", "ffmpeg failed decoding %s: %s", display, msg)
+			case all <= 0 || got < all-1: // the script may have lost the exit code of ffmpeg
+				return 0, core.Errf(core.ExitFailed, "let the script end with the exit code of ffmpeg, and start what stays with >/dev/null 2>&1",
+					"ffmpeg gave %.2f s of the %.2f s of %s, and the script around it has left a program behind", got, all, display)
+			}
 		}
 		if msg := lastLine(stderr.String()); msg != "" && !warned {
 			warned = true

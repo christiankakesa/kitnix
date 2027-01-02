@@ -106,22 +106,28 @@ type whole func(out []byte) bool
 // wholeEncoders: -encoders lists those for subtitles last.
 var wholeEncoders whole = regexp.MustCompile(`(?m)^ S\S{5} [^=]`).Match
 
-func wholePNG(out []byte) bool { return bytes.HasSuffix(out, []byte("IEND\xaeB`\x82")) }
+// wholePNG: nothing at all is whole, too, as there may be no picture at that time.
+func wholePNG(out []byte) bool {
+	return len(out) == 0 || bytes.HasSuffix(out, []byte("IEND\xaeB`\x82"))
+}
 
 // wholeTimes: ffprobe -of csv has the line of the format after those of the packets.
 func wholeTimes(out []byte) bool {
-	out = bytes.TrimSpace(out)
-	return bytes.HasPrefix(out[bytes.LastIndexByte(out, '\n')+1:], []byte("format,"))
+	lines, ended := bytes.CutSuffix(out, []byte("\n"))
+	return ended && bytes.HasPrefix(lines[bytes.LastIndexByte(lines, '\n')+1:], []byte("format,"))
 }
 
-// wholeFile is for a call with -progress pipe:1, which ends so after the last byte of the file.
+// wholeFile is for a call with -progress pipe:1, which ends so after the last byte of the file, and
+// also when ffmpeg has failed: see runTool.
 func wholeFile(out []byte) bool {
 	return bytes.HasSuffix(bytes.TrimSpace(out), []byte("progress=end"))
 }
 
 // runTool runs ffmpeg or ffprobe with a timeout. Failures carry the tool's own message. If path is a
 // script that ends and leaves a program behind, that can be one that is of no interest, or ffmpeg
-// itself, which still works: done tells it from the output.
+// itself, which still works: done tells it from the output. Such a script may also lose the exit
+// code, so ffmpeg must not have reported an error either. One case is not seen: a SIGTERM from
+// somebody else ends ffmpeg early without a word, and only the exit code would tell.
 func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Duration, done whole, args ...string) ([]byte, error) {
 	if timeout > 0 {
 		var cancel context.CancelFunc
@@ -138,7 +144,7 @@ func runTool(ctx context.Context, g *gate.Gate, path string, timeout time.Durati
 	cmd.WaitDelay = 2 * time.Second // for a wrapper script that leaves its child behind
 	err = cmd.Run()
 	left := cmd.LeftBehind(err)
-	if err == nil || left && done(stdout.Bytes()) {
+	if err == nil || left && stderr.Len() == 0 && done(stdout.Bytes()) {
 		return stdout.Bytes(), nil
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {

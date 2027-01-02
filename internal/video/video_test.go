@@ -318,8 +318,8 @@ esac
 	}, app.Registry())
 }
 
-// The same for the other actions. But ffmpeg itself can be what such a script leaves behind: then
-// its file is not whole, also if it can be read.
+// The same for the other actions. But ffmpeg itself can be what such a script leaves behind, or it
+// can have failed, and the script does not say so: then its file is not whole, also if it can be read.
 func TestScriptThatLeavesAProgramBehind(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses shell scripts around the tools")
@@ -333,11 +333,18 @@ func TestScriptThatLeavesAProgramBehind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The sound goes on for longer than the picture.
+	long := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", "flip.mkv", "-f", "lavfi", "-i", "sine=d=6", "-c:v", "copy", "-c:a", "pcm_s16le", "long.mkv")
+	long.Dir = dir
+	if out, err := long.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg: %v\n%s", err, out)
+	}
 	const leave = "\nc=$?\nsleep 10 &\nexit $c\n"
 	for name, text := range map[string]string{
-		"probed.mkv": string(film), "busy.mkv": string(film), "old.mkv": "old",
+		"probed.mkv": string(film), "busy.mkv": string(film), "full.mkv": string(film), "old.mkv": "old",
 		"ffprobe": "#!/bin/sh\ncase \"$*\" in *probed.mkv*) ;; *) exec '" + ffprobe + "' \"$@\";; esac\n'" + ffprobe + "' \"$@\"" + leave,
-		"ffmpeg": "#!/bin/sh\ncase \"$*\" in *busy.mkv*)\n(for out; do :; done; cat '" + filepath.Join(dir, "flip.mkv") + "' > \"${out#file:}\"; sleep 4) &\nexit 0;; esac\n'" +
+		"ffmpeg": "#!/bin/sh\nfor out; do :; done\ncase \"$*\" in\n*busy.mkv*) (cat '" + filepath.Join(dir, "flip.mkv") + "' > \"${out#file:}\"; sleep 4) &\nexit 0;;\n" +
+			"*full.mkv*) cat '" + filepath.Join(dir, "flip.mkv") + "' > \"${out#file:}\"; echo progress=end; echo 'Error closing file: No space left' >&2; sleep 10 &\nexit 0;;\nesac\n'" +
 			ffmpeg + "' \"$@\"" + leave,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
@@ -351,7 +358,9 @@ func TestScriptThatLeavesAProgramBehind(t *testing.T) {
 		{Args: []string{"video", "convert", "flip.mkv", "-o", "out.mp4"}, Code: core.ExitOK, Says: "ok out.mp4 ("},
 		{Args: []string{"video", "cut", "flip.mkv", "--to", "1", "-o", "out.mkv"}, Code: core.ExitOK, Says: "ok out.mkv ("},
 		{Args: []string{"video", "frames", "flip.mkv", "--at", "1", "-o", "f"}, Code: core.ExitOK, Says: "f/"},
+		{Args: []string{"video", "sheet", "long.mkv", "--count", "2", "-o", "sheet.png"}, Code: core.ExitOK, Says: "sheet.png"},
 		{Args: []string{"video", "probe", "probed.mkv"}, Code: core.ExitOK, Says: "ffv1"},
+		{Args: []string{"video", "cut", "full.mkv", "--to", "1", "-o", "cut.mkv"}, Code: core.ExitFailed, Says: "error: ffmpeg failed: Error closing file: No space left\n"},
 		{Args: []string{"video", "cut", "busy.mkv", "--to", "1", "-o", "cut.mkv"}, Code: core.ExitFailed, Says: still},
 		{Args: []string{"video", "cut", "busy.mkv", "--to", "1", "-o", "old.mkv", "--force"}, Code: core.ExitFailed, Says: still},
 	}, app.Registry())

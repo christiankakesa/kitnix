@@ -152,8 +152,9 @@ func TestDecodeLeavesTheChildBehind(t *testing.T) {
 		"ffprobe": `#!/bin/sh
 echo '{"streams":[{"index":0,"codec_type":"audio","codec_name":"aac","sample_rate":"8000","channels":1}],"format":{"format_long_name":"fake","duration":"2"}}'
 `,
-		"ffmpeg": "#!/bin/sh\nsleep 10 >/dev/null &\nhead -c 64000 /dev/zero\ncase \"$*\" in *broken.m4a*) echo broken >&2; exit 1;; esac\n",
-		"a.m4a":  "x", "broken.m4a": "x",
+		"ffmpeg": "#!/bin/sh\nsleep 10 >/dev/null &\ncase \"$*\" in *short.m4a*) head -c 16000 /dev/zero; exit 0;; esac\n" +
+			"head -c 64000 /dev/zero\ncase \"$*\" in *broken.m4a*) echo broken >&2; exit 1;; esac\n",
+		"a.m4a": "x", "broken.m4a": "x", "short.m4a": "x",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil { //nolint:gosec // it has to be started
 			t.Fatal(err)
@@ -164,6 +165,7 @@ echo '{"streams":[{"index":0,"codec_type":"audio","codec_name":"aac","sample_rat
 	testutil.Together(t, dir, 7*time.Second, []testutil.Wanted{
 		{Args: []string{"audio", "silence", "a.m4a"}, Code: core.ExitOK, Says: "1 silence of 0.5 s or more"},
 		{Args: []string{"audio", "silence", "broken.m4a"}, Code: core.ExitFailed, Says: "error: ffmpeg failed decoding broken.m4a: broken"},
+		{Args: []string{"audio", "silence", "short.m4a"}, Code: core.ExitFailed, Says: "error: ffmpeg gave 0.50 s of the 2.00 s of short.m4a"},
 	}, app.Registry())
 }
 

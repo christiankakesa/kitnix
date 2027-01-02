@@ -177,7 +177,7 @@ func TestWhole(t *testing.T) {
 		}
 		end := strings.TrimSpace(string(out))
 		for n := range len(end) {
-			if !tt.done(out[:n]) || tt.name == "wholeTimes" && strings.Contains(end[:n], "\nformat,") {
+			if !tt.done(out[:n]) || n == 0 && tt.name == "wholePNG" { // no picture there
 				continue
 			}
 			if all := len(used.FindAll(out, -1)); tt.name != "wholeEncoders" || all < 10 || len(used.FindAll(out[:n], -1)) != all {
