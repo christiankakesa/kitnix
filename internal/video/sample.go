@@ -281,7 +281,17 @@ func runSample(ctx context.Context, may *gate.Gate, ffmpeg string, input []strin
 	if err != nil {
 		return nil, core.Errf(core.ExitInternal, "", "ffmpeg pipe: %v", err)
 	}
+	stopped := func() error { // why the call ended early, if it did
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			const less = "sample a part with --from and --to"
+			return core.TimeErr("raise --timeout, or "+less, less, "ffmpeg did not finish in %s", timeout)
+		}
+		return ctx.Err()
+	}
 	if err := cmd.Start(); err != nil {
+		if ended := stopped(); ended != nil && errors.Is(err, ctx.Err()) {
+			return nil, ended
+		}
 		return nil, core.Errf(core.ExitFailed, "", "starting ffmpeg: %v", err)
 	}
 	stride := width * 3
@@ -299,12 +309,10 @@ func runSample(ctx context.Context, may *gate.Gate, ffmpeg string, input []strin
 	}
 	_, _ = io.Copy(io.Discard, stdout)
 	werr := cmd.Wait()
+	if err := stopped(); err != nil {
+		return nil, err
+	}
 	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		const less = "sample a part with --from and --to"
-		return nil, core.TimeErr("raise --timeout, or "+less, less, "ffmpeg did not finish in %s", timeout)
-	case ctx.Err() != nil:
-		return nil, ctx.Err()
 	case werr != nil:
 		if err := Refusal(may, "", stderr.String()); err != nil {
 			return nil, err
