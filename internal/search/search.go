@@ -110,6 +110,7 @@ type Summary struct {
 	Total         int           // matching lines, or with Options.Only matches, all files
 	Missing       []string      // given paths that could not be read, when others could
 	Unreadable    []string      // files and directories found below them that could not be read
+	Hidden        []string      // dot files and, with a / at the end, dot directories found below them; the likely ones first
 	Links         *fsx.LinksOut // links found below them that lead out and were not followed
 	Names         []string      // without any match: files whose path matches the pattern
 	GlobHint      string        // when the globs left no file to search: which files there are
@@ -136,14 +137,22 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 		}
 		return filepath.Join(o.Dir, p)
 	}
+	whole := func(p string) string { // the same for . and for its whole path
+		if abs, err := filepath.Abs(resolve(p)); err == nil {
+			return abs
+		}
+		return filepath.Clean(resolve(p))
+	}
 	var named []string
+	isNamed := map[string]bool{}
 	for _, p := range o.Paths {
 		if !piped(p, o.Stdin) {
 			named = append(named, resolve(p))
+			isNamed[whole(p)] = true
 		}
 	}
 	links := fsx.NewLinksOut(o.Dir, named)
-	var missing, unreadable []string
+	var missing, unreadable, hiddenFiles, hiddenDirs []string
 	// One bad path among several should not hide the others: it is only an
 	// error when all are bad.
 	var failed error // of the last bad path
@@ -176,8 +185,18 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 			}
 			return fsx.Display(p, rel)
 		}
-		walk := o.Walk
+		walk, root := o.Walk, whole(p)
 		walk.OnUnreadable = func(rel string, _ error) { unreadable = append(unreadable, display(rel)+"/") }
+		walk.OnHidden = func(e fsx.Entry) {
+			name := display(e.Rel)
+			switch {
+			case !globs.Leave(e.Rel, name, e.Dir) || isNamed[filepath.Join(root, filepath.FromSlash(e.Rel))]:
+			case e.Dir:
+				hiddenDirs = append(hiddenDirs, name+"/")
+			case e.D.Type().IsRegular(), e.D.Type()&os.ModeSymlink != 0 && !links.ToNoFile(e):
+				hiddenFiles = append(hiddenFiles, name)
+			}
+		}
 		err = o.Gate.Walk(ctx, osPath, walk, func(e fsx.Entry) error {
 			if e.Dir || !e.D.Type().IsRegular() && e.D.Type()&os.ModeSymlink == 0 {
 				return nil
@@ -195,7 +214,10 @@ func Search(ctx context.Context, o Options) (*Summary, error) {
 
 	pre := prefilter(o.Pattern)
 	results := make([]scanResult, len(jobs)) // each written by one worker
-	sum := &Summary{Unreadable: unreadable, Links: links}
+	sum := &Summary{Unreadable: unreadable, Hidden: slices.Concat(hiddenDirs, hiddenFiles), Links: links}
+	if slices.ContainsFunc(o.Globs, func(g string) bool { return !strings.HasPrefix(g, "!") }) {
+		sum.Hidden = slices.Concat(hiddenFiles, hiddenDirs) // these match, and of the directories it is not known
+	}
 	if len(jobs) == 0 && len(links.Found) == 0 {
 		sum.GlobHint = globs.Hint()
 	}
@@ -609,6 +631,13 @@ func scanned(s *Summary) string {
 	if s.SkippedLarge > 0 {
 		parts = append(parts, fmt.Sprintf("%d over %d MB skipped", s.SkippedLarge, MaxFileSize>>20))
 	}
+	if n := len(s.Hidden); n > 0 {
+		list := strings.Join(s.Hidden[:min(n, 3)], ", ")
+		if n > 3 {
+			list += ", …"
+		}
+		parts = append(parts, fmt.Sprintf("%d skipped without --hidden: %s", n, list))
+	}
 	for _, m := range s.Missing {
 		parts = append(parts, "skipped "+m)
 	}
@@ -625,6 +654,9 @@ func scanned(s *Summary) string {
 	return strings.Join(parts, ", ")
 }
 
+// maxHidden bounds the list of dot files in the data, as they must not push out the matches.
+const maxHidden = 100
+
 // withSkipped adds what was not searched to a --json payload, if anything.
 func withSkipped(in *core.Input, data map[string]any, s *Summary) map[string]any {
 	skipped := map[string]any{}
@@ -633,6 +665,11 @@ func withSkipped(in *core.Input, data map[string]any, s *Summary) map[string]any
 	}
 	if s.SkippedLarge > 0 {
 		skipped["large"] = s.SkippedLarge
+	}
+	if n := len(s.Hidden) - maxHidden; n > 0 && !in.WholeData() {
+		skipped["hidden"] = append(slices.Clone(s.Hidden[:maxHidden]), fmt.Sprintf("… more: %d", n))
+	} else if len(s.Hidden) > 0 {
+		skipped["hidden"] = s.Hidden
 	}
 	if len(s.Missing) > 0 {
 		skipped["missing"] = s.Missing

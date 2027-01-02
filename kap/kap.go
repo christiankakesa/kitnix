@@ -24,6 +24,8 @@
 //     nothing of them is shown.
 //   - If a file is missing, the answer can have the names of others in its folder that are like
 //     it: if the folder is in Options.Dir, or was allowed with all that is in it.
+//   - A search of a folder names some of the files and folders there that begin with a dot, such as
+//     .env, and that it has left out. Nothing of them is read.
 //   - If a program "a b" is allowed and missing, the answer can show that there is a program a.
 //
 // A program that the tool run starts can do all that the user can. The Check sees its file, its

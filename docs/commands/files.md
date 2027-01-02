@@ -54,9 +54,12 @@ hint names the N that shows the matching lines whole, up to 16 KB. Without a pat
 kx searches the folder also when text is piped to it, and a note says so.
 
 The last line also counts what was not searched: binary files, files over 50 MB,
-files and directories that cannot be read, and [links that lead out](#links). With
-`--json` they are under `skipped`. If nothing you named can be read, the exit code is 3,
-not 1.
+files and directories that cannot be read, and [links that lead out](#links). It names
+dot files and dot directories, too, up to three of them: `2 skipped without --hidden:
+.github/, .editorconfig`. A dot directory counts as one, since kx does not look what is in
+it; with a `--glob` for files, the files that match come first. What an ignore file names is not
+counted, as `--hidden` alone does not search it. With `--json` they are all under `skipped`. If
+nothing you named can be read, the exit code is 3, not 1.
 
 ### Links
 

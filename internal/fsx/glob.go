@@ -71,6 +71,35 @@ func (g *Globs) Match(rel, shown string) bool {
 	return false
 }
 
+// Leave reports whether Match can be true for the path, or for one below it if it is a
+// directory, whose content is not known here: in doubt it can. Hint does not count it.
+func (g *Globs) Leave(rel, shown string, dir bool) bool {
+	if !dir {
+		return !g.excluded(rel, shown) && g.included(rel, shown)
+	}
+	// Only a glob that is sure to leave out all below counts. No example of a file can show that.
+	if slices.ContainsFunc(g.exc, func(p string) bool {
+		if strings.Contains(p, "/") {
+			return strings.HasSuffix(p, "/**") && globMatch(p, rel, shown)
+		}
+		return slices.ContainsFunc(strings.Split(rel, "/"), func(name string) bool {
+			ok, _ := doublestar.Match(p, name)
+			return ok
+		})
+	}) {
+		return false
+	}
+	return len(g.inc) == 0 || slices.ContainsFunc(g.inc, func(p string) bool {
+		start, _ := doublestar.SplitPattern(p) // the directories before the first special character
+		return start == "." || start == "/" || strings.Contains(p, `\`) || onOnePath(start, rel) || onOnePath(start, shown)
+	})
+}
+
+// onOnePath reports whether one of the two is the other or a directory above it.
+func onOnePath(a, b string) bool {
+	return strings.HasPrefix(a+"/", b+"/") || strings.HasPrefix(b+"/", a+"/")
+}
+
 // excluded also covers everything below a directory whose name matches a glob
 // without "/". That is a directory below the searched folder: the folder
 // itself was asked for.
