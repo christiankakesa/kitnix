@@ -107,6 +107,25 @@ func TestParseArgsErrors(t *testing.T) {
 	}
 }
 
+// Who asks for more lines is not led to another flag, such as --times of run.
+func TestLinesMeansLimit(t *testing.T) {
+	for _, c := range app.Registry().Commands() {
+		for _, a := range []string{"--lines", "--lines=400", "--max-lines"} {
+			if c.Flag("lines") != nil && a != "--max-lines" {
+				continue
+			}
+			next := "did you mean --limit? (kx help " + c.Name + ")"
+			if c.Name == "edit" { // it does not cut its output
+				next = "kx help edit"
+			}
+			_, err := core.ParseArgs(c, []string{a, "400", "x"})
+			if e := core.AsError(err); err == nil || e.Code != core.ExitUsage || e.Next != next {
+				t.Errorf("kx %s %s: %v", c.Name, a, err)
+			}
+		}
+	}
+}
+
 func TestRawStopsAtFirstPositional(t *testing.T) {
 	c := testCmd()
 	c.Raw = true

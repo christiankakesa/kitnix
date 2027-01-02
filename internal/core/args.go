@@ -322,10 +322,17 @@ func isNumber(s string) bool {
 
 func helpHint(cmd *Command) string { return "kx help " + cmd.Name }
 
+// meanLimit are names that callers give --limit. By its letters, lines is nearer to --times, which
+// runs a program again and again.
+var meanLimit = []string{"lines", "max-lines"}
+
 func unknownFlag(cmd *Command, a string) error {
 	name := strings.TrimLeft(a, "-")
 	if k := strings.IndexByte(name, '='); k >= 0 {
 		name = name[:k]
+	}
+	if slices.Contains(meanLimit, name) && cmd.Name != "edit" { // which shows all, and may be meant to take a range
+		name = "limit"
 	}
 	best, bestD := "", 3
 	all := append(append([]Flag{}, cmd.Flags...), globalFlags...)
