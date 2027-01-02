@@ -114,8 +114,12 @@ func TestLinesMeansLimit(t *testing.T) {
 			if c.Flag("lines") != nil && a != "--max-lines" {
 				continue
 			}
+			next := "did you mean --limit? (kx help " + c.Name + ")"
+			if c.Name == "edit" { // it does not cut its output
+				next = "kx help edit"
+			}
 			_, err := core.ParseArgs(c, []string{a, "400", "x"})
-			if e := core.AsError(err); err == nil || e.Code != core.ExitUsage || e.Next != "did you mean --limit? (kx help "+c.Name+")" {
+			if e := core.AsError(err); err == nil || e.Code != core.ExitUsage || e.Next != next {
 				t.Errorf("kx %s %s: %v", c.Name, a, err)
 			}
 		}

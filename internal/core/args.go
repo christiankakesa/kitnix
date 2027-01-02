@@ -331,7 +331,7 @@ func unknownFlag(cmd *Command, a string) error {
 	if k := strings.IndexByte(name, '='); k >= 0 {
 		name = name[:k]
 	}
-	if slices.Contains(meanLimit, name) {
+	if slices.Contains(meanLimit, name) && cmd.Name != "edit" { // which shows all, and may be meant to take a range
 		name = "limit"
 	}
 	best, bestD := "", 3
